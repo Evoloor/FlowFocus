@@ -1,3 +1,4 @@
+using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Tests.Builders;
 using FluentAssertions;
@@ -196,5 +197,104 @@ public class TaskRepositoryTests : IntegrationTestBase
         var updatedTask = Context.Tasks.AsNoTracking().FirstOrDefault(t => t.Id == 804);
         updatedTask.Should().NotBeNull();
         updatedTask!.CompletedDate.Should().BeNull("StorageContext.SaveChanges обязан обнулять CompletedDate для не-Completed задач при обновлении");
+    }
+
+    [Fact]
+    public void GetPagedTasks_FiltersSortsSearchesCyrillicAndPaginatesInSql()
+    {
+        // Arrange
+        var tagWork = TagRepo.GetOrCreate("Работа");
+        var condHome = ConditionRepo.GetOrCreate("Дома");
+        condHome.IsActive = true;
+        ConditionRepo.Update(condHome);
+        var urgentPriority = PriorityRepo.GetAllOrdered().First();
+        var lowPriority = PriorityRepo.GetAllOrdered().Last();
+
+        var t1 = new TaskItemBuilder().WithId(901).WithTitle("Купить молоко").WithStatus(TaskStatus.Planned).WithPriorityId(lowPriority.Id).WithEstimatedMinutes(5).WithScheduledDate(new DateTime(2026, 12, 5)).Build();
+        t1.Tags.Add(new() { TagId = tagWork.Id });
+        var t2 = new TaskItemBuilder().WithId(902).WithTitle("КУПИТЬ ХЛЕБ").WithStatus(TaskStatus.Planned).WithPriorityId(urgentPriority.Id).WithEstimatedMinutes(15).WithScheduledDate(new DateTime(2026, 12, 1)).Build();
+        t2.Conditions.Add(new() { ConditionId = condHome.Id });
+        var t3 = new TaskItemBuilder().WithId(903).WithTitle("Купить билет").WithStatus(TaskStatus.Planned).WithPriorityId(urgentPriority.Id).WithEstimatedMinutes(30).WithScheduledDate(new DateTime(2026, 12, 3)).Build();
+        var t4 = new TaskItemBuilder().WithId(904).WithTitle("Сделано").WithStatus(TaskStatus.Completed).Build();
+
+        TaskRepo.Add(t1);
+        TaskRepo.Add(t2);
+        TaskRepo.Add(t3);
+        TaskRepo.Add(t4);
+
+        // Act 1: Pagination + Relevance sort on active tasks
+        var page1 = TaskRepo.GetPagedTasks(new TaskPageQuery
+        {
+            Statuses = [TaskStatus.Planned],
+            SortType = SortType.Relevance,
+            Page = 1,
+            PageSize = 2
+        });
+        var page2 = TaskRepo.GetPagedTasks(new TaskPageQuery
+        {
+            Statuses = [TaskStatus.Planned],
+            SortType = SortType.Relevance,
+            Page = 2,
+            PageSize = 2
+        });
+
+        page1.TotalCount.Should().Be(3);
+        page1.Items.Select(t => t.Id).Should().Equal(902, 903); // urgent first, then shorter EstimatedMinutes (15 < 30)
+        page2.Items.Select(t => t.Id).Should().Equal(901);
+
+        // Act 2: Cyrillic case-insensitive search + DateAsc sort
+        var searchResult = TaskRepo.GetPagedTasks(new TaskPageQuery
+        {
+            SearchQuery = "купить",
+            Statuses = [TaskStatus.Planned],
+            SortType = SortType.DateAsc,
+            Page = 1,
+            PageSize = 10
+        });
+        searchResult.TotalCount.Should().Be(3);
+        searchResult.Items.Select(t => t.Id).Should().Equal(902, 903, 901);
+
+        // Act 3: Tag + Untagged + Duration + Condition filters
+        var byTag = TaskRepo.GetPagedTasks(new TaskPageQuery { TagIds = [tagWork.Id], DurationFilter = DurationFilter.Short });
+        byTag.Items.Select(t => t.Id).Should().Equal(901);
+
+        var untagged = TaskRepo.GetPagedTasks(new TaskPageQuery { IncludeUntagged = true, Statuses = [TaskStatus.Planned] });
+        untagged.Items.Select(t => t.Id).Should().BeEquivalentTo([902, 903]);
+
+        var byCondition = TaskRepo.GetPagedTasks(new TaskPageQuery { ConditionIds = [condHome.Id] });
+        byCondition.Items.Select(t => t.Id).Should().Equal(902);
+    }
+
+    [Fact]
+    public void GetTasksWithPendingEscalations_ReturnsOnlyActiveNonRecurringDueTasks()
+    {
+        var today = new DateTime(2026, 11, 30);
+        var highPriorityId = PriorityRepo.GetAllOrdered().First().Id;
+
+        var dueTask = new TaskItemBuilder().WithId(910).WithTitle("Due").WithStatus(TaskStatus.Planned).Build();
+        dueTask.PriorityEscalations.Add(new() { TargetPriorityId = highPriorityId, EscalationDate = today, IsApplied = false });
+
+        var futureTask = new TaskItemBuilder().WithId(911).WithTitle("Future").WithStatus(TaskStatus.Planned).Build();
+        futureTask.PriorityEscalations.Add(new() { TargetPriorityId = highPriorityId, EscalationDate = today.AddDays(1), IsApplied = false });
+
+        var appliedTask = new TaskItemBuilder().WithId(912).WithTitle("Applied").WithStatus(TaskStatus.Planned).Build();
+        appliedTask.PriorityEscalations.Add(new() { TargetPriorityId = highPriorityId, EscalationDate = today, IsApplied = true });
+
+        var completedTask = new TaskItemBuilder().WithId(913).WithTitle("Done").WithStatus(TaskStatus.Completed).Build();
+        completedTask.PriorityEscalations.Add(new() { TargetPriorityId = highPriorityId, EscalationDate = today, IsApplied = false });
+
+        var recurringTask = new TaskItemBuilder().WithId(914).WithTitle("Recurring").WithStatus(TaskStatus.Planned).Build();
+        recurringTask.IsRecurring = true;
+        recurringTask.RecurrenceType = RecurrenceType.EveryN;
+        recurringTask.PriorityEscalations.Add(new() { TargetPriorityId = highPriorityId, EscalationDate = today, IsApplied = false });
+
+        TaskRepo.Add(dueTask);
+        TaskRepo.Add(futureTask);
+        TaskRepo.Add(appliedTask);
+        TaskRepo.Add(completedTask);
+        TaskRepo.Add(recurringTask);
+
+        var candidates = TaskRepo.GetTasksWithPendingEscalations(today);
+        candidates.Select(t => t.Id).Should().Equal(910);
     }
 }

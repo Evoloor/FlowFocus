@@ -8,7 +8,7 @@ namespace FlowFocus.Data.Repositories;
 /// <summary>
 /// Репозиторий тегов
 /// </summary>
-public class TagRepository(StorageContext context, INotificationService notificationService) : CachedRepository<Tag>(context, notificationService), ITagRepository
+public class TagRepository(StorageContext context, INotificationService notificationService) : BaseRepository<Tag>(context, notificationService), ITagRepository
 {
     protected override DbSet<Tag> GetDbSet() => Context.Tags;
 
@@ -60,14 +60,11 @@ public class TagRepository(StorageContext context, INotificationService notifica
 
     private Dictionary<int, int> GetActualUsageCounts()
     {
-        lock (CacheLock)
-        {
-            return Context.TaskTags
-                .AsNoTracking()
-                .GroupBy(tt => tt.TagId)
-                .Select(g => new { g.Key, Count = g.Count() })
-                .ToDictionary(x => x.Key, x => x.Count);
-        }
+        return Context.TaskTags
+            .AsNoTracking()
+            .GroupBy(tt => tt.TagId)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionary(x => x.Key, x => x.Count);
     }
 
     public void IncrementUsage(int tagId)
@@ -82,20 +79,17 @@ public class TagRepository(StorageContext context, INotificationService notifica
     public void CleanupUnusedTags(List<int> tagIds)
     {
         if (tagIds == null || tagIds.Count == 0) return;
-        
-        lock (CacheLock)
+
+        foreach (var tag in tagIds
+                     .Select(tagId => new { tagId, hasReferences = Context.TaskTags.Any(tt => tt.TagId == tagId) })
+                     .Where(t => !t.hasReferences)
+                     .Select(t => Context.Tags.Find(t.tagId)).OfType<Tag>())
         {
-            foreach (var tag in tagIds
-                         .Select(tagId => new { tagId, hasReferences = Context.TaskTags.Any(tt => tt.TagId == tagId) })
-                         .Where(t => !t.hasReferences)
-                         .Select(t => Context.Tags.Find(t.tagId)).OfType<Tag>())
-            {
-                Context.Tags.Remove(tag);
-            }
-            
-            Context.SaveChanges();
-            MarkDirty();
+            Context.Tags.Remove(tag);
         }
+
+        Context.SaveChanges();
+        NotifyChanged();
     }
 
     public void DecrementUsage(int tagId)
@@ -103,23 +97,20 @@ public class TagRepository(StorageContext context, INotificationService notifica
         // Атомарно уменьшаем UsageCount и удаляем тег, если он больше не используется
         if (tagId <= 0) return;
 
-        lock (CacheLock)
+        var tag = Context.Tags.Find(tagId);
+        if (tag == null) return;
+
+        tag.UsageCount = Math.Max(0, tag.UsageCount - 1);
+
+        // Если usageCount уменьшился до 0, и нет ссылок в TaskTags — удалим тег из базы
+        var hasReferences = Context.TaskTags.Any(tt => tt.TagId == tagId);
+        if (tag.UsageCount == 0 && !hasReferences)
         {
-            var tag = Context.Tags.Find(tagId);
-            if (tag == null) return;
-
-            tag.UsageCount = Math.Max(0, tag.UsageCount - 1);
-
-            // Если usageCount уменьшился до 0, и нет ссылок в TaskTags — удалим тег из базы
-            var hasReferences = Context.TaskTags.Any(tt => tt.TagId == tagId);
-            if (tag.UsageCount == 0 && !hasReferences)
-            {
-                Context.Tags.Remove(tag);
-            }
-
-            Context.SaveChanges();
-            MarkDirty();
+            Context.Tags.Remove(tag);
         }
+
+        Context.SaveChanges();
+        NotifyChanged();
     }
     
     private static readonly string[] PastelColors =

@@ -13,7 +13,7 @@ public class ExternalConditionRepository(
     StorageContext context,
     INotificationService notificationService,
     ITaskRecurrenceService? recurrenceService = null)
-    : CachedRepository<ExternalCondition>(context, notificationService), IExternalConditionRepository
+    : BaseRepository<ExternalCondition>(context, notificationService), IExternalConditionRepository
 {
     private readonly ITaskRecurrenceService _recurrenceService = recurrenceService ?? new TaskRecurrenceService();
 
@@ -69,67 +69,56 @@ public class ExternalConditionRepository(
 
     private Dictionary<int, int> GetActualUsageCounts()
     {
-        lock (CacheLock)
-        {
-            return Context.TaskConditions
-                .AsNoTracking()
-                .GroupBy(tc => tc.ConditionId)
-                .Select(g => new { g.Key, Count = g.Count() })
-                .ToDictionary(x => x.Key, x => x.Count);
-        }
+        return Context.TaskConditions
+            .AsNoTracking()
+            .GroupBy(tc => tc.ConditionId)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionary(x => x.Key, x => x.Count);
     }
 
     public void ToggleConditionActive(int conditionId, bool isActive)
     {
-        lock (CacheLock)
-        {
-            var condition = Context.ExternalConditions.Find(conditionId);
-            if (condition == null) return;
+        var condition = Context.ExternalConditions.Find(conditionId);
+        if (condition == null) return;
 
-            condition.IsActive = isActive;
-            condition.LastChangesOn = DateTime.UtcNow;
-            Context.SaveChanges();
+        condition.IsActive = isActive;
+        condition.LastChangesOn = DateTime.UtcNow;
+        Context.SaveChanges();
 
-            // Выполняем нормализацию дат (назначение дат для активированных и сброс для деактивированных задач)
-            TaskDateNormalizer.NormalizeDateSources(Context, _recurrenceService);
-            Context.SaveChanges();
+        // Выполняем нормализацию дат (назначение дат для активированных и сброс для деактивированных задач)
+        TaskDateNormalizer.NormalizeDateSources(Context, _recurrenceService);
+        Context.SaveChanges();
 
-            // Пересчитываем статусы всех заблокированных/запланированных задач
-            PriorityEscalationPlanner planner = new(new TaskRepository(Context, NotificationService, _recurrenceService));
-            planner.UpdateBlockedStatuses(saveChanges: false);
+        // Пересчитываем статусы всех заблокированных/запланированных задач
+        PriorityEscalationPlanner planner = new(new TaskRepository(Context, NotificationService, _recurrenceService));
+        planner.UpdateBlockedStatuses(saveChanges: false);
 
-            Context.SaveChanges();
-            MarkDirty();
-            NotificationService.NotifySettingsChanged();
-            NotificationService.NotifyTasksChanged();
-        }
+        Context.SaveChanges();
+        NotifyChanged();
+        NotificationService.NotifySettingsChanged();
     }
 
     public void DeleteCondition(int conditionId)
     {
-        lock (CacheLock)
+        var condition = Context.ExternalConditions.Find(conditionId);
+        if (condition == null) return;
+
+        var taskConditions = Context.TaskConditions.Where(tc => tc.ConditionId == conditionId).ToList();
+        if (taskConditions.Count > 0)
         {
-            var condition = Context.ExternalConditions.Find(conditionId);
-            if (condition == null) return;
-
-            var taskConditions = Context.TaskConditions.Where(tc => tc.ConditionId == conditionId).ToList();
-            if (taskConditions.Count > 0)
-            {
-                Context.TaskConditions.RemoveRange(taskConditions);
-            }
-
-            Context.ExternalConditions.Remove(condition);
-            Context.SaveChanges();
-
-            // Пересчитываем статусы освободившихся задач
-            PriorityEscalationPlanner planner = new(new TaskRepository(Context, NotificationService, _recurrenceService));
-            planner.UpdateBlockedStatuses(saveChanges: false);
-
-            Context.SaveChanges();
-            MarkDirty();
-            NotificationService.NotifySettingsChanged();
-            NotificationService.NotifyTasksChanged();
+            Context.TaskConditions.RemoveRange(taskConditions);
         }
+
+        Context.ExternalConditions.Remove(condition);
+        Context.SaveChanges();
+
+        // Пересчитываем статусы освободившихся задач
+        PriorityEscalationPlanner planner = new(new TaskRepository(Context, NotificationService, _recurrenceService));
+        planner.UpdateBlockedStatuses(saveChanges: false);
+
+        Context.SaveChanges();
+        NotifyChanged();
+        NotificationService.NotifySettingsChanged();
     }
 
     public void IncrementUsage(int conditionId)
@@ -145,15 +134,12 @@ public class ExternalConditionRepository(
     {
         if (conditionId <= 0) return;
 
-        lock (CacheLock)
-        {
-            var condition = Context.ExternalConditions.Find(conditionId);
-            if (condition == null) return;
+        var condition = Context.ExternalConditions.Find(conditionId);
+        if (condition == null) return;
 
-            condition.UsageCount = Math.Max(0, condition.UsageCount - 1);
-            Context.SaveChanges();
-            MarkDirty();
-        }
+        condition.UsageCount = Math.Max(0, condition.UsageCount - 1);
+        Context.SaveChanges();
+        NotifyChanged();
     }
 
     private static readonly string[] PastelColors =

@@ -1,6 +1,47 @@
-﻿<Router AppAssembly="typeof(MauiProgram).Assembly" AdditionalAssemblies="[typeof(TaskList).Assembly]" NotFoundPage="typeof(NotFound)">
-    <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)"/>
-        <FocusOnNavigate RouteData="routeData" Selector="h1"/>
-    </Found>
-</Router>
+﻿@inject IAppInitializationService AppInit
+
+@if (!_ready)
+{
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;background:#1a1a27;color:#b2b0bf;font-family:'Segoe UI',system-ui,sans-serif;gap:12px;">
+        @if (_errorMessage != null)
+        {
+            <div>Ошибка инициализации базы данных: @_errorMessage</div>
+        }
+        else
+        {
+            <div>Подготовка рабочего пространства...</div>
+        }
+    </div>
+}
+else
+{
+    <Router AppAssembly="typeof(MauiProgram).Assembly" AdditionalAssemblies="[typeof(TaskList).Assembly]" NotFoundPage="typeof(NotFound)">
+        <Found Context="routeData">
+            <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)"/>
+            <FocusOnNavigate RouteData="routeData" Selector="h1"/>
+        </Found>
+    </Router>
+}
+
+@code {
+    private bool _ready;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AppInit.IsInitialized)
+        {
+            try
+            {
+                await AppInit.InitializationTask;
+            }
+            catch (Exception ex)
+            {
+                _errorMessage = ex.Message;
+                return;
+            }
+        }
+
+        _ready = true;
+    }
+}

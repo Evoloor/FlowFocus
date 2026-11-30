@@ -12,7 +12,7 @@
                 @* Поиск *@
                 @if (ShowSearch)
                 {
-                    <MudTextField T="string" @bind-Value="_searchQuery" Placeholder="Поиск..."
+                    <MudTextField T="string" Value="@_searchQuery" ValueChanged="OnSearchChanged" Placeholder="Поиск..."
                                   Variant="Variant.Outlined" Margin="Margin.Dense"
                                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                                   Immediate="true" DebounceInterval="300"
@@ -22,7 +22,7 @@
                 @* Сортировка *@
                 @if (ShowSortDropdown)
                 {
-                    <MudSelect T="SortType" @bind-Value="_sortType" Label="Сортировка"
+                    <MudSelect T="SortType" Value="@_sortType" ValueChanged="OnSortTypeChanged" Label="Сортировка"
                                Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
                         <MudSelectItem Value="SortType.Relevance">По релевантности</MudSelectItem>
                         <MudSelectItem Value="SortType.DateCreatedAsc">По дате создания (возр.)</MudSelectItem>
@@ -41,7 +41,7 @@
                 @* Чекбокс показа неактивных задач *@
                 @if (ShowInactiveToggle)
                 {
-                    <MudCheckBox T="bool" @bind-Value="ShowInactive" Label="Показать неактивные" Dense="true" Class="ml-2" />
+                    <MudCheckBox T="bool" Value="@_showInactive" ValueChanged="OnShowInactiveChanged" Label="Показать неактивные" Dense="true" Class="ml-2" />
                 }
 
                 @* Режим отображения *@
@@ -69,12 +69,12 @@
             {
                 <div class="task-list-filters mt-3">
                     @* Фильтр по дате *@
-                    <MudDateRangePicker @bind-DateRange="_dateRange" Label="Период"
+                    <MudDateRangePicker DateRange="@_dateRange" DateRangeChanged="OnDateRangeChanged" Label="Период"
                                         Variant="Variant.Outlined" Margin="Margin.Dense"
                                         Clearable="true" />
 
                     @* Фильтр по статусу *@
-                    <MudSelect T="TaskStatus?" @bind-SelectedValues="_selectedStatuses" Label="Статус"
+                    <MudSelect T="TaskStatus?" SelectedValues="@_selectedStatuses" SelectedValuesChanged="OnStatusesChanged" Label="Статус"
                                MultiSelection="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                                Dense="true">
                         <MudSelectItem T="TaskStatus?" Value="TaskStatus.Planned">Запланированные</MudSelectItem>
@@ -85,7 +85,7 @@
                     </MudSelect>
 
                     @* Фильтр по времени выполнения *@
-                    <MudSelect T="DurationFilter" @bind-Value="_durationFilter" Label="Время"
+                    <MudSelect T="DurationFilter" Value="@_durationFilter" ValueChanged="OnDurationFilterChanged" Label="Время"
                                Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
                         <MudSelectItem Value="DurationFilter.All">Все</MudSelectItem>
                         <MudSelectItem Value="DurationFilter.Short">Короткие (≤10 мин)</MudSelectItem>
@@ -97,7 +97,7 @@
                     @* Фильтр по тегам *@
                     @if (_availableTags.Count > 0)
                     {
-                        <MudSelect T="int?" @bind-SelectedValues="_selectedTagIds" Label="Теги"
+                        <MudSelect T="int?" SelectedValues="@_selectedTagIds" SelectedValuesChanged="OnTagIdsChanged" Label="Теги"
                                    MultiSelection="true" SelectAll="true" SelectAllText="@TagSelectAllText"
                                    Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Dense="true">
@@ -112,7 +112,7 @@
                     @* Фильтр по внешним условиям *@
                     @if (_availableConditions.Count > 0)
                     {
-                        <MudSelect T="int?" @bind-SelectedValues="_selectedConditionIds" Label="Условия"
+                        <MudSelect T="int?" SelectedValues="@_selectedConditionIds" SelectedValuesChanged="OnConditionIdsChanged" Label="Условия"
                                    MultiSelection="true" SelectAll="true" SelectAllText="@ConditionSelectAllText"
                                    Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Dense="true">
@@ -126,7 +126,7 @@
 
                     @* Чекбокс: скрыть задачи с вручную проставленной датой *@
                     <div class="d-flex align-center gap-2">
-                        <MudCheckBox T="bool" @bind-Value="HideWithDates" Label="Скрыть с датами" Class="ml-2 mt-2" />
+                        <MudCheckBox T="bool" Value="@_hideWithDates" ValueChanged="OnHideWithDatesChanged" Label="Скрыть с датами" Class="ml-2 mt-2" />
                     </div>
                 </div>
             }
@@ -135,7 +135,7 @@
 
     @* Список задач *@
     <div class="task-list-content @GetContentClass()">
-        @if (!FilteredTasks.Any())
+        @if (_displayedTasks.Count == 0)
         {
             <MudAlert Severity="Severity.Info" Class="mt-4">
                 @if (HasActiveFilters)
@@ -150,7 +150,7 @@
         }
         else
         {
-            @foreach (var task in PagedTasks)
+            @foreach (var task in _displayedTasks)
             {
                 <TaskCard @key="task.Id" Task="task" DisplayMode="_displayMode" OnTaskChanged="@HandleTaskChanged" />
             }
@@ -158,13 +158,13 @@
     </div>
 
     @* Пагинация *@
-    @if (ShowPagination && FilteredTasks.Count > _pageSize)
+    @if (ShowPagination && _totalCount > _pageSize)
     {
         <div class="task-list-pagination mt-4">
             <MudPagination Count="@TotalPages" Selected="@_currentPage"
                            SelectedChanged="@OnPageChanged"
                            Color="Color.Primary" />
-            <MudSelect T="int" @bind-Value="_pageSize" Label="На странице"
+            <MudSelect T="int" Value="@_pageSize" ValueChanged="OnPageSizeChanged" Label="На странице"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
                        Class="page-size-select">
                 <MudSelectItem Value="10">10</MudSelectItem>

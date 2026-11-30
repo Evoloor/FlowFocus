@@ -21,6 +21,7 @@ public static class TestDbContextFactory
     {
         SqliteConnection connection = new("DataSource=:memory:");
         connection.Open();
+        SqliteFunctionInterceptor.RegisterFunctions(connection);
 
         var options = new DbContextOptionsBuilder<StorageContext>()
             .UseSqlite(connection)

@@ -24,7 +24,7 @@ public class PlannerService(ITaskRepository taskRepository) : IPlannerService
         taskRepository.NormalizeTaskDateSources(saveChanges: false);
         taskRepository.SaveChangesSilently();
         ActualizePriorities();
-        DistributeTasks(settings);
+        _distributionPlanner.DistributeTasks(settings, saveChanges: false);
         _priorityPlanner.UpdateBlockedStatuses(saveChanges: false);
 
         taskRepository.SaveChangesAndNotify();

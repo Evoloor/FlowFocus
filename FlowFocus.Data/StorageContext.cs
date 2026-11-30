@@ -26,6 +26,8 @@ public class StorageContext : DbContext
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
+        optionsBuilder.AddInterceptors(SqliteFunctionInterceptor.Instance);
+
         if (!optionsBuilder.IsConfigured)
         {
             optionsBuilder.UseSqlite("Data Source=flowfocus.db");
@@ -82,6 +84,10 @@ public class StorageContext : DbContext
         modelBuilder.Entity<TaskItem>(entity =>
         {
             entity.HasKey(e => e.Id);
+
+            entity.HasIndex(e => new { e.Status, e.ScheduledDate });
+            entity.HasIndex(e => new { e.Status, e.CompletedDate });
+            entity.HasIndex(e => e.CreatedDate);
 
             entity.Property(e => e.RecurrenceUnit)
                 .HasDefaultValue(Core.Enums.RecurrenceUnit.Days);

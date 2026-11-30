@@ -334,7 +334,13 @@ namespace FlowFocus.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedDate");
+
                     b.HasIndex("PriorityId");
+
+                    b.HasIndex("Status", "CompletedDate");
+
+                    b.HasIndex("Status", "ScheduledDate");
 
                     b.ToTable("Tasks");
                 });

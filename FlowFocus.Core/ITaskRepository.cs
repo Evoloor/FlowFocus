@@ -82,10 +82,25 @@ public interface ITaskRepository : IRepository<TaskItem>
     /// <summary>Получить повторяющиеся задачи-кандидаты для обработки планировщиком</summary>
     List<TaskItem> GetRecurringCandidatesForPlanner();
 
+    /// <summary>Получить все активные задачи (Planned, Blocked) с загруженными связями</summary>
+    List<TaskItem> GetActiveTasks();
+
+    /// <summary>Получить активные не-повторяющиеся задачи с неприменёнными эскалациями до указанной даты включительно</summary>
+    List<TaskItem> GetTasksWithPendingEscalations(DateTime upToDate);
+
+    /// <summary>Получить задачи для алгоритма распределения (активные + завершённые за окно дней)</summary>
+    List<TaskItem> GetTasksForDistribution(DateTime fromDate, DateTime toDate);
+
+    /// <summary>Постраничная SQL-выборка задач с фильтрацией и сортировкой</summary>
+    TaskPageResult GetPagedTasks(TaskPageQuery query);
+
+    /// <summary>Асинхронная загрузка всех задач с минимально необходимыми связями для аналитики дашборда</summary>
+    Task<List<TaskItem>> GetAllForDashboardAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Мутировать повторяющуюся задачу на месте (Scenario B)</summary>
     void MutateRecurringTaskInPlace(int taskId, DateTime assignedDate);
 
-    /// <summary>Сохранить пакетные изменения в БД и сбросить кэш без уведомления UI</summary>
+    /// <summary>Сохранить пакетные изменения в БД без уведомления UI</summary>
     void SaveChangesSilently();
 
     /// <summary>Сохранить пакетные изменения и уведомить UI 1 раз</summary>

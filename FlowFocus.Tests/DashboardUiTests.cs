@@ -36,6 +36,13 @@ public class DashboardUiTests : IntegrationTestBase
         _ctx.Render<MudPopoverProvider>();
     }
 
+    private IRenderedComponent<Dashboard> RenderDashboard()
+    {
+        var cut = _ctx.Render<Dashboard>();
+        cut.WaitForState(() => cut.FindComponents<ProgressTimelineCard>().Count > 0);
+        return cut;
+    }
+
     [Fact]
     public void DashboardPage_RendersSuccessfully_WithInitialMetrics()
     {
@@ -44,7 +51,7 @@ public class DashboardUiTests : IntegrationTestBase
         TaskRepo.Add(task1);
         TaskRepo.Add(task2);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         cut.Markup.Should().Contain("Аналитический Дашборд");
         var totalCell = cut.Find("[data-kpi='total']");
@@ -60,7 +67,7 @@ public class DashboardUiTests : IntegrationTestBase
         TaskRepo.Add(activeTask);
         TaskRepo.Add(completedTask);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         cut.Find("[data-kpi='total']").TextContent.Should().Contain("2");
         cut.FindAll("[data-kpi='activity']").Should().NotBeEmpty();
@@ -97,7 +104,7 @@ public class DashboardUiTests : IntegrationTestBase
         var task1 = new TaskItemBuilder().WithId(0).WithTitle("Task 1").WithStatus(TaskStatus.Completed).WithCompletedDate(DateTime.UtcNow).WithInterest(8).Build();
         TaskRepo.Add(task1);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         cut.FindComponents<DashboardRecordsCard>().Should().NotBeEmpty();
         cut.FindComponents<MetricHistogramCard>().Should().NotBeEmpty();
@@ -116,7 +123,7 @@ public class DashboardUiTests : IntegrationTestBase
 
         TaskRepo.Add(recentTask);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         // Initially AllTime -> created KPI is hidden
         cut.FindAll("[data-kpi='created']").Should().BeEmpty();
@@ -149,7 +156,7 @@ public class DashboardUiTests : IntegrationTestBase
         TaskRepo.Add(activeRecentTask);
         TaskRepo.Add(completedRecentTask);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         // Enable Recent date range mode
         var dateSelect = cut.FindComponent<DateRangeSelect>();
@@ -226,7 +233,7 @@ public class DashboardUiTests : IntegrationTestBase
         homeTask.Tags.Add(new() { TagId = tagHome.Id });
         TaskRepo.Add(homeTask);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         cut.FindComponents<TagsPieChart>().Should().NotBeEmpty();
 
@@ -237,7 +244,7 @@ public class DashboardUiTests : IntegrationTestBase
             TagId = tagWork.Id
         }));
 
-        cut.FindComponents<TagsPieChart>().Should().BeEmpty();
+        cut.FindComponents<TagsPieChart>().Where(c => !c.IsDisposed).Should().BeEmpty();
         cut.Find("[data-kpi='total']").TextContent.Should().Contain("1");
     }
 
@@ -254,7 +261,7 @@ public class DashboardUiTests : IntegrationTestBase
         var otherTask = new TaskItemBuilder().WithId(0).WithTitle("Sunny Task").WithStatus(TaskStatus.Planned).Build();
         TaskRepo.Add(otherTask);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         cut.FindComponents<ConditionsPieChart>().Should().NotBeEmpty();
 
@@ -265,7 +272,7 @@ public class DashboardUiTests : IntegrationTestBase
             ConditionId = condition.Id
         }));
 
-        cut.FindComponents<ConditionsPieChart>().Should().BeEmpty();
+        cut.FindComponents<ConditionsPieChart>().Where(c => !c.IsDisposed).Should().BeEmpty();
         cut.Find("[data-kpi='total']").TextContent.Should().Contain("1");
     }
 
@@ -275,11 +282,13 @@ public class DashboardUiTests : IntegrationTestBase
         var singleTask = new TaskItemBuilder().WithId(0).WithTitle("Single Task").Build();
         TaskRepo.Add(singleTask);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         cut.FindComponent<DashboardRecordsCard>().Instance.Records
             .Single(r => r.Title == "Самая длинная цепочка блокировок")
             .Value.Should().Be("-");
+
+        cut.Instance.Dispose();
 
         var taskC = new TaskItemBuilder().WithId(103).WithTitle("Task C").Build();
         var taskB = new TaskItemBuilder().WithId(102).WithTitle("Task B").WithRelation(taskC, RelationType.Blocks).Build();
@@ -289,7 +298,7 @@ public class DashboardUiTests : IntegrationTestBase
         TaskRepo.Add(taskB);
         TaskRepo.Add(taskA);
 
-        var cut2 = _ctx.Render<Dashboard>();
+        var cut2 = RenderDashboard();
 
         cut2.FindComponent<DashboardRecordsCard>().Instance.Records
             .Single(r => r.Title == "Самая длинная цепочка блокировок")
@@ -306,7 +315,7 @@ public class DashboardUiTests : IntegrationTestBase
             .Build();
         TaskRepo.Add(task);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         var histogramCard = cut.FindComponent<MetricHistogramCard>();
         histogramCard.Should().NotBeNull();
@@ -410,7 +419,7 @@ public class DashboardUiTests : IntegrationTestBase
         TaskRepo.Add(t1);
         TaskRepo.Add(t2);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         var priorityCard = cut.FindComponent<PriorityHistogramCard>();
         priorityCard.Markup.Should().Contain("Количество задач");
@@ -529,7 +538,7 @@ public class DashboardUiTests : IntegrationTestBase
         TaskRepo.Add(tHome);
         TaskRepo.Add(tUntagged);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         var tagsChart = cut.FindComponent<TagsPieChart>();
         tagsChart.FindAll(".legend-item").Should().HaveCount(2);
@@ -560,7 +569,7 @@ public class DashboardUiTests : IntegrationTestBase
             .Build();
         TaskRepo.Add(completed);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         // AllTime + All -> stable order: activity, total, dynamics, progress (no marker dots)
         var card = cut.FindComponent<ProgressTimelineCard>();
@@ -634,7 +643,7 @@ public class DashboardUiTests : IntegrationTestBase
             .Build();
         TaskRepo.Add(completed);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         var html = cut.Markup;
         var histogramsIndex = html.IndexOf("Аналитические гистограммы", StringComparison.Ordinal);
@@ -663,7 +672,7 @@ public class DashboardUiTests : IntegrationTestBase
         TaskRepo.Add(mid);
         TaskRepo.Add(root);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         var record = cut.FindComponent<DashboardRecordsCard>().Instance.Records
             .Single(r => r.Title == "Блокирует больше всего задач");
@@ -702,7 +711,7 @@ public class DashboardUiTests : IntegrationTestBase
         TaskRepo.Add(activeTask);
         TaskRepo.Add(completedTask);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         cut.FindAll("[data-kpi='total']").Should().ContainSingle();
         cut.FindAll("[data-kpi='progress']").Should().ContainSingle();
@@ -763,7 +772,7 @@ public class DashboardUiTests : IntegrationTestBase
         TaskRepo.Add(task1);
         TaskRepo.Add(task2);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         var card = cut.FindComponent<ProgressTimelineCard>();
         card.Find("svg.progress-timeline-svg").Should().NotBeNull();
@@ -854,7 +863,7 @@ public class DashboardUiTests : IntegrationTestBase
             .Build();
         TaskRepo.Add(activeTask);
 
-        var cut = _ctx.Render<Dashboard>();
+        var cut = RenderDashboard();
 
         var scopeSelect = cut.FindComponent<EntityScopeSelect>();
         cut.InvokeAsync(() => scopeSelect.Instance.FilterChanged.InvokeAsync(new()

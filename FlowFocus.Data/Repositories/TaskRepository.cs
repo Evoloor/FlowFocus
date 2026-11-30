@@ -13,7 +13,7 @@ namespace FlowFocus.Data.Repositories;
 /// <summary>
 /// Репозиторий задач (Чистый Data Access & Queries)
 /// </summary>
-public class TaskRepository : CachedRepository<TaskItem>, ITaskRepository
+public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
 {
     private readonly Lazy<TagRepository> _tagRepository;
     private readonly ITaskRecurrenceService _recurrenceService;
@@ -26,7 +26,6 @@ public class TaskRepository : CachedRepository<TaskItem>, ITaskRepository
     {
         _tagRepository = new(() => new(context, notificationService));
         _recurrenceService = recurrenceService ?? new TaskRecurrenceService();
-        notificationService.OnTasksChanged += RefreshCache;
     }
 
     protected override DbSet<TaskItem> GetDbSet() => Context.Tasks;
@@ -35,82 +34,76 @@ public class TaskRepository : CachedRepository<TaskItem>, ITaskRepository
 
     public override void Add(TaskItem entity)
     {
-        lock (CacheLock)
+        if (entity.Id == 0)
         {
-            if (entity.Id == 0)
-            {
-                entity.Id = GetNextId();
-            }
-
-            entity.LastChangesOn = DateTime.UtcNow;
-
-            TaskGraphSyncHelper.PrepareSubtasksForAdd(Context, entity);
-            TaskGraphSyncHelper.PrepareRelationsForAdd(entity);
-            TaskGraphSyncHelper.PrepareEscalationsForAdd(entity);
-
-            GetDbSet().Add(entity);
-
-            if (entity.IsActive)
-            {
-                EnsureBlockerSourcesLoaded(entity);
-                EnsureConditionsLoaded(entity);
-                var hasInactiveCondition = HasInactiveCondition(entity);
-                if (entity.IsRecurring && entity.DateSource != DateSource.Manual && hasInactiveCondition)
-                {
-                    entity.ScheduledDate = null;
-                }
-                entity.Status = hasInactiveCondition
-                    ? TaskStatus.Blocked
-                    : FlowFocus.Core.Helpers.TaskStatusCalculator.DetermineActiveStatus(entity);
-            }
-
-            Context.SaveChanges();
-            MarkDirty();
+            entity.Id = GetNextId();
         }
+
+        entity.LastChangesOn = DateTime.UtcNow;
+
+        TaskGraphSyncHelper.PrepareSubtasksForAdd(Context, entity);
+        TaskGraphSyncHelper.PrepareRelationsForAdd(entity);
+        TaskGraphSyncHelper.PrepareEscalationsForAdd(entity);
+
+        GetDbSet().Add(entity);
+
+        if (entity.IsActive)
+        {
+            EnsureBlockerSourcesLoaded(entity);
+            EnsureConditionsLoaded(entity);
+            var hasInactiveCondition = HasInactiveCondition(entity);
+            if (entity.IsRecurring && entity.DateSource != DateSource.Manual && hasInactiveCondition)
+            {
+                entity.ScheduledDate = null;
+            }
+            entity.Status = hasInactiveCondition
+                ? TaskStatus.Blocked
+                : FlowFocus.Core.Helpers.TaskStatusCalculator.DetermineActiveStatus(entity);
+        }
+
+        Context.SaveChanges();
+        NotifyChanged();
     }
 
     public override void Update(TaskItem entity)
     {
-        lock (CacheLock)
+        if (entity.Id <= 0)
         {
-            if (entity.Id <= 0)
-            {
-                throw new InvalidOperationException($"Invalid entity ID: {entity.Id}. Entity must have a valid ID > 0 for update.");
-            }
-
-            var trackedEntity = GetTrackedQuery()
-                                    .Include(t => t.Tags)
-                                    .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
-                                    .Include(t => t.Subtasks)
-                                    .Include(t => t.Relations)
-                                    .Include(t => t.InverseRelations).ThenInclude(r => r.SourceTask)
-                                    .Include(t => t.PriorityEscalations)
-                                    .FirstOrDefault(e => e.Id == entity.Id)
-                                ?? throw new InvalidOperationException($"Entity with ID {entity.Id} not found");
-
-            Context.Entry(trackedEntity).CurrentValues.SetValues(entity);
-
-            var removedTagIds = TaskGraphSyncHelper.UpdateTags(Context, trackedEntity, entity);
-            TaskGraphSyncHelper.UpdateConditions(Context, trackedEntity, entity);
-            TaskGraphSyncHelper.UpdateSubtasks(Context, trackedEntity, entity);
-            TaskGraphSyncHelper.UpdateRelations(Context, trackedEntity, entity);
-            TaskGraphSyncHelper.UpdateEscalations(Context, trackedEntity, entity);
-
-            if (trackedEntity.IsActive)
-            {
-                EnsureBlockerSourcesLoaded(trackedEntity);
-                EnsureConditionsLoaded(trackedEntity);
-                trackedEntity.Status = HasInactiveCondition(trackedEntity)
-                    ? TaskStatus.Blocked
-                    : FlowFocus.Core.Helpers.TaskStatusCalculator.DetermineActiveStatus(trackedEntity);
-            }
-
-            trackedEntity.LastChangesOn = DateTime.UtcNow;
-            Context.SaveChanges();
-
-            CleanupTagsIfAny(removedTagIds);
-            MarkDirty();
+            throw new InvalidOperationException($"Invalid entity ID: {entity.Id}. Entity must have a valid ID > 0 for update.");
         }
+
+        var trackedEntity = GetTrackedQuery()
+                                .Include(t => t.Tags)
+                                .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
+                                .Include(t => t.Subtasks)
+                                .Include(t => t.Relations)
+                                .Include(t => t.InverseRelations).ThenInclude(r => r.SourceTask)
+                                .Include(t => t.PriorityEscalations)
+                                .FirstOrDefault(e => e.Id == entity.Id)
+                            ?? throw new InvalidOperationException($"Entity with ID {entity.Id} not found");
+
+        Context.Entry(trackedEntity).CurrentValues.SetValues(entity);
+
+        var removedTagIds = TaskGraphSyncHelper.UpdateTags(Context, trackedEntity, entity);
+        TaskGraphSyncHelper.UpdateConditions(Context, trackedEntity, entity);
+        TaskGraphSyncHelper.UpdateSubtasks(Context, trackedEntity, entity);
+        TaskGraphSyncHelper.UpdateRelations(Context, trackedEntity, entity);
+        TaskGraphSyncHelper.UpdateEscalations(Context, trackedEntity, entity);
+
+        if (trackedEntity.IsActive)
+        {
+            EnsureBlockerSourcesLoaded(trackedEntity);
+            EnsureConditionsLoaded(trackedEntity);
+            trackedEntity.Status = HasInactiveCondition(trackedEntity)
+                ? TaskStatus.Blocked
+                : FlowFocus.Core.Helpers.TaskStatusCalculator.DetermineActiveStatus(trackedEntity);
+        }
+
+        trackedEntity.LastChangesOn = DateTime.UtcNow;
+        Context.SaveChanges();
+
+        CleanupTagsIfAny(removedTagIds);
+        NotifyChanged();
     }
 
     private void EnsureBlockerSourcesLoaded(TaskItem task)
@@ -166,29 +159,26 @@ public class TaskRepository : CachedRepository<TaskItem>, ITaskRepository
 
     public override void Delete(int id)
     {
-        lock (CacheLock)
+        var task = GetTrackedQuery()
+            .Include(t => t.Tags)
+            .Include(t => t.Conditions)
+            .FirstOrDefault(e => e.Id == id);
+
+        if (task == null) return;
+
+        var tagIds = task.Tags.Select(tt => tt.TagId).ToList();
+
+        var relations = Context.TaskRelations.Where(r => r.SourceTaskId == id || r.TargetTaskId == id).ToList();
+        if (relations.Count != 0)
         {
-            var task = GetTrackedQuery()
-                .Include(t => t.Tags)
-                .Include(t => t.Conditions)
-                .FirstOrDefault(e => e.Id == id);
-
-            if (task == null) return;
-
-            var tagIds = task.Tags.Select(tt => tt.TagId).ToList();
-
-            var relations = Context.TaskRelations.Where(r => r.SourceTaskId == id || r.TargetTaskId == id).ToList();
-            if (relations.Count != 0)
-            {
-                Context.TaskRelations.RemoveRange(relations);
-            }
-
-            GetDbSet().Remove(task);
-            Context.SaveChanges();
-
-            CleanupTagsIfAny(tagIds);
-            MarkDirty();
+            Context.TaskRelations.RemoveRange(relations);
         }
+
+        GetDbSet().Remove(task);
+        Context.SaveChanges();
+
+        CleanupTagsIfAny(tagIds);
+        NotifyChanged();
     }
 
     private void CleanupTagsIfAny(List<int> tagIds)
@@ -211,6 +201,7 @@ public class TaskRepository : CachedRepository<TaskItem>, ITaskRepository
     protected override IQueryable<TaskItem> GetBaseQuery() =>
         GetDbSet()
             .AsNoTracking()
+            .AsSplitQuery()
             .Include(t => t.Priority)
             .Include(t => t.Tags).ThenInclude(tt => tt.Tag)
             .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
@@ -219,57 +210,289 @@ public class TaskRepository : CachedRepository<TaskItem>, ITaskRepository
             .Include(t => t.Subtasks)
             .Include(t => t.PriorityEscalations).ThenInclude(pe => pe.TargetPriority);
 
-    private IEnumerable<TaskItem> GetActiveTasks() => GetAll().FilterActiveTasks();
+    private IQueryable<TaskItem> GetDashboardQuery() =>
+        GetDbSet()
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(t => t.Priority)
+            .Include(t => t.Tags).ThenInclude(tt => tt.Tag)
+            .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
+            .Include(t => t.Relations)
+            .Include(t => t.InverseRelations)
+            .Include(t => t.Subtasks);
 
-    public List<TaskItem> GetTasksForDate(DateTime date) =>
-        GetActiveTasks()
-            .Where(t => t.ScheduledDate != null && t.ScheduledDate.Value.Date == date.Date)
+    public List<TaskItem> GetActiveTasks() =>
+        GetBaseQuery()
+            .WhereActive()
             .ToList();
+
+    public List<TaskItem> GetTasksWithPendingEscalations(DateTime upToDate)
+    {
+        var nextDay = upToDate.Date.AddDays(1);
+        return GetBaseQuery()
+            .WhereActive()
+            .Where(t => !t.IsRecurring)
+            .Where(t => t.PriorityEscalations.Any(e => !e.IsApplied && e.EscalationDate < nextDay))
+            .ToList();
+    }
+
+    public List<TaskItem> GetTasksForDistribution(DateTime fromDate, DateTime toDate)
+    {
+        var start = fromDate.Date;
+        var end = toDate.Date.AddDays(1);
+        return GetBaseQuery()
+            .Where(t =>
+                t.Status == TaskStatus.Planned ||
+                t.Status == TaskStatus.Blocked ||
+                (t.Status == TaskStatus.Completed &&
+                 ((t.CompletedDate != null && t.CompletedDate >= start && t.CompletedDate < end) ||
+                  (t.CompletedDate == null && t.ScheduledDate != null && t.ScheduledDate >= start && t.ScheduledDate < end))))
+            .ToList();
+    }
+
+    public TaskPageResult GetPagedTasks(TaskPageQuery query)
+    {
+        var filtered = BuildFilteredQuery(query);
+        var sorted = ApplySortQuery(filtered, query.SortType);
+
+        var page = Math.Max(1, query.Page);
+        var pageSize = query.PageSize <= 0 ? 25 : query.PageSize;
+        var skip = pageSize == int.MaxValue ? 0 : (page - 1) * pageSize;
+
+        var totalCount = filtered.Count();
+        if (totalCount == 0)
+        {
+            return new TaskPageResult([], 0);
+        }
+
+        var idQuery = sorted.Select(t => t.Id);
+        var pageIds = pageSize == int.MaxValue
+            ? idQuery.ToList()
+            : idQuery.Skip(skip).Take(pageSize).ToList();
+
+        if (pageIds.Count == 0)
+        {
+            return new TaskPageResult([], totalCount);
+        }
+
+        var itemsById = GetBaseQuery()
+            .Where(t => pageIds.Contains(t.Id))
+            .ToDictionary(t => t.Id);
+
+        var orderedItems = pageIds
+            .Where(itemsById.ContainsKey)
+            .Select(id => itemsById[id])
+            .ToList();
+
+        return new TaskPageResult(orderedItems, totalCount);
+    }
+
+    public Task<List<TaskItem>> GetAllForDashboardAsync(CancellationToken cancellationToken = default) =>
+        GetDashboardQuery().ToListAsync(cancellationToken);
+
+    private IQueryable<TaskItem> BuildFilteredQuery(TaskPageQuery query)
+    {
+        IQueryable<TaskItem> q = Context.Tasks.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(query.SearchQuery))
+        {
+            var term = query.SearchQuery.Trim().ToLowerInvariant();
+            q = q.Where(t => t.Title.ToLower().Contains(term));
+        }
+
+        if (query.Preset != TaskListPreset.None)
+        {
+            var today = TodoDay.Today;
+            var todayStart = today.Date;
+            var todayEnd = today.Tomorrow.Date;
+            var tomorrowEnd = today.AddDays(2).Date;
+
+            q = query.Preset switch
+            {
+                TaskListPreset.Today => q.Where(t =>
+                    ((t.ScheduledDate != null && t.ScheduledDate >= todayStart && t.ScheduledDate < todayEnd) ||
+                     (t.CompletedDate != null && t.CompletedDate >= todayStart && t.CompletedDate < todayEnd)) &&
+                    (query.ShowInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
+
+                TaskListPreset.Tomorrow => q.Where(t =>
+                    t.ScheduledDate != null && t.ScheduledDate >= todayEnd && t.ScheduledDate < tomorrowEnd &&
+                    (query.ShowInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
+
+                TaskListPreset.NotConfigured => q.Where(t => t.Status == TaskStatus.NotConfigured),
+
+                TaskListPreset.Overdue => q.Where(t =>
+                    t.ScheduledDate != null && t.ScheduledDate < todayStart &&
+                    (query.ShowInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
+
+                _ => q
+            };
+        }
+
+        if (query.DateStart.HasValue)
+        {
+            var start = query.DateStart.Value;
+            q = q.Where(t => t.ScheduledDate != null && t.ScheduledDate >= start);
+        }
+
+        if (query.DateEnd.HasValue)
+        {
+            var end = query.DateEnd.Value;
+            q = q.Where(t => t.ScheduledDate != null && t.ScheduledDate <= end);
+        }
+
+        if (query.Statuses is { Count: > 0 })
+        {
+            var statuses = query.Statuses.ToList();
+            q = q.Where(t => statuses.Contains(t.Status));
+        }
+
+        q = query.DurationFilter switch
+        {
+            DurationFilter.Short => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes <= AppConfig.ShortTaskThreshold),
+            DurationFilter.Medium => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes > AppConfig.ShortTaskThreshold && t.EstimatedMinutes <= AppConfig.MediumTaskThreshold),
+            DurationFilter.Long => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes > AppConfig.MediumTaskThreshold && t.EstimatedMinutes <= AppConfig.LongTaskThreshold),
+            DurationFilter.MultiDay => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes > AppConfig.LongTaskThreshold),
+            _ => q
+        };
+
+        var tagIds = query.TagIds?.ToList() ?? [];
+        if (query.IncludeUntagged || tagIds.Count > 0)
+        {
+            var includeUntagged = query.IncludeUntagged;
+            q = q.Where(t =>
+                (includeUntagged && !t.Tags.Any()) ||
+                (tagIds.Count > 0 && t.Tags.Any(tt => tagIds.Contains(tt.TagId))));
+        }
+
+        var conditionIds = query.ConditionIds?.ToList() ?? [];
+        if (query.IncludeUnconditioned || conditionIds.Count > 0)
+        {
+            var includeUnconditioned = query.IncludeUnconditioned;
+            q = q.Where(t =>
+                (includeUnconditioned && !t.Conditions.Any()) ||
+                (conditionIds.Count > 0 && t.Conditions.Any(tc => conditionIds.Contains(tc.ConditionId))));
+        }
+
+        if (query.HideWithDates)
+        {
+            q = q.Where(t => t.DateSource == DateSource.AutoFlexible);
+        }
+
+        return q;
+    }
+
+    private static IQueryable<TaskItem> ApplySortQuery(IQueryable<TaskItem> query, SortType sortType) =>
+        sortType switch
+        {
+            SortType.Relevance => query
+                .OrderBy(t => t.Status == TaskStatus.Planned ? 0 : 1)
+                .ThenBy(t => t.Priority != null ? t.Priority.Order : 99)
+                .ThenByDescending(t => t.Interest ?? 0)
+                .ThenBy(t => t.EstimatedMinutes ?? 9999)
+                .ThenBy(t => t.Id),
+
+            SortType.DateAsc => query.OrderBy(t => t.ScheduledDate ?? DateTime.MaxValue).ThenBy(t => t.Id),
+            SortType.DateDesc => query.OrderByDescending(t => t.ScheduledDate ?? DateTime.MinValue).ThenBy(t => t.Id),
+
+            SortType.DateCreatedAsc => query.OrderBy(t => t.CreatedDate).ThenBy(t => t.Id),
+            SortType.DateCreatedDesc => query.OrderByDescending(t => t.CreatedDate).ThenBy(t => t.Id),
+
+            SortType.ComplexityAsc => query.OrderBy(t => t.Complexity ?? 0).ThenBy(t => t.Id),
+            SortType.ComplexityDesc => query.OrderByDescending(t => t.Complexity ?? 0).ThenBy(t => t.Id),
+
+            SortType.InterestAsc => query.OrderBy(t => t.Interest ?? 0).ThenBy(t => t.Id),
+            SortType.InterestDesc => query.OrderByDescending(t => t.Interest ?? 0).ThenBy(t => t.Id),
+
+            SortType.DurationAsc => query.OrderBy(t => t.EstimatedMinutes ?? 0).ThenBy(t => t.Id),
+            SortType.DurationDesc => query.OrderByDescending(t => t.EstimatedMinutes ?? 0).ThenBy(t => t.Id),
+
+            _ => query.OrderBy(t => t.Id)
+        };
+
+    public List<TaskItem> GetTasksForDate(DateTime date)
+    {
+        var start = date.Date;
+        var end = start.AddDays(1);
+        return GetBaseQuery()
+            .WhereActive()
+            .Where(t => t.ScheduledDate != null && t.ScheduledDate >= start && t.ScheduledDate < end)
+            .ToList();
+    }
 
     public List<TaskItem> GetTodayTasks()
     {
         var today = TodoDay.Today;
-        return GetActiveTasks()
-            .Where(t => t.ScheduledDate != null && today.IsSameDay(t.ScheduledDate))
+        var start = today.Date;
+        var end = today.Tomorrow.Date;
+        return GetBaseQuery()
+            .WhereActive()
+            .Where(t => t.ScheduledDate != null && t.ScheduledDate >= start && t.ScheduledDate < end)
             .ToList();
     }
 
     public List<TaskItem> GetTomorrowTasks() => GetTasksForDate(TodoDay.Today.Tomorrow.ToDateTime());
 
     public List<TaskItem> GetNotConfiguredTasks() =>
-        GetAll().Where(t => t.Status == TaskStatus.NotConfigured).ToList();
+        GetBaseQuery()
+            .Where(t => t.Status == TaskStatus.NotConfigured)
+            .ToList();
 
     public int GetNotConfiguredCount() =>
-        GetAll().Count(t => t.Status == TaskStatus.NotConfigured);
+        Context.Tasks.AsNoTracking().Count(t => t.Status == TaskStatus.NotConfigured);
 
     public List<TaskItem> GetOverdueTasks()
     {
-        var today = TodoDay.Today;
-        return GetActiveTasks()
-            .Where(t => t.ScheduledDate != null && today.IsOverdue(t.ScheduledDate))
+        var todayStart = TodoDay.Today.Date;
+        return GetBaseQuery()
+            .WhereActive()
+            .Where(t => t.ScheduledDate != null && t.ScheduledDate < todayStart)
             .Where(t => !t.Conditions.Any(c => c.Condition != null && !c.Condition.IsActive))
             .ToList();
     }
 
     public List<TaskItem> GetTasksUnblockedBy(int taskId) =>
-        GetAll()
-            .Where(t => t.IsActive)
+        GetBaseQuery()
+            .WhereActive()
             .Where(t => t.InverseRelations.Any(r => r.Type == RelationType.Blocks && r.SourceTaskId == taskId))
             .Where(t => !t.Conditions.Any(c => c.Condition != null && !c.Condition.IsActive))
-            .Where(t => !t.InverseRelations
-                .Where(r => r.Type == RelationType.Blocks && r.SourceTaskId != taskId)
-                .Select(r => r.SourceTask)
-                .Any(blocker => blocker != null && blocker.IsActive))
+            .Where(t => !t.InverseRelations.Any(r =>
+                r.Type == RelationType.Blocks &&
+                r.SourceTaskId != taskId &&
+                r.SourceTask != null &&
+                (r.SourceTask.Status == TaskStatus.Planned || r.SourceTask.Status == TaskStatus.Blocked)))
             .ToList();
 
     public List<TaskItem> GetTasksForAutocomplete() =>
-        GetActiveTasks()
+        GetDbSet()
+            .AsNoTracking()
+            .WhereActive()
             .OrderBy(t => t.Title)
             .ToList();
 
-    public TaskItem? GetProcrastinationTask(List<int> excludeIds) => GetAll().FindProcrastinationTask(excludeIds);
+    public TaskItem? GetProcrastinationTask(List<int> excludeIds) =>
+        GetBaseQuery()
+            .Where(t => t.Status == TaskStatus.Planned &&
+                        t.Interest >= AppConfig.MinProcrastinationInterest &&
+                        !excludeIds.Contains(t.Id))
+            .ToList()
+            .OrderByDescending(t => t.Interest - Math.Sqrt(t.Priority?.Order ?? 99))
+            .FirstOrDefault();
 
-    public TaskItem? GetLeastPriorityTaskOfDay() => GetAll().FindLeastPriorityTaskOfDay();
+    public TaskItem? GetLeastPriorityTaskOfDay()
+    {
+        var today = TodoDay.Today;
+        var start = today.Date;
+        var end = today.Tomorrow.Date;
+        return GetBaseQuery()
+            .Where(t => t.Status == TaskStatus.Planned &&
+                        t.ScheduledDate != null &&
+                        t.ScheduledDate >= start &&
+                        t.ScheduledDate < end)
+            .ToList()
+            .OrderByDescending(t => t.Priority?.Order ?? 99)
+            .ThenBy(t => t.Interest ?? 0)
+            .FirstOrDefault();
+    }
 
     public List<TaskItem> GetRecurringCandidatesForPlanner() => Context.FindRecurringCandidatesForPlanner();
 
@@ -340,158 +563,134 @@ public class TaskRepository : CachedRepository<TaskItem>, ITaskRepository
 
     public void ToggleSubtaskStatus(int subtaskId)
     {
-        lock (CacheLock)
+        var subtask = Context.Subtasks.Find(subtaskId);
+        if (subtask == null) return;
+
+        if (subtask.Status == TaskStatus.Completed)
         {
-            var subtask = Context.Subtasks.Find(subtaskId);
-            if (subtask == null) return;
-
-            if (subtask.Status == TaskStatus.Completed)
-            {
-                subtask.Status = TaskStatus.Planned;
-                subtask.CompletedDate = null;
-            }
-            else
-            {
-                subtask.Status = TaskStatus.Completed;
-                subtask.CompletedDate = DateTime.UtcNow;
-            }
-
-            subtask.LastChangesOn = DateTime.UtcNow;
-            Context.SaveChanges();
-            MarkDirty();
+            subtask.Status = TaskStatus.Planned;
+            subtask.CompletedDate = null;
         }
+        else
+        {
+            subtask.Status = TaskStatus.Completed;
+            subtask.CompletedDate = DateTime.UtcNow;
+        }
+
+        subtask.LastChangesOn = DateTime.UtcNow;
+        Context.SaveChanges();
+        NotifyChanged();
     }
 
     public void CompleteSubtask(int subtaskId)
     {
-        lock (CacheLock)
-        {
-            var subtask = Context.Subtasks.Find(subtaskId);
-            if (subtask == null) return;
+        var subtask = Context.Subtasks.Find(subtaskId);
+        if (subtask == null) return;
 
-            subtask.Status = TaskStatus.Completed;
-            subtask.CompletedDate = DateTime.UtcNow;
-            subtask.LastChangesOn = DateTime.UtcNow;
-            Context.SaveChanges();
-            MarkDirty();
-        }
+        subtask.Status = TaskStatus.Completed;
+        subtask.CompletedDate = DateTime.UtcNow;
+        subtask.LastChangesOn = DateTime.UtcNow;
+        Context.SaveChanges();
+        NotifyChanged();
     }
 
     public void ReopenSubtask(int subtaskId)
     {
-        lock (CacheLock)
-        {
-            var subtask = Context.Subtasks.Find(subtaskId);
-            if (subtask == null) return;
+        var subtask = Context.Subtasks.Find(subtaskId);
+        if (subtask == null) return;
 
-            subtask.Status = TaskStatus.Planned;
-            subtask.CompletedDate = null;
-            subtask.LastChangesOn = DateTime.UtcNow;
-            Context.SaveChanges();
-            MarkDirty();
-        }
+        subtask.Status = TaskStatus.Planned;
+        subtask.CompletedDate = null;
+        subtask.LastChangesOn = DateTime.UtcNow;
+        Context.SaveChanges();
+        NotifyChanged();
     }
 
     public void ToggleSubtaskFavorite(int subtaskId)
     {
-        lock (CacheLock)
-        {
-            var subtask = Context.Subtasks.Find(subtaskId);
-            if (subtask == null) return;
+        var subtask = Context.Subtasks.Find(subtaskId);
+        if (subtask == null) return;
 
-            subtask.IsFavorite = !subtask.IsFavorite;
-            subtask.LastChangesOn = DateTime.UtcNow;
-            Context.SaveChanges();
-            MarkDirty();
-        }
+        subtask.IsFavorite = !subtask.IsFavorite;
+        subtask.LastChangesOn = DateTime.UtcNow;
+        Context.SaveChanges();
+        NotifyChanged();
     }
 
     public void DeleteRelation(int relationId)
     {
-        lock (CacheLock)
-        {
-            var relation = Context.TaskRelations.Find(relationId);
-            if (relation == null) return;
-            
-            Context.TaskRelations.Remove(relation);
-            Context.SaveChanges();
-            MarkDirty();
-        }
+        var relation = Context.TaskRelations.Find(relationId);
+        if (relation == null) return;
+
+        Context.TaskRelations.Remove(relation);
+        Context.SaveChanges();
+        NotifyChanged();
     }
 
     public void ApplyPriorityEscalation(int taskId, int targetPriorityId, IEnumerable<int> appliedEscalationIds, bool saveChanges = true)
     {
-        lock (CacheLock)
+        var trackedTask = Context.Tasks
+            .Include(t => t.Priority)
+            .Include(t => t.PriorityEscalations)
+            .FirstOrDefault(t => t.Id == taskId);
+
+        if (trackedTask == null || trackedTask.IsInactive) return;
+
+        var changed = false;
+        var targetPriority = Context.Priorities
+            .AsNoTracking()
+            .FirstOrDefault(p => p.Id == targetPriorityId);
+
+        if (targetPriority != null)
         {
-            var trackedTask = Context.Tasks
-                .Include(t => t.Priority)
-                .Include(t => t.PriorityEscalations)
-                .FirstOrDefault(t => t.Id == taskId);
+            var currentOrder = trackedTask.Priority?.Order
+                ?? (trackedTask.PriorityId.HasValue
+                    ? Context.Priorities.AsNoTracking()
+                        .Where(p => p.Id == trackedTask.PriorityId.Value)
+                        .Select(p => (int?)p.Order)
+                        .FirstOrDefault() ?? int.MaxValue
+                    : int.MaxValue);
 
-            if (trackedTask == null || trackedTask.IsInactive) return;
-
-            var changed = false;
-            var targetPriority = Context.Priorities
-                .AsNoTracking()
-                .FirstOrDefault(p => p.Id == targetPriorityId);
-
-            if (targetPriority != null)
+            if (!trackedTask.PriorityId.HasValue || targetPriority.Order < currentOrder)
             {
-                var currentOrder = trackedTask.Priority?.Order
-                    ?? (trackedTask.PriorityId.HasValue
-                        ? Context.Priorities.AsNoTracking()
-                            .Where(p => p.Id == trackedTask.PriorityId.Value)
-                            .Select(p => (int?)p.Order)
-                            .FirstOrDefault() ?? int.MaxValue
-                        : int.MaxValue);
-
-                if (!trackedTask.PriorityId.HasValue || targetPriority.Order < currentOrder)
-                {
-                    trackedTask.PriorityId = targetPriorityId;
-                    trackedTask.LastChangesOn = DateTime.UtcNow;
-                    changed = true;
-                }
-            }
-
-            var escalationSet = appliedEscalationIds.ToHashSet();
-            foreach (var escalation in trackedTask.PriorityEscalations.Where(e => escalationSet.Contains(e.Id) && !e.IsApplied))
-            {
-                escalation.IsApplied = true;
-                escalation.LastChangesOn = DateTime.UtcNow;
+                trackedTask.PriorityId = targetPriorityId;
+                trackedTask.LastChangesOn = DateTime.UtcNow;
                 changed = true;
             }
+        }
 
-            if (saveChanges && changed)
-            {
-                Context.SaveChanges();
-                MarkDirty();
-            }
+        var escalationSet = appliedEscalationIds.ToHashSet();
+        foreach (var escalation in trackedTask.PriorityEscalations.Where(e => escalationSet.Contains(e.Id) && !e.IsApplied))
+        {
+            escalation.IsApplied = true;
+            escalation.LastChangesOn = DateTime.UtcNow;
+            changed = true;
+        }
+
+        if (saveChanges && changed)
+        {
+            Context.SaveChanges();
+            NotifyChanged();
         }
     }
 
     public void NormalizeTaskDateSources(bool saveChanges = true)
     {
-        lock (CacheLock)
+        var hasChanges = TaskDateNormalizer.NormalizeDateSources(Context, _recurrenceService);
+        if (saveChanges && (hasChanges || Context.ChangeTracker.HasChanges()))
         {
-            var hasChanges = TaskDateNormalizer.NormalizeDateSources(Context, _recurrenceService);
-            if (saveChanges && (hasChanges || Context.ChangeTracker.HasChanges()))
-            {
-                Context.SaveChanges();
-                MarkDirty();
-            }
+            Context.SaveChanges();
+            NotifyChanged();
         }
     }
 
     public void NormalizeTaskRelations(bool saveChanges = true)
     {
-        lock (CacheLock)
+        var hasChanges = RelationNormalizer.NormalizeTaskRelations(Context, _tagRepository.Value);
+        if (saveChanges && (hasChanges || Context.ChangeTracker.HasChanges()))
         {
-            var hasChanges = RelationNormalizer.NormalizeTaskRelations(Context, _tagRepository.Value);
-            if (saveChanges && (hasChanges || Context.ChangeTracker.HasChanges()))
-            {
-                Context.SaveChanges();
-                MarkDirty();
-            }
+            Context.SaveChanges();
+            NotifyChanged();
         }
     }
 

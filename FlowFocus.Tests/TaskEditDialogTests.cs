@@ -850,6 +850,8 @@ public class TaskEditDialogTests : IntegrationTestBase
         await using BunitContext listCtx = new();
         listCtx.Services.AddMudServices();
         listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
+        listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
+        listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
         listCtx.Services.AddSingleton<ISettingsRepository>(_settingsRepo);
         listCtx.Services.AddSingleton<INotificationService>(NotificationService);
         listCtx.Services.AddSingleton<IDialogService>(_dialogService);

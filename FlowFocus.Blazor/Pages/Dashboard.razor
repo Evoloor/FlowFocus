@@ -1,10 +1,9 @@
 @page "/dashboard"
-@inject ITaskRepository TaskRepo
-@inject ITagRepository TagRepo
-@inject IExternalConditionRepository ConditionRepo
+@inject Microsoft.Extensions.DependencyInjection.IServiceScopeFactory ScopeFactory
 @inject IDashboardAnalyticsService AnalyticsService
 @inject INotificationService NotificationService
 @using FlowFocus.Blazor.Components.Dashboard
+@using Microsoft.Extensions.DependencyInjection
 @implements IDisposable
 
 <PageTitle>Дашборд — FlowFocus</PageTitle>
@@ -35,65 +34,75 @@
         </div>
     </div>
 
-    <!-- 2. Общие метрики, активность и прогресс (Hero Panel) -->
-    <div class="section-title">
-        <MudIcon Icon="@Icons.Material.Filled.Insights" Size="Size.Small" />
-        <span>Общие метрики и активность</span>
-    </div>
-    <ProgressTimelineCard Metrics="@_metrics" Filter="@_filter" />
+    @if (_isLoading)
+    {
+        <div class="glass-panel d-flex flex-column align-center justify-center py-8 gap-3">
+            <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Medium" />
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Загрузка аналитики...</MudText>
+        </div>
+    }
+    else
+    {
+        <!-- 2. Общие метрики, активность и прогресс (Hero Panel) -->
+        <div class="section-title">
+            <MudIcon Icon="@Icons.Material.Filled.Insights" Size="Size.Small" />
+            <span>Общие метрики и активность</span>
+        </div>
+        <ProgressTimelineCard Metrics="@_metrics" Filter="@_filter" />
 
-    <!-- 3. Аналитические гистограммы (Histograms Panel) -->
-    <div class="section-title mt-6">
-        <MudIcon Icon="@Icons.Material.Filled.BarChart" Size="Size.Small" />
-        <span>Аналитические гистограммы</span>
-    </div>
-    <div class="histograms-grid">
-        <MetricHistogramCard Metrics="@_metrics" />
-        <PriorityHistogramCard Metrics="@_metrics" />
-        @if (_filter.Scope != EntityScopeType.Active)
-        {
-            <WeekdayDistributionBarChart Data="@_metrics.WeekdayAverages"
-                                         AggregationMode="@_metrics.AggregationMode" />
-        }
-    </div>
+        <!-- 3. Аналитические гистограммы (Histograms Panel) -->
+        <div class="section-title mt-6">
+            <MudIcon Icon="@Icons.Material.Filled.BarChart" Size="Size.Small" />
+            <span>Аналитические гистограммы</span>
+        </div>
+        <div class="histograms-grid">
+            <MetricHistogramCard Metrics="@_metrics" />
+            <PriorityHistogramCard Metrics="@_metrics" />
+            @if (_filter.Scope != EntityScopeType.Active)
+            {
+                <WeekdayDistributionBarChart Data="@_metrics.WeekdayAverages"
+                                             AggregationMode="@_metrics.AggregationMode" />
+            }
+        </div>
 
-    <!-- 4. Детализация задач и типов (Task Structure & Types Panel) -->
-    <div class="section-title mt-6">
-        <MudIcon Icon="@Icons.Material.Filled.PieChart" Size="Size.Small" />
-        <span>Структура задач и типы</span>
-    </div>
-    <div class="structure-grid">
-        @if (_filter.Scope != EntityScopeType.Active && _filter.Scope != EntityScopeType.Completed)
-        {
-            <StatusDistributionCard Data="@_metrics.StatusDistribution"
+        <!-- 4. Детализация задач и типов (Task Structure & Types Panel) -->
+        <div class="section-title mt-6">
+            <MudIcon Icon="@Icons.Material.Filled.PieChart" Size="Size.Small" />
+            <span>Структура задач и типы</span>
+        </div>
+        <div class="structure-grid">
+            @if (_filter.Scope != EntityScopeType.Active && _filter.Scope != EntityScopeType.Completed)
+            {
+                <StatusDistributionCard Data="@_metrics.StatusDistribution"
+                                        AggregationMode="@_metrics.AggregationMode" />
+            }
+            <DateTypeDistributionCard Data="@_metrics.DateSourceDistribution"
+                                      AggregationMode="@_metrics.AggregationMode" />
+            @if (_filter.Scope != EntityScopeType.Tag)
+            {
+                <TagsPieChart Data="@_metrics.TagsDistribution"
+                              AggregationMode="@_metrics.AggregationMode"
+                              UntaggedTasksCount="@_metrics.UntaggedTasksCount"
+                              UntaggedTasksValue="@_metrics.UntaggedTasksValue"
+                              UntaggedTasksPercentage="@_metrics.UntaggedTasksPercentage" />
+            }
+            @if (_filter.Scope != EntityScopeType.Condition)
+            {
+                <ConditionsPieChart Data="@_metrics.ConditionsDistribution"
                                     AggregationMode="@_metrics.AggregationMode" />
-        }
-        <DateTypeDistributionCard Data="@_metrics.DateSourceDistribution"
-                                  AggregationMode="@_metrics.AggregationMode" />
-        @if (_filter.Scope != EntityScopeType.Tag)
-        {
-            <TagsPieChart Data="@_metrics.TagsDistribution"
-                          AggregationMode="@_metrics.AggregationMode"
-                          UntaggedTasksCount="@_metrics.UntaggedTasksCount"
-                          UntaggedTasksValue="@_metrics.UntaggedTasksValue"
-                          UntaggedTasksPercentage="@_metrics.UntaggedTasksPercentage" />
-        }
-        @if (_filter.Scope != EntityScopeType.Condition)
-        {
-            <ConditionsPieChart Data="@_metrics.ConditionsDistribution"
-                                AggregationMode="@_metrics.AggregationMode" />
-        }
-    </div>
+            }
+        </div>
 
-    <!-- 5. Глубокая статистика и рекорды (Deep Statistics & Records) -->
-    <div class="section-title mt-6">
-        <MudIcon Icon="@Icons.Material.Filled.Analytics" Size="Size.Small" />
-        <span>Глубокая статистика и рекорды</span>
-    </div>
-    <div class="deep-stats-records-grid">
-        <FilteredStatsGrid Metrics="@_metrics" />
-        <DashboardRecordsCard Records="@_metrics.Records" />
-    </div>
+        <!-- 5. Глубокая статистика и рекорды (Deep Statistics & Records) -->
+        <div class="section-title mt-6">
+            <MudIcon Icon="@Icons.Material.Filled.Analytics" Size="Size.Small" />
+            <span>Глубокая статистика и рекорды</span>
+        </div>
+        <div class="deep-stats-records-grid">
+            <FilteredStatsGrid Metrics="@_metrics" />
+            <DashboardRecordsCard Records="@_metrics.Records" />
+        </div>
+    }
 </div>
 
 <style>
@@ -107,8 +116,7 @@
     }
 
     .glass-panel {
-        background: rgba(30, 34, 45, 0.6);
-        backdrop-filter: blur(16px);
+        background: rgba(30, 34, 45, 0.85);
         border: 1px solid rgba(255, 255, 255, 0.08);
         border-radius: 16px;
         padding: 20px 24px;
@@ -119,8 +127,7 @@
         border-radius: 16px;
         position: relative;
         overflow: hidden;
-        background: rgba(30, 34, 45, 0.6);
-        backdrop-filter: blur(12px);
+        background: rgba(30, 34, 45, 0.85);
         border: 1px solid rgba(255, 255, 255, 0.08);
         transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
@@ -182,32 +189,80 @@
     private List<ExternalCondition> _conditions = [];
     private Dictionary<int, int> _conditionTaskCounts = new();
     private DashboardMetricsDto _metrics = new();
+    private bool _isLoading = true;
+    private bool _disposed;
+    private bool _isLoadingInProgress;
+    private bool _reloadPending;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         NotificationService.OnTasksChanged += OnTasksChanged;
-        LoadData();
+        await Task.Yield();
+        await LoadDataAsync();
     }
 
-    private void LoadData()
+    private async Task LoadDataAsync()
     {
-        _allTasks = TaskRepo.GetAll();
-        _tags = TagRepo.GetAll();
-        _conditions = ConditionRepo.GetAll();
+        if (_isLoadingInProgress)
+        {
+            _reloadPending = true;
+            return;
+        }
 
-        // Подсчёт задач для сортировки в выпадающих списках тегов и условий
-        _tagTaskCounts = _allTasks
-            .SelectMany(t => t.Tags ?? [])
-            .GroupBy(tt => tt.TagId)
-            .ToDictionary(g => g.Key, g => g.Count());
-        _untaggedTaskCount = _allTasks.Count(t => t.Tags == null || t.Tags.Count == 0);
+        _isLoadingInProgress = true;
+        try
+        {
+            do
+            {
+                _reloadPending = false;
+                var currentFilter = _filter;
+                var loaded = await Task.Run(async () =>
+                {
+                    using var scope = ScopeFactory.CreateScope();
+                    var taskRepo = scope.ServiceProvider.GetRequiredService<ITaskRepository>();
+                    var tagRepo = scope.ServiceProvider.GetRequiredService<ITagRepository>();
+                    var conditionRepo = scope.ServiceProvider.GetRequiredService<IExternalConditionRepository>();
 
-        _conditionTaskCounts = _allTasks
-            .SelectMany(t => t.Conditions ?? [])
-            .GroupBy(tc => tc.ConditionId)
-            .ToDictionary(g => g.Key, g => g.Count());
+                    var tasks = await taskRepo.GetAllForDashboardAsync();
+                    var tags = tagRepo.GetAll();
+                    var conditions = conditionRepo.GetAll();
 
-        RecalculateMetrics();
+                    // Подсчёт задач для сортировки в выпадающих списках тегов и условий
+                    var tagCounts = tasks
+                        .SelectMany(t => t.Tags ?? [])
+                        .GroupBy(tt => tt.TagId)
+                        .ToDictionary(g => g.Key, g => g.Count());
+                    var untaggedCount = tasks.Count(t => t.Tags == null || t.Tags.Count == 0);
+
+                    var conditionCounts = tasks
+                        .SelectMany(t => t.Conditions ?? [])
+                        .GroupBy(tc => tc.ConditionId)
+                        .ToDictionary(g => g.Key, g => g.Count());
+
+                    var metrics = AnalyticsService.CalculateMetrics(tasks, currentFilter);
+                    return (tasks, tags, tagCounts, untaggedCount, conditions, conditionCounts, metrics);
+                });
+
+                if (_disposed) return;
+
+                _allTasks = loaded.tasks;
+                _tags = loaded.tags;
+                _tagTaskCounts = loaded.tagCounts;
+                _untaggedTaskCount = loaded.untaggedCount;
+                _conditions = loaded.conditions;
+                _conditionTaskCounts = loaded.conditionCounts;
+                _metrics = loaded.metrics;
+                _isLoading = false;
+            } while (_reloadPending && !_disposed);
+        }
+        catch
+        {
+            _isLoading = false;
+        }
+        finally
+        {
+            _isLoadingInProgress = false;
+        }
     }
 
     private void RecalculateMetrics()
@@ -238,15 +293,20 @@
 
     private void OnTasksChanged()
     {
-        InvokeAsync(() =>
+        _ = InvokeAsync(async () =>
         {
-            LoadData();
-            StateHasChanged();
+            if (_disposed) return;
+            await LoadDataAsync();
+            if (!_disposed)
+            {
+                StateHasChanged();
+            }
         });
     }
 
     public void Dispose()
     {
+        _disposed = true;
         NotificationService.OnTasksChanged -= OnTasksChanged;
     }
 }

@@ -16,6 +16,7 @@ public static class ServiceCollectionExtensions
 
         // Сервис уведомлений (singleton для broadcast между компонентами)
         services.AddSingleton<INotificationService, NotificationService>();
+        services.AddSingleton<IAppInitializationService, AppInitializationService>();
 
         // Репозитории
         services.AddScoped<ITaskRepository, TaskRepository>();
@@ -39,6 +40,7 @@ public static class ServiceCollectionExtensions
 
         // Сервис уведомлений (singleton для broadcast между компонентами)
         services.AddSingleton<INotificationService, NotificationService>();
+        services.AddSingleton<IAppInitializationService, AppInitializationService>();
 
         // Репозитории
         services.AddScoped<ITaskRepository, TaskRepository>();
@@ -61,11 +63,18 @@ public static class ServiceCollectionExtensions
         using var scope = serviceProvider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<StorageContext>();
 
+        // Включение WAL-режима для файловой SQLite БД
+        if (context.Database.IsSqlite())
+        {
+            var connStr = context.Database.GetConnectionString();
+            if (!string.IsNullOrEmpty(connStr) && !connStr.Contains(":memory:", StringComparison.OrdinalIgnoreCase))
+            {
+                context.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
+            }
+        }
+
         // Автоматическое создание БД и применение миграций
         context.Database.Migrate();
-
-        // Синхронизация счётчиков использования тегов и условий с реальными связями задач
-        SyncLabelUsageCounts(context);
 
         // Инициализация TodoDay настройкой времени начала дня
         var settingsRepo = scope.ServiceProvider.GetRequiredService<ISettingsRepository>();
@@ -73,47 +82,5 @@ public static class ServiceCollectionExtensions
 
         // Актуализация отложенных повышений приоритета на текущий Todo-день
         scope.ServiceProvider.GetRequiredService<IPlannerService>().ActualizePriorities();
-    }
-
-    private static void SyncLabelUsageCounts(StorageContext context)
-    {
-        var changed = false;
-
-        var tagCounts = context.TaskTags
-            .AsNoTracking()
-            .GroupBy(tt => tt.TagId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionary(x => x.Key, x => x.Count);
-
-        foreach (var tag in context.Tags)
-        {
-            var actualCount = tagCounts.GetValueOrDefault(tag.Id, 0);
-            if (tag.UsageCount != actualCount)
-            {
-                tag.UsageCount = actualCount;
-                changed = true;
-            }
-        }
-
-        var conditionCounts = context.TaskConditions
-            .AsNoTracking()
-            .GroupBy(tc => tc.ConditionId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionary(x => x.Key, x => x.Count);
-
-        foreach (var condition in context.ExternalConditions)
-        {
-            var actualCount = conditionCounts.GetValueOrDefault(condition.Id, 0);
-            if (condition.UsageCount != actualCount)
-            {
-                condition.UsageCount = actualCount;
-                changed = true;
-            }
-        }
-
-        if (changed)
-        {
-            context.SaveChanges();
-        }
     }
 }

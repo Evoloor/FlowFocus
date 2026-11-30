@@ -16,10 +16,13 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
     private static int GetTaskWeight(TaskItem task, DashboardAggregationMode mode) =>
         mode == DashboardAggregationMode.TimeMinutes ? Math.Max(0, task.EstimatedMinutes ?? 0) : 1;
 
+    private static List<TaskItem> AsTaskList(IEnumerable<TaskItem> tasks) =>
+        tasks as List<TaskItem> ?? tasks.ToList();
+
     /// <inheritdoc />
     public List<TaskItem> GetTasksForDateRange(IEnumerable<TaskItem> allTasks, DateRangeMode mode, DateTime? now = null)
     {
-        var tasksList = allTasks.ToList();
+        var tasksList = AsTaskList(allTasks);
         if (mode == DateRangeMode.AllTime || tasksList.Count == 0)
         {
             return tasksList;
@@ -58,7 +61,7 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
     /// <inheritdoc />
     public List<TaskItem> ApplyEntityScope(IEnumerable<TaskItem> tasks, DashboardFilter filter)
     {
-        var tasksList = tasks.ToList();
+        var tasksList = AsTaskList(tasks);
 
         return filter.Scope switch
         {
@@ -87,7 +90,7 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
     /// <inheritdoc />
     public double CalculateActivityMetric(IEnumerable<TaskItem> tasks, DateRangeMode mode, DateTime? now = null)
     {
-        var tasksList = tasks.ToList();
+        var tasksList = AsTaskList(tasks);
         var currentDate = ResolveCurrentDate(now);
         int totalDays;
         DateTime? thresholdDate = null;
@@ -141,18 +144,19 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
     /// <inheritdoc />
     public int CalculateLongestDependencyChain(IEnumerable<TaskItem> allTasks)
     {
-        var tasksList = allTasks.ToList();
+        var tasksList = AsTaskList(allTasks);
         if (tasksList.Count == 0) return 0;
 
         var adj = BuildDependencyGraph(tasksList);
-        HashSet<int> allNodes = new(tasksList.Select(t => t.Id));
-        var maxLength = 0;
+        if (adj.Count == 0) return 0;
 
-        foreach (var nodeId in allNodes)
+        var maxLength = 0;
+        HashSet<int> visitingPath = [];
+        Dictionary<int, int> memo = new(adj.Count);
+
+        foreach (var nodeId in adj.Keys)
         {
-            HashSet<int> visitingPath = [];
-            Dictionary<int, int> memo = new();
-            var chainLength = GetMaxDepthDFS(nodeId, adj, visitingPath, memo);
+            var (chainLength, _) = GetMaxDepthDFS(nodeId, adj, visitingPath, memo);
             if (chainLength > maxLength)
             {
                 maxLength = chainLength;
@@ -317,42 +321,63 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
         set.Add(blockedId);
     }
 
-    private static int GetMaxDepthDFS(int nodeId, Dictionary<int, HashSet<int>> adj, HashSet<int> visitingPath, Dictionary<int, int> memo)
+    private static (int Depth, bool HitCycle) GetMaxDepthDFS(
+        int nodeId,
+        Dictionary<int, HashSet<int>> adj,
+        HashSet<int> visitingPath,
+        Dictionary<int, int> memo)
     {
         if (visitingPath.Contains(nodeId))
         {
-            return 0;
+            return (0, true);
         }
 
         if (memo.TryGetValue(nodeId, out var cachedDepth))
         {
-            return cachedDepth;
+            return (cachedDepth, false);
         }
 
         visitingPath.Add(nodeId);
-
-        var maxChildDepth = 0;
-        if (adj.TryGetValue(nodeId, out var neighbors))
+        try
         {
-            foreach (var neighbor in neighbors)
-            {
-                if (visitingPath.Contains(neighbor))
-                {
-                    continue;
-                }
+            var maxChildDepth = 0;
+            var hitCycle = false;
 
-                var depth = 1 + GetMaxDepthDFS(neighbor, adj, visitingPath, memo);
-                if (depth > maxChildDepth)
+            if (adj.TryGetValue(nodeId, out var neighbors))
+            {
+                foreach (var neighbor in neighbors)
                 {
-                    maxChildDepth = depth;
+                    if (visitingPath.Contains(neighbor))
+                    {
+                        hitCycle = true;
+                        continue;
+                    }
+
+                    var (childDepth, childHitCycle) = GetMaxDepthDFS(neighbor, adj, visitingPath, memo);
+                    if (childHitCycle)
+                    {
+                        hitCycle = true;
+                    }
+
+                    var depth = 1 + childDepth;
+                    if (depth > maxChildDepth)
+                    {
+                        maxChildDepth = depth;
+                    }
                 }
             }
+
+            if (!hitCycle)
+            {
+                memo[nodeId] = maxChildDepth;
+            }
+
+            return (maxChildDepth, hitCycle);
         }
-
-        visitingPath.Remove(nodeId);
-
-        memo[nodeId] = maxChildDepth;
-        return maxChildDepth;
+        finally
+        {
+            visitingPath.Remove(nodeId);
+        }
     }
 
     /// <inheritdoc />
@@ -480,7 +505,7 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
     /// <inheritdoc />
     public DashboardDataSlices PrepareDataSlices(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null)
     {
-        var allList = allTasks.ToList();
+        var allList = AsTaskList(allTasks);
 
         // 1. Фильтрация по временному диапазону
         var dateFiltered = GetTasksForDateRange(allList, filter.DateRange, now);
@@ -525,21 +550,113 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             return dto;
         }
 
-        // === Summary Grid Metrics ===
+        // === Summary Grid & Deep Analytics Single-Pass Aggregation ===
         dto.ActivityPercentage = CalculateActivityMetric(slices.FullyFiltered, filter.DateRange, now);
 
-        dto.TotalTasksCount = slices.FullyFiltered.Count;
-        dto.TotalSubtasksCount = slices.FullyFiltered.Sum(t => t.Subtasks?.Count ?? 0);
-        dto.TasksWithTimeEstimateCount = slices.FullyFiltered.Count(t => t.EstimatedMinutes is > 0);
+        var totalTasksCount = slices.FullyFiltered.Count;
+        var totalSubtasksCount = 0;
+        var tasksWithTimeEstimateCount = 0;
+        var completedWeight = 0;
+        var totalCompletionWeight = 0;
+        var untaggedCount = 0;
+        var untaggedValue = 0;
+        var totalFilteredWeight = 0;
+        var filteredTotalTimeMinutes = 0;
 
-        var completionPool = slices.FullyFiltered
-            .Where(t => !t.IsRecurring && (t.Status == TaskStatus.Completed || t.Status.IsActive()))
-            .ToList();
-        var completedWeight = completionPool
-            .Where(t => t.Status == TaskStatus.Completed)
-            .Sum(t => GetTaskWeight(t, mode));
-        var totalCompletionWeight = completionPool
-            .Sum(t => GetTaskWeight(t, mode));
+        long timeSum = 0;
+        var timeCount = 0;
+        var minTime = int.MaxValue;
+        var maxTime = int.MinValue;
+
+        long compSum = 0;
+        var compCount = 0;
+        var minComp = int.MaxValue;
+        var maxComp = int.MinValue;
+
+        long intSum = 0;
+        var intCount = 0;
+        var minInt = int.MaxValue;
+        var maxInt = int.MinValue;
+
+        long priorityOrderSum = 0;
+        var priorityCount = 0;
+        PriorityLevel? maxPriority = null;
+        PriorityLevel? minPriority = null;
+        Dictionary<int, PriorityLevel>? distinctPriorities = null;
+
+        foreach (var t in slices.FullyFiltered)
+        {
+            var weight = GetTaskWeight(t, mode);
+            totalFilteredWeight += weight;
+
+            if (t.Subtasks != null)
+            {
+                totalSubtasksCount += t.Subtasks.Count;
+            }
+
+            if (t.EstimatedMinutes is > 0)
+            {
+                tasksWithTimeEstimateCount++;
+            }
+
+            if (!t.IsRecurring && (t.Status == TaskStatus.Completed || t.Status.IsActive()))
+            {
+                totalCompletionWeight += weight;
+                if (t.Status == TaskStatus.Completed)
+                {
+                    completedWeight += weight;
+                }
+            }
+
+            if (t.Tags == null || t.Tags.Count == 0)
+            {
+                untaggedCount++;
+                untaggedValue += weight;
+            }
+
+            if (t.EstimatedMinutes.HasValue)
+            {
+                var mins = t.EstimatedMinutes.Value;
+                filteredTotalTimeMinutes += mins;
+                timeSum += mins;
+                timeCount++;
+                if (mins < minTime) minTime = mins;
+                if (mins > maxTime) maxTime = mins;
+            }
+
+            if (t.Complexity.HasValue)
+            {
+                var comp = t.Complexity.Value;
+                compSum += comp;
+                compCount++;
+                if (comp < minComp) minComp = comp;
+                if (comp > maxComp) maxComp = comp;
+            }
+
+            if (t.Interest.HasValue)
+            {
+                var interest = t.Interest.Value;
+                intSum += interest;
+                intCount++;
+                if (interest < minInt) minInt = interest;
+                if (interest > maxInt) maxInt = interest;
+            }
+
+            if (t.Priority != null)
+            {
+                var p = t.Priority;
+                priorityOrderSum += p.Order;
+                priorityCount++;
+                if (maxPriority == null || p.Order < maxPriority.Order) maxPriority = p;
+                if (minPriority == null || p.Order > minPriority.Order) minPriority = p;
+                distinctPriorities ??= new();
+                distinctPriorities.TryAdd(p.Id, p);
+            }
+        }
+
+        dto.TotalTasksCount = totalTasksCount;
+        dto.TotalSubtasksCount = totalSubtasksCount;
+        dto.TasksWithTimeEstimateCount = tasksWithTimeEstimateCount;
         dto.CompletionRatePercentage = totalCompletionWeight > 0
             ? Math.Round(((double)completedWeight / totalCompletionWeight) * 100.0, 1)
             : 0.0;
@@ -562,54 +679,44 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             t => t.Conditions?.Where(tc => tc.Condition != null).Select(tc => tc.Condition!.Name),
             t => GetTaskWeight(t, mode));
 
-        var untaggedTasks = slices.FullyFiltered.Where(t => t.Tags == null || t.Tags.Count == 0).ToList();
-        dto.UntaggedTasksCount = untaggedTasks.Count;
-        dto.UntaggedTasksValue = untaggedTasks.Sum(t => GetTaskWeight(t, mode));
-        var totalFilteredWeight = slices.FullyFiltered.Sum(t => GetTaskWeight(t, mode));
+        dto.UntaggedTasksCount = untaggedCount;
+        dto.UntaggedTasksValue = untaggedValue;
         dto.UntaggedTasksPercentage = totalFilteredWeight > 0
-            ? Math.Round(((double)dto.UntaggedTasksValue / totalFilteredWeight) * 100.0, 1)
+            ? Math.Round(((double)untaggedValue / totalFilteredWeight) * 100.0, 1)
             : 0.0;
 
         // === Deep Analytics Grid ===
-        dto.FilteredCount = slices.FullyFiltered.Count;
-        dto.FilteredTotalTimeMinutes = slices.FullyFiltered.Sum(t => t.EstimatedMinutes ?? 0);
+        dto.FilteredCount = totalTasksCount;
+        dto.FilteredTotalTimeMinutes = filteredTotalTimeMinutes;
 
-        var tasksWithTime = slices.FullyFiltered.Where(t => t.EstimatedMinutes.HasValue).Select(t => t.EstimatedMinutes!.Value).ToList();
-        if (tasksWithTime.Count > 0)
+        if (timeCount > 0)
         {
-            dto.FilteredAvgTimeMinutes = Math.Round(tasksWithTime.Average(), 1);
-            dto.FilteredMinTimeMinutes = tasksWithTime.Min();
-            dto.FilteredMaxTimeMinutes = tasksWithTime.Max();
+            dto.FilteredAvgTimeMinutes = Math.Round((double)timeSum / timeCount, 1);
+            dto.FilteredMinTimeMinutes = minTime;
+            dto.FilteredMaxTimeMinutes = maxTime;
         }
 
-        var tasksWithComplexity = slices.FullyFiltered.Where(t => t.Complexity.HasValue).Select(t => t.Complexity!.Value).ToList();
-        if (tasksWithComplexity.Count > 0)
+        if (compCount > 0)
         {
-            dto.FilteredAvgComplexity = Math.Round(tasksWithComplexity.Average(), 1);
-            dto.FilteredMinComplexity = tasksWithComplexity.Min();
-            dto.FilteredMaxComplexity = tasksWithComplexity.Max();
+            dto.FilteredAvgComplexity = Math.Round((double)compSum / compCount, 1);
+            dto.FilteredMinComplexity = minComp;
+            dto.FilteredMaxComplexity = maxComp;
         }
 
-        var tasksWithInterest = slices.FullyFiltered.Where(t => t.Interest.HasValue).Select(t => t.Interest!.Value).ToList();
-        if (tasksWithInterest.Count > 0)
+        if (intCount > 0)
         {
-            dto.FilteredAvgInterest = Math.Round(tasksWithInterest.Average(), 1);
-            dto.FilteredMinInterest = tasksWithInterest.Min();
-            dto.FilteredMaxInterest = tasksWithInterest.Max();
+            dto.FilteredAvgInterest = Math.Round((double)intSum / intCount, 1);
+            dto.FilteredMinInterest = minInt;
+            dto.FilteredMaxInterest = maxInt;
         }
 
-        var tasksWithPriority = slices.FullyFiltered.Where(t => t.Priority != null).ToList();
-        if (tasksWithPriority.Count > 0)
+        if (priorityCount > 0 && distinctPriorities != null)
         {
-            var maxPriorityTask = tasksWithPriority.MinBy(t => t.Priority!.Order);
-            var minPriorityTask = tasksWithPriority.MaxBy(t => t.Priority!.Order);
+            dto.FilteredMaxPriority = maxPriority?.Name;
+            dto.FilteredMinPriority = minPriority?.Name;
 
-            dto.FilteredMaxPriority = maxPriorityTask?.Priority!.Name;
-            dto.FilteredMinPriority = minPriorityTask?.Priority!.Name;
-
-            var avgOrder = tasksWithPriority.Average(t => t.Priority!.Order);
-            var distinctPriorities = tasksWithPriority.Select(t => t.Priority!).DistinctBy(p => p.Id).ToList();
-            var avgPriority = distinctPriorities.MinBy(p => Math.Abs(p.Order - avgOrder));
+            var avgOrder = (double)priorityOrderSum / priorityCount;
+            var avgPriority = distinctPriorities.Values.MinBy(p => Math.Abs(p.Order - avgOrder));
             dto.FilteredAvgPriority = avgPriority?.Name;
         }
 
@@ -788,23 +895,25 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
 
     private static Dictionary<int, double> CalculateInterestPriorityDistribution(List<TaskItem> tasks)
     {
-        Dictionary<int, double> result = new();
+        Span<long> sums = stackalloc long[11];
+        Span<int> counts = stackalloc int[11];
 
+        foreach (var t in tasks)
+        {
+            if (t.Interest is >= 1 and <= 10 && (t.Priority != null || t.PriorityId.HasValue))
+            {
+                var idx = t.Interest.Value;
+                sums[idx] += t.Priority?.Order ?? t.PriorityId ?? 0;
+                counts[idx]++;
+            }
+        }
+
+        Dictionary<int, double> result = new(10);
         for (var interest = 1; interest <= 10; interest++)
         {
-            var matchingTasks = tasks
-                .Where(t => t.Interest == interest && (t.Priority != null || t.PriorityId.HasValue))
-                .ToList();
-
-            if (matchingTasks.Count > 0)
-            {
-                var avgPriority = matchingTasks.Average(t => t.Priority?.Order ?? t.PriorityId ?? 0);
-                result[interest] = Math.Round(avgPriority, 1);
-            }
-            else
-            {
-                result[interest] = 0.0;
-            }
+            result[interest] = counts[interest] > 0
+                ? Math.Round((double)sums[interest] / counts[interest], 1)
+                : 0.0;
         }
 
         return result;
@@ -888,30 +997,37 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
 
     private static Dictionary<string, int> CalculateTimeHistogram(List<TaskItem> tasks, DashboardAggregationMode mode)
     {
-        var timeTasks = tasks.Where(t => t.EstimatedMinutes.HasValue).ToList();
-        if (timeTasks.Count == 0) return new();
+        ReadOnlySpan<string> labels = ["≤15 мин", "16–30 мин", "31–60 мин", "1–2 ч", "2–4 ч", "4–8 ч", ">8 ч"];
+        Span<int> totals = stackalloc int[7];
+        var anyTime = false;
 
-        // Группировка времени по человекопонятным интервалам
-        var ranges = new (string Label, Func<int, bool> Match)[]
+        foreach (var t in tasks)
         {
-            ("≤15 мин", m => m <= 15),
-            ("16–30 мин", m => m is > 15 and <= 30),
-            ("31–60 мин", m => m is > 30 and <= 60),
-            ("1–2 ч", m => m is > 60 and <= 120),
-            ("2–4 ч", m => m is > 120 and <= 240),
-            ("4–8 ч", m => m is > 240 and <= 480),
-            (">8 ч", m => m > 480)
-        };
+            if (!t.EstimatedMinutes.HasValue) continue;
+            anyTime = true;
+
+            var m = t.EstimatedMinutes.Value;
+            var bucket = m switch
+            {
+                <= 15 => 0,
+                <= 30 => 1,
+                <= 60 => 2,
+                <= 120 => 3,
+                <= 240 => 4,
+                <= 480 => 5,
+                _ => 6
+            };
+            totals[bucket] += GetTaskWeight(t, mode);
+        }
+
+        if (!anyTime) return new();
 
         Dictionary<string, int> result = new();
-        foreach (var range in ranges)
+        for (var i = 0; i < labels.Length; i++)
         {
-            var sum = timeTasks
-                .Where(t => range.Match(t.EstimatedMinutes!.Value))
-                .Sum(t => GetTaskWeight(t, mode));
-            if (sum > 0)
+            if (totals[i] > 0)
             {
-                result[range.Label] = sum;
+                result[labels[i]] = totals[i];
             }
         }
 
@@ -967,21 +1083,78 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
         var mode = filter.AggregationMode;
         var (granularity, buckets) = BuildTimelineBuckets(scopedTasks, filter.DateRange, today);
 
-        var oneOffPool = scopedTasks
-            .Where(t => !t.IsRecurring && (t.Status == TaskStatus.Completed || t.Status.IsActive()))
-            .Select(t =>
-            {
-                var weight = GetTaskWeight(t, mode);
-                var effectiveCompletedDate = t.Status == TaskStatus.Completed
-                    ? (t.CompletedDate?.Date ?? t.CreatedDate.Date)
-                    : (DateTime?)null;
-                var effectiveCreatedDate = effectiveCompletedDate.HasValue && effectiveCompletedDate.Value < t.CreatedDate.Date
-                    ? effectiveCompletedDate.Value
-                    : t.CreatedDate.Date;
+        Dictionary<DateTime, int> createdFlowByDate = new();
+        Dictionary<DateTime, int> completedFlowByDate = new();
+        Dictionary<DateTime, int> oneOffCreatedByDate = new();
+        Dictionary<DateTime, int> oneOffCompletedByDate = new();
 
-                return (Weight: weight, EffectiveCreatedDate: effectiveCreatedDate, EffectiveCompletedDate: effectiveCompletedDate);
-            })
-            .ToList();
+        foreach (var t in scopedTasks)
+        {
+            var weight = GetTaskWeight(t, mode);
+            if (weight == 0) continue;
+
+            var createdDate = t.CreatedDate.Date;
+            createdFlowByDate[createdDate] = createdFlowByDate.GetValueOrDefault(createdDate) + weight;
+
+            if (t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
+            {
+                var completedDate = t.CompletedDate.Value.Date;
+                completedFlowByDate[completedDate] = completedFlowByDate.GetValueOrDefault(completedDate) + weight;
+            }
+
+            if (!t.IsRecurring && (t.Status == TaskStatus.Completed || t.Status.IsActive()))
+            {
+                var effectiveCompletedDate = t.Status == TaskStatus.Completed
+                    ? (t.CompletedDate?.Date ?? createdDate)
+                    : (DateTime?)null;
+                var effectiveCreatedDate = effectiveCompletedDate.HasValue && effectiveCompletedDate.Value < createdDate
+                    ? effectiveCompletedDate.Value
+                    : createdDate;
+
+                oneOffCreatedByDate[effectiveCreatedDate] = oneOffCreatedByDate.GetValueOrDefault(effectiveCreatedDate) + weight;
+                if (effectiveCompletedDate.HasValue)
+                {
+                    oneOffCompletedByDate[effectiveCompletedDate.Value] =
+                        oneOffCompletedByDate.GetValueOrDefault(effectiveCompletedDate.Value) + weight;
+                }
+            }
+        }
+
+        var createdArr = ToSortedDateWeights(createdFlowByDate);
+        var completedArr = ToSortedDateWeights(completedFlowByDate);
+        var oneOffCreatedArr = ToSortedDateWeights(oneOffCreatedByDate);
+        var oneOffCompletedArr = ToSortedDateWeights(oneOffCompletedByDate);
+
+        var createdIdx = 0;
+        var completedIdx = 0;
+        var oneOffCreatedIdx = 0;
+        var oneOffCompletedIdx = 0;
+        var runningOneOffTotal = 0;
+        var runningOneOffCompleted = 0;
+
+        if (buckets.Count > 0)
+        {
+            var windowStart = buckets[0].Start;
+            while (createdIdx < createdArr.Length && createdArr[createdIdx].Date < windowStart)
+                createdIdx++;
+            while (completedIdx < completedArr.Length && completedArr[completedIdx].Date < windowStart)
+                completedIdx++;
+
+            var baselineDate = windowStart.AddDays(-1);
+            while (oneOffCreatedIdx < oneOffCreatedArr.Length && oneOffCreatedArr[oneOffCreatedIdx].Date <= baselineDate)
+            {
+                runningOneOffTotal += oneOffCreatedArr[oneOffCreatedIdx].Weight;
+                oneOffCreatedIdx++;
+            }
+            while (oneOffCompletedIdx < oneOffCompletedArr.Length && oneOffCompletedArr[oneOffCompletedIdx].Date <= baselineDate)
+            {
+                runningOneOffCompleted += oneOffCompletedArr[oneOffCompletedIdx].Weight;
+                oneOffCompletedIdx++;
+            }
+        }
+
+        var baselineTotal = runningOneOffTotal;
+        var baselineCompleted = runningOneOffCompleted;
 
         List<ProgressTimelinePointDto> points = new(buckets.Count);
         var maxFlow = 0;
@@ -989,25 +1162,36 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
 
         foreach (var (start, end, label, tooltipLabel) in buckets)
         {
-            var createdValue = scopedTasks
-                .Where(t => t.CreatedDate.Date >= start && t.CreatedDate.Date <= end)
-                .Sum(t => GetTaskWeight(t, mode));
+            var createdValue = 0;
+            while (createdIdx < createdArr.Length && createdArr[createdIdx].Date <= end)
+            {
+                if (createdArr[createdIdx].Date >= start)
+                    createdValue += createdArr[createdIdx].Weight;
+                createdIdx++;
+            }
 
-            var completedValue = scopedTasks
-                .Where(t => t.Status == TaskStatus.Completed
-                            && t.CompletedDate.HasValue
-                            && t.CompletedDate.Value.Date >= start
-                            && t.CompletedDate.Value.Date <= end)
-                .Sum(t => GetTaskWeight(t, mode));
+            var completedValue = 0;
+            while (completedIdx < completedArr.Length && completedArr[completedIdx].Date <= end)
+            {
+                if (completedArr[completedIdx].Date >= start)
+                    completedValue += completedArr[completedIdx].Weight;
+                completedIdx++;
+            }
 
-            var totalOneOffWeight = oneOffPool
-                .Where(x => x.EffectiveCreatedDate <= end)
-                .Sum(x => x.Weight);
+            while (oneOffCreatedIdx < oneOffCreatedArr.Length && oneOffCreatedArr[oneOffCreatedIdx].Date <= end)
+            {
+                runningOneOffTotal += oneOffCreatedArr[oneOffCreatedIdx].Weight;
+                oneOffCreatedIdx++;
+            }
 
-            var completedOneOffWeight = oneOffPool
-                .Where(x => x.EffectiveCompletedDate.HasValue && x.EffectiveCompletedDate.Value <= end)
-                .Sum(x => x.Weight);
+            while (oneOffCompletedIdx < oneOffCompletedArr.Length && oneOffCompletedArr[oneOffCompletedIdx].Date <= end)
+            {
+                runningOneOffCompleted += oneOffCompletedArr[oneOffCompletedIdx].Weight;
+                oneOffCompletedIdx++;
+            }
 
+            var totalOneOffWeight = runningOneOffTotal;
+            var completedOneOffWeight = runningOneOffCompleted;
             var activeBacklog = Math.Max(0, totalOneOffWeight - completedOneOffWeight);
             double? completionRate = totalOneOffWeight > 0
                 ? Math.Round((double)completedOneOffWeight / totalOneOffWeight * 100.0, 1)
@@ -1048,13 +1232,6 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
 
             if (filter.DateRange != DateRangeMode.AllTime)
             {
-                var baselineDate = buckets[0].Start.AddDays(-1);
-                var baselineTotal = oneOffPool
-                    .Where(x => x.EffectiveCreatedDate <= baselineDate)
-                    .Sum(x => x.Weight);
-                var baselineCompleted = oneOffPool
-                    .Where(x => x.EffectiveCompletedDate.HasValue && x.EffectiveCompletedDate.Value <= baselineDate)
-                    .Sum(x => x.Weight);
                 var baselineBacklog = Math.Max(0, baselineTotal - baselineCompleted);
                 double? baselineRate = baselineTotal > 0
                     ? Math.Round((double)baselineCompleted / baselineTotal * 100.0, 1)
@@ -1086,6 +1263,19 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             ActiveBacklogDelta = activeBacklogDelta,
             Points = points
         };
+    }
+
+    private static (DateTime Date, int Weight)[] ToSortedDateWeights(Dictionary<DateTime, int> dict)
+    {
+        if (dict.Count == 0) return [];
+        var arr = new (DateTime Date, int Weight)[dict.Count];
+        var i = 0;
+        foreach (var kv in dict)
+        {
+            arr[i++] = (kv.Key, kv.Value);
+        }
+        Array.Sort(arr, static (a, b) => a.Date.CompareTo(b.Date));
+        return arr;
     }
 
     private static (ProgressBucketGranularity Granularity, List<(DateTime Start, DateTime End, string Label, string TooltipLabel)> Buckets)

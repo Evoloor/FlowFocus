@@ -10,17 +10,14 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
     public void ActualizePriorities()
     {
         var today = TodoDay.Today;
-        var tasks = taskRepository.GetAll();
+        var tasks = taskRepository.GetTasksWithPendingEscalations(today.Date);
 
         var anyApplied = false;
         foreach (var task in tasks)
         {
-            if (task.IsInactive)
+            if (task.IsInactive || task.IsRecurring)
                 continue;
 
-            if (task.IsRecurring)
-                continue;
-            
             var escalations = task.PriorityEscalations
                 .Where(e => !e.IsApplied && e.EscalationDate.Date <= today.Date)
                 .OrderBy(e => e.TargetPriority?.Order ?? 99)
@@ -28,7 +25,7 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
 
             if (escalations.Count == 0) continue;
             var highestEscalation = escalations.First();
-                
+
             taskRepository.ApplyPriorityEscalation(
                 task.Id,
                 highestEscalation.TargetPriorityId,
@@ -48,10 +45,7 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
 
     public void NormalizeBlockerPriorities()
     {
-        var tasks = taskRepository.GetAll()
-            .Where(t => t.IsActive)
-            .ToList();
-
+        var tasks = taskRepository.GetActiveTasks();
         var taskMap = tasks.ToDictionary(t => t.Id);
 
         bool changed;
@@ -89,9 +83,7 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
             if (changed)
             {
                 taskRepository.SaveChanges();
-                tasks = taskRepository.GetAll()
-                    .Where(t => t.IsActive)
-                    .ToList();
+                tasks = taskRepository.GetActiveTasks();
                 taskMap = tasks.ToDictionary(t => t.Id);
             }
         } while (changed);
@@ -99,7 +91,7 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
 
     public void UpdateBlockedStatuses(bool saveChanges = true)
     {
-        var tasks = taskRepository.GetAll();
+        var tasks = taskRepository.GetActiveTasks();
         var hasChanges = false;
 
         foreach (var task in tasks)

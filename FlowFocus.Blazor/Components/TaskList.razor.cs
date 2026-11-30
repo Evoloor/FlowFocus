@@ -12,6 +12,8 @@ namespace FlowFocus.Blazor.Components;
 public partial class TaskList : IDisposable
 {
     [Inject] public ITaskRepository TaskRepo { get; set; } = null!;
+    [Inject] public ITagRepository TagRepo { get; set; } = null!;
+    [Inject] public IExternalConditionRepository ConditionRepo { get; set; } = null!;
     [Inject] public ISettingsRepository SettingsRepo { get; set; } = null!;
     [Inject] public INotificationService NotificationService { get; set; } = null!;
 
@@ -32,7 +34,8 @@ public partial class TaskList : IDisposable
     [Parameter] public EventCallback OnTaskChanged { get; set; }
 
     // === Внутреннее состояние ===
-    private List<TaskItem> _allTasks = [];
+    private List<TaskItem> _displayedTasks = [];
+    private int _totalCount;
     private List<Tag> _availableTags = [];
     private List<ExternalCondition> _availableConditions = [];
     private UserSettings? _settings;
@@ -51,40 +54,41 @@ public partial class TaskList : IDisposable
     private int _currentPage = 1;
     private int _pageSize = 25;
 
-    private bool HideWithDates
-    {
-        get => _hideWithDates;
-        set
-        {
-            if (_hideWithDates == value) return;
-            _hideWithDates = value;
-            _currentPage = 1;
-            _ = InvokeAsync(StateHasChanged);
-        }
-    }
-
-    private bool ShowInactive
-    {
-        get => _showInactive;
-        set
-        {
-            if (_showInactive == value) return;
-            _showInactive = value;
-            _currentPage = 1;
-            _ = InvokeAsync(StateHasChanged);
-        }
-    }
+    private TaskListFilterType? _lastFilterType;
+    private Func<List<TaskItem>>? _lastCustomTaskSource;
+    private bool _lastShowFilters;
 
     protected override void OnInitialized()
     {
         _settings = SettingsRepo.GetUserSettings();
+        _lastFilterType = DefaultFilter?.Type;
+        _lastCustomTaskSource = CustomTaskSource;
+        _lastShowFilters = ShowFilters;
+
         RefreshTasks();
         NotificationService.OnTasksChanged += OnTasksChanged;
     }
 
     protected override void OnParametersSet()
     {
-        RefreshTasks();
+        var currentFilterType = DefaultFilter?.Type;
+        if (currentFilterType != _lastFilterType ||
+            !AreCustomSourcesEqual(CustomTaskSource, _lastCustomTaskSource) ||
+            ShowFilters != _lastShowFilters)
+        {
+            _lastFilterType = currentFilterType;
+            _lastCustomTaskSource = CustomTaskSource;
+            _lastShowFilters = ShowFilters;
+            _currentPage = 1;
+            RefreshTasks();
+        }
+    }
+
+    private static bool AreCustomSourcesEqual(Func<List<TaskItem>>? a, Func<List<TaskItem>>? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+        return a.Method == b.Method && ReferenceEquals(a.Target, b.Target);
     }
 
     private void OnTasksChanged()
@@ -100,18 +104,97 @@ public partial class TaskList : IDisposable
     {
         if (CustomTaskSource != null)
         {
-            _allTasks = CustomTaskSource();
+            var sourceTasks = CustomTaskSource();
+            if (ShowFilters)
+            {
+                _availableTags = TaskFilterEvaluator.GetSortedAvailableTags(sourceTasks);
+                _availableConditions = TaskFilterEvaluator.GetSortedAvailableConditions(sourceTasks);
+            }
+
+            var tasks = TaskFilterEvaluator.ApplyDefaultFilter(sourceTasks, DefaultFilter, _showInactive);
+            var activeStatuses = ShowFilters ? _selectedStatuses : null;
+            tasks = TaskFilterEvaluator.ApplySearchAndFilters(tasks, _searchQuery, _dateRange, activeStatuses, _durationFilter, _selectedTagIds, _hideWithDates, _selectedConditionIds);
+            var allFiltered = TaskFilterEvaluator.ApplySort(tasks, _sortType).ToList();
+
+            _totalCount = allFiltered.Count;
+            if (ShowPagination && _currentPage > 1 && (_currentPage - 1) * _pageSize >= _totalCount)
+            {
+                _currentPage = Math.Max(1, TotalPages);
+            }
+
+            _displayedTasks = ShowPagination
+                ? allFiltered.Skip((_currentPage - 1) * _pageSize).Take(_pageSize).ToList()
+                : allFiltered;
+            return;
         }
-        else
+
+        if (ShowFilters)
         {
-            _allTasks = TaskRepo.GetAll().ToList();
+            _availableTags = TagRepo.GetAll()
+                .OrderByDescending(t => t.UsageCount)
+                .ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+
+            _availableConditions = ConditionRepo.GetAll()
+                .OrderByDescending(c => c.UsageCount)
+                .ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
         }
 
-        _availableTags = TaskFilterEvaluator.GetSortedAvailableTags(_allTasks);
-        _availableConditions = TaskFilterEvaluator.GetSortedAvailableConditions(_allTasks);
+        var query = BuildPageQuery(_currentPage);
+        var result = TaskRepo.GetPagedTasks(query);
+        _totalCount = result.TotalCount;
 
-        _currentPage = 1;
+        if (ShowPagination && _currentPage > 1 && result.Items.Count == 0 && _totalCount > 0)
+        {
+            _currentPage = Math.Max(1, TotalPages);
+            result = TaskRepo.GetPagedTasks(BuildPageQuery(_currentPage));
+        }
+
+        _displayedTasks = result.Items;
     }
+
+    private TaskPageQuery BuildPageQuery(int page)
+    {
+        var selectedStatuses = ShowFilters && _selectedStatuses != null
+            ? _selectedStatuses.Where(s => s.HasValue).Select(s => s!.Value).ToList()
+            : null;
+
+        var includeUntagged = _selectedTagIds != null && (_selectedTagIds.Contains(0) || _selectedTagIds.Contains(null));
+        var tagIds = _selectedTagIds?.Where(id => id is > 0).Select(id => id!.Value).ToList();
+
+        var includeUnconditioned = _selectedConditionIds != null && (_selectedConditionIds.Contains(0) || _selectedConditionIds.Contains(null));
+        var conditionIds = _selectedConditionIds?.Where(id => id is > 0).Select(id => id!.Value).ToList();
+
+        return new TaskPageQuery
+        {
+            Preset = MapPreset(DefaultFilter?.Type),
+            ShowInactive = _showInactive,
+            SearchQuery = _searchQuery,
+            DateStart = _dateRange?.Start,
+            DateEnd = _dateRange?.End,
+            Statuses = selectedStatuses,
+            DurationFilter = _durationFilter,
+            TagIds = tagIds,
+            IncludeUntagged = includeUntagged,
+            ConditionIds = conditionIds,
+            IncludeUnconditioned = includeUnconditioned,
+            HideWithDates = _hideWithDates,
+            SortType = _sortType,
+            Page = page,
+            PageSize = ShowPagination ? _pageSize : int.MaxValue
+        };
+    }
+
+    private static TaskListPreset MapPreset(TaskListFilterType? type) =>
+        type switch
+        {
+            TaskListFilterType.Today => TaskListPreset.Today,
+            TaskListFilterType.Tomorrow => TaskListPreset.Tomorrow,
+            TaskListFilterType.NotConfigured => TaskListPreset.NotConfigured,
+            TaskListFilterType.Overdue => TaskListPreset.Overdue,
+            _ => TaskListPreset.None
+        };
 
     private string TagSelectAllText =>
         (_selectedTagIds?.Count() ?? 0) >= _availableTags.Count + 1 ? "Снять все" : "Выделить все";
@@ -135,38 +218,84 @@ public partial class TaskList : IDisposable
         _hideWithDates ||
         _showInactive;
 
-    private List<TaskItem> FilteredTasks
-    {
-        get
-        {
-            var tasks = _allTasks.AsEnumerable();
-            tasks = TaskFilterEvaluator.ApplyDefaultFilter(tasks, DefaultFilter, _showInactive);
-            var activeStatuses = ShowFilters ? _selectedStatuses : null;
-            tasks = TaskFilterEvaluator.ApplySearchAndFilters(tasks, _searchQuery, _dateRange, activeStatuses, _durationFilter, _selectedTagIds, _hideWithDates, _selectedConditionIds);
-            tasks = TaskFilterEvaluator.ApplySort(tasks, _sortType);
+    private int TotalPages => _pageSize > 0 ? Math.Max(1, (int)Math.Ceiling((double)_totalCount / _pageSize)) : 1;
 
-            return tasks.ToList();
-        }
+    private void OnSearchChanged(string value)
+    {
+        _searchQuery = value ?? string.Empty;
+        _currentPage = 1;
+        RefreshTasks();
     }
 
-    private List<TaskItem> PagedTasks
+    private void OnSortTypeChanged(SortType value)
     {
-        get
-        {
-            if (!ShowPagination) return FilteredTasks;
-
-            return FilteredTasks
-                .Skip((_currentPage - 1) * _pageSize)
-                .Take(_pageSize)
-                .ToList();
-        }
+        _sortType = value;
+        _currentPage = 1;
+        RefreshTasks();
     }
 
-    private int TotalPages => (int)Math.Ceiling((double)FilteredTasks.Count / _pageSize);
+    private void OnShowInactiveChanged(bool value)
+    {
+        if (_showInactive == value) return;
+        _showInactive = value;
+        _currentPage = 1;
+        RefreshTasks();
+    }
+
+    private void OnDateRangeChanged(DateRange? value)
+    {
+        _dateRange = value;
+        _currentPage = 1;
+        RefreshTasks();
+    }
+
+    private void OnStatusesChanged(IEnumerable<TaskStatus?> values)
+    {
+        _selectedStatuses = values;
+        _currentPage = 1;
+        RefreshTasks();
+    }
+
+    private void OnDurationFilterChanged(DurationFilter value)
+    {
+        _durationFilter = value;
+        _currentPage = 1;
+        RefreshTasks();
+    }
+
+    private void OnTagIdsChanged(IEnumerable<int?> values)
+    {
+        _selectedTagIds = values;
+        _currentPage = 1;
+        RefreshTasks();
+    }
+
+    private void OnConditionIdsChanged(IEnumerable<int?> values)
+    {
+        _selectedConditionIds = values;
+        _currentPage = 1;
+        RefreshTasks();
+    }
+
+    private void OnHideWithDatesChanged(bool value)
+    {
+        if (_hideWithDates == value) return;
+        _hideWithDates = value;
+        _currentPage = 1;
+        RefreshTasks();
+    }
 
     private void OnPageChanged(int page)
     {
         _currentPage = page;
+        RefreshTasks();
+    }
+
+    private void OnPageSizeChanged(int pageSize)
+    {
+        _pageSize = pageSize;
+        _currentPage = 1;
+        RefreshTasks();
     }
 
     private string GetContentClass()

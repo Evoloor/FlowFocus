@@ -113,8 +113,6 @@
             PlannerService.RecalculateAll(settings);
         }
 
-        NotificationService.NotifyTasksChanged();
-
         // Очищаем поле и возвращаем фокус после уведомления, чтобы избежать потери фокуса
         _taskTitle = string.Empty;
         // Инкрементируем ключ, чтобы гарантированно сбросить внутреннее состояние MudTextField

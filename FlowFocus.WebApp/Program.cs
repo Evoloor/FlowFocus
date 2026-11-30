@@ -1,4 +1,5 @@
 using FlowFocus.Blazor.Layout;
+using FlowFocus.Core.Services;
 using FlowFocus.Data;
 using FlowFocus.WebApp;
 using MudBlazor.Services;
@@ -31,5 +32,6 @@ app.MapRazorComponents<App>()
 
 // Кастомное заполнение БД
 app.Services.InitializeDatabase();
+app.Services.GetRequiredService<IAppInitializationService>().MarkInitialized();
 
 app.Run();

@@ -7,13 +7,17 @@ namespace FlowFocus.Data.Services;
 
 public class TaskDistributionPlanner(ITaskRepository taskRepository)
 {
-    public void DistributeTasks(UserSettings settings)
+    public void DistributeTasks(UserSettings settings, bool saveChanges = true)
     {
-        HandleRecurringBeforeDistribution();
+        HandleRecurringBeforeDistribution(saveChanges);
 
-        var allTasksMap = taskRepository.GetAll().ToDictionary(t => t.Id);
+        var today = TodoDay.Today;
+        var tomorrow = today.AddDays(1);
 
-        var unassignedBlockers = taskRepository.GetAll()
+        var distributionTasks = taskRepository.GetTasksForDistribution(today.Date, tomorrow.Date);
+        var allTasksMap = distributionTasks.ToDictionary(t => t.Id);
+
+        var unassignedBlockers = distributionTasks
             .Where(t => t.IsActive)
             .Where(t => t.DateSource == DateSource.AutoFlexible)
             .Where(t => !t.Conditions.Any(c => c.Condition != null && !c.Condition.IsActive))
@@ -32,11 +36,13 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
             if (blockedWithFixedDate != null)
             {
                 var targetDate = blockedWithFixedDate.ScheduledDate!.Value;
+                blocker.ScheduledDate = targetDate;
+                blocker.DateSource = DateSource.AutoFixed;
                 taskRepository.UpdateTaskSchedule(blocker.Id, targetDate, DateSource.AutoFixed, saveChanges: false);
             }
         }
 
-        var tasks = taskRepository.GetAll()
+        var tasks = distributionTasks
             .Where(t => t.IsActive)
             .Where(t => t.DateSource == DateSource.AutoFlexible)
             .Where(t => !t.Conditions.Any(c => c.Condition != null && !c.Condition.IsActive))
@@ -49,11 +55,6 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
             .ThenByDescending(t => t.Interest ?? 0)
             .ToList();
 
-        var today = TodoDay.Today;
-        var tomorrow = today.AddDays(1);
-
-        var allTasks = taskRepository.GetAll().ToList();
-
         Dictionary<TodoDay, DailyStats> dailyStatsMap = new();
 
         DailyStats GetStatsForDay(TodoDay day)
@@ -62,7 +63,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
                 return existing;
 
             DailyStats stats = new();
-            foreach (var t in allTasks)
+            foreach (var t in distributionTasks)
             {
                 if (t.Status == TaskStatus.Completed)
                 {
@@ -98,6 +99,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
             {
                 if (currentDate > tomorrow)
                 {
+                    task.ScheduledDate = null;
                     taskRepository.UpdateTaskSchedule(task.Id, null, saveChanges: false);
                     break;
                 }
@@ -106,7 +108,9 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
 
                 if (CanAddToDay(task, dailyStats, settings))
                 {
-                    taskRepository.UpdateTaskSchedule(task.Id, currentDate.ToDateTime(), saveChanges: false);
+                    var assignedDate = currentDate.ToDateTime();
+                    task.ScheduledDate = assignedDate;
+                    taskRepository.UpdateTaskSchedule(task.Id, assignedDate, saveChanges: false);
 
                     dailyStats.TotalComplexity += task.TotalComplexity;
                     dailyStats.TotalMinutes += task.TotalEstimatedMinutes;
@@ -117,11 +121,20 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
                 currentDate = currentDate.AddDays(1);
             }
         }
+
+        if (saveChanges)
+        {
+            taskRepository.SaveChanges();
+        }
     }
 
-    private void HandleRecurringBeforeDistribution()
+    private void HandleRecurringBeforeDistribution(bool saveChanges)
     {
-        taskRepository.NormalizeTaskDateSources();
+        taskRepository.NormalizeTaskDateSources(saveChanges);
+        if (!saveChanges)
+        {
+            taskRepository.SaveChangesSilently();
+        }
     }
 
     private static int GetEffectivePriorityOrder(TaskItem task) => task.Priority?.Order ?? 99;
