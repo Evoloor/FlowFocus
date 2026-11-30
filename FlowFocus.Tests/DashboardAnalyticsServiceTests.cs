@@ -1487,4 +1487,200 @@ public class DashboardTodoDayAnalyticsTests
     }
 }
 
+public class DashboardProgressTimelineTests
+{
+    private readonly DashboardAnalyticsService _service = new();
+
+    [Fact]
+    public void CalculateProgressTimeline_RecurringTasks_IncludedInFlowBars_ExcludedFromProgressLine()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            // One-off tasks: 1 completed, 1 planned -> 50% completion rate, backlog = 1
+            new() { Id = 1, CreatedDate = now.AddDays(-1), CompletedDate = now, Status = TaskStatus.Completed, IsRecurring = false },
+            new() { Id = 2, CreatedDate = now, Status = TaskStatus.Planned, IsRecurring = false },
+            // Recurring tasks: 3 completed on `now`, 2 created on `now` -> included in flow bars only
+            new() { Id = 3, CreatedDate = now, CompletedDate = now, Status = TaskStatus.Completed, IsRecurring = true },
+            new() { Id = 4, CreatedDate = now, CompletedDate = now, Status = TaskStatus.Completed, IsRecurring = true },
+            new() { Id = 5, CreatedDate = now.AddDays(-3), CompletedDate = now, Status = TaskStatus.Completed, IsRecurring = true }
+        ];
+
+        var timeline = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.Recent }, now);
+
+        timeline.ShowProgressLine.Should().BeTrue();
+        timeline.Points.Should().HaveCount(14);
+
+        var lastPoint = timeline.Points[^1];
+        lastPoint.StartDate.Should().Be(now.Date);
+        lastPoint.CreatedValue.Should().Be(3); // Id 2, 3, 4
+        lastPoint.CompletedValue.Should().Be(4); // Id 1, 3, 4, 5
+        lastPoint.CompletedOneOffWeight.Should().Be(1);
+        lastPoint.TotalOneOffWeight.Should().Be(2);
+        lastPoint.ActiveBacklogValue.Should().Be(1);
+        lastPoint.CompletionRatePercentage.Should().Be(50.0);
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_RecentMode_Returns14DailyBuckets_AndUsesPriorHistoryForCompletionRate()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            // Historical one-off tasks from 30 days ago (before 14-day window): 2 completed, 2 planned -> 50% baseline
+            new() { Id = 1, CreatedDate = now.AddDays(-30), CompletedDate = now.AddDays(-25), Status = TaskStatus.Completed },
+            new() { Id = 2, CreatedDate = now.AddDays(-30), CompletedDate = now.AddDays(-20), Status = TaskStatus.Completed },
+            new() { Id = 3, CreatedDate = now.AddDays(-30), Status = TaskStatus.Planned },
+            new() { Id = 4, CreatedDate = now.AddDays(-30), Status = TaskStatus.Blocked },
+            // One new task created and completed today
+            new() { Id = 5, CreatedDate = now, CompletedDate = now, Status = TaskStatus.Completed }
+        ];
+
+        var timeline = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.Recent }, now);
+
+        timeline.Granularity.Should().Be(ProgressBucketGranularity.Day);
+        timeline.Points.Should().HaveCount(14);
+        timeline.Points[0].StartDate.Should().Be(now.AddDays(-13).Date);
+        timeline.Points[^1].EndDate.Should().Be(now.Date);
+
+        // First day of window inherits prior history (2/4 = 50%, backlog 2)
+        timeline.Points[0].CreatedValue.Should().Be(0);
+        timeline.Points[0].CompletedValue.Should().Be(0);
+        timeline.Points[0].CompletionRatePercentage.Should().Be(50.0);
+        timeline.Points[0].ActiveBacklogValue.Should().Be(2);
+
+        // Last day includes today's task (3/5 = 60%, backlog 2)
+        timeline.Points[^1].CreatedValue.Should().Be(1);
+        timeline.Points[^1].CompletedValue.Should().Be(1);
+        timeline.Points[^1].CompletionRatePercentage.Should().Be(60.0);
+        timeline.Points[^1].ActiveBacklogValue.Should().Be(2);
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_LastBucketCompletionRate_MatchesOverallCompletionRate()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-40), CompletedDate = now.AddDays(-10), Status = TaskStatus.Completed },
+            new() { Id = 2, CreatedDate = now.AddDays(-20), CompletedDate = now.AddDays(-2), Status = TaskStatus.Completed },
+            new() { Id = 3, CreatedDate = now.AddDays(-15), Status = TaskStatus.Planned },
+            new() { Id = 4, CreatedDate = now.AddDays(-5), Status = TaskStatus.Blocked },
+            new() { Id = 5, CreatedDate = now.AddDays(-3), Status = TaskStatus.Irrelevant },
+            new() { Id = 6, CreatedDate = now.AddDays(-2), Status = TaskStatus.NotConfigured },
+            new() { Id = 7, CreatedDate = now.AddDays(-1), CompletedDate = now, Status = TaskStatus.Completed, IsRecurring = true }
+        ];
+
+        var metrics = _service.CalculateMetrics(tasks, new() { DateRange = DateRangeMode.AllTime }, now);
+
+        metrics.ProgressTimeline.Points.Should().NotBeEmpty();
+        metrics.ProgressTimeline.Points[^1].CompletionRatePercentage.Should().Be(metrics.CompletionRatePercentage);
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_GranularitySelection_RepresentativeUsesWeeks_AllTimeAdapts()
+    {
+        DateTime now = new(2026, 8, 12);
+
+        List<TaskItem> shortHistory = [new() { Id = 1, CreatedDate = now.AddDays(-5), Status = TaskStatus.Planned }];
+        var repTimeline = _service.CalculateProgressTimeline(shortHistory, new() { DateRange = DateRangeMode.Representative }, now);
+        repTimeline.Granularity.Should().Be(ProgressBucketGranularity.Week);
+        repTimeline.Points[0].StartDate.Should().Be(now.AddDays(-89).Date);
+        repTimeline.Points[^1].EndDate.Should().Be(now.Date);
+
+        var allDay = _service.CalculateProgressTimeline([new() { Id = 1, CreatedDate = now.AddDays(-10), Status = TaskStatus.Planned }], new(), now);
+        allDay.Granularity.Should().Be(ProgressBucketGranularity.Day);
+
+        var allWeek = _service.CalculateProgressTimeline([new() { Id = 1, CreatedDate = now.AddDays(-60), Status = TaskStatus.Planned }], new(), now);
+        allWeek.Granularity.Should().Be(ProgressBucketGranularity.Week);
+
+        var allMonth = _service.CalculateProgressTimeline([new() { Id = 1, CreatedDate = now.AddDays(-300), Status = TaskStatus.Planned }], new(), now);
+        allMonth.Granularity.Should().Be(ProgressBucketGranularity.Month);
+
+        var allQuarter = _service.CalculateProgressTimeline([new() { Id = 1, CreatedDate = now.AddDays(-900), Status = TaskStatus.Planned }], new(), now);
+        allQuarter.Granularity.Should().Be(ProgressBucketGranularity.Quarter);
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_TimeMinutesMode_WeightsFlowAndProgressByEstimatedMinutes()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-2), CompletedDate = now, Status = TaskStatus.Completed, EstimatedMinutes = 90 },
+            new() { Id = 2, CreatedDate = now, Status = TaskStatus.Planned, EstimatedMinutes = 30 },
+            new() { Id = 3, CreatedDate = now, CompletedDate = now, Status = TaskStatus.Completed, EstimatedMinutes = 45, IsRecurring = true }
+        ];
+
+        DashboardFilter filter = new()
+        {
+            DateRange = DateRangeMode.Recent,
+            AggregationMode = DashboardAggregationMode.TimeMinutes
+        };
+
+        var timeline = _service.CalculateProgressTimeline(tasks, filter, now);
+        var lastPoint = timeline.Points[^1];
+
+        lastPoint.CreatedValue.Should().Be(75);   // 30 + 45
+        lastPoint.CompletedValue.Should().Be(135); // 90 + 45
+        lastPoint.CompletedOneOffWeight.Should().Be(90);
+        lastPoint.TotalOneOffWeight.Should().Be(120);
+        lastPoint.ActiveBacklogValue.Should().Be(30);
+        lastPoint.CompletionRatePercentage.Should().Be(75.0);
+        timeline.MaxFlowValue.Should().Be(135);
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_ActiveAndCompletedScopes_DisableProgressLine_TagScopeFiltersAll()
+    {
+        DateTime now = new(2026, 8, 12);
+        Tag workTag = new() { Id = 10, Name = "Work" };
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-1), CompletedDate = now, Status = TaskStatus.Completed, Tags = [new() { TagId = 10, Tag = workTag }] },
+            new() { Id = 2, CreatedDate = now, Status = TaskStatus.Planned, Tags = [new() { TagId = 10, Tag = workTag }] },
+            new() { Id = 3, CreatedDate = now, Status = TaskStatus.Planned, Tags = [] }
+        ];
+
+        var activeTimeline = _service.CalculateProgressTimeline(tasks, new() { Scope = EntityScopeType.Active }, now);
+        activeTimeline.ShowProgressLine.Should().BeFalse();
+
+        var completedTimeline = _service.CalculateProgressTimeline(tasks, new() { Scope = EntityScopeType.Completed }, now);
+        completedTimeline.ShowProgressLine.Should().BeFalse();
+
+        var tagTimeline = _service.CalculateProgressTimeline(tasks, new() { Scope = EntityScopeType.Tag, TagId = 10 }, now);
+        tagTimeline.ShowProgressLine.Should().BeTrue();
+        tagTimeline.Points[^1].TotalOneOffWeight.Should().Be(2);
+        tagTimeline.Points[^1].CompletionRatePercentage.Should().Be(50.0);
+    }
+
+    [Fact]
+    public void SvgSplineHelper_BuildMonotonePath_NeverOvershootsBounds()
+    {
+        // Sharp step 0% -> 100% -> 100% -> 0% mapped to SVG Y coordinates [200, 100, 100, 200]
+        List<ChartPoint> points =
+        [
+            new(50, 200),
+            new(150, 100),
+            new(250, 100),
+            new(350, 200)
+        ];
+
+        var path = SvgSplineHelper.BuildMonotonePath(points, 100, 200);
+
+        path.Should().StartWith("M 50.00 200.00");
+        path.Should().Contain(" C ");
+        path.Should().NotContain("NaN");
+
+        // Verify all numeric coordinates in path have valid Y within [100, 200]
+        var numberTokens = System.Text.RegularExpressions.Regex.Matches(path, @"-?\d+\.\d+");
+        numberTokens.Count.Should().BeGreaterThanOrEqualTo(8);
+        for (var i = 1; i < numberTokens.Count; i += 2)
+        {
+            var y = double.Parse(numberTokens[i].Value, System.Globalization.CultureInfo.InvariantCulture);
+            y.Should().BeInRange(100.0, 200.0);
+        }
+    }
+}
+
 

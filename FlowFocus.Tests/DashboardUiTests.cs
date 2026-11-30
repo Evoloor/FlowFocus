@@ -642,4 +642,122 @@ public class DashboardUiTests : IntegrationTestBase
         cut.FindComponents<TotalCountStatCard>().Should().NotBeEmpty();
         cut.FindComponents<CompletionRateStatCard>().Should().NotBeEmpty();
     }
+
+    [Fact]
+    public void DashboardPage_RendersProgressTimelineCard_WithSvgBarsAndLine()
+    {
+        var task1 = new TaskItemBuilder()
+            .WithId(0)
+            .WithTitle("Done Task")
+            .WithStatus(TaskStatus.Completed)
+            .WithCreatedDate(DateTime.UtcNow.AddDays(-2))
+            .WithCompletedDate(DateTime.UtcNow.AddDays(-1))
+            .Build();
+        var task2 = new TaskItemBuilder()
+            .WithId(0)
+            .WithTitle("Active Task")
+            .WithStatus(TaskStatus.Planned)
+            .WithCreatedDate(DateTime.UtcNow)
+            .Build();
+        TaskRepo.Add(task1);
+        TaskRepo.Add(task2);
+
+        var cut = _ctx.Render<Dashboard>();
+
+        var card = cut.FindComponent<ProgressTimelineCard>();
+        card.Find("svg.progress-timeline-svg").Should().NotBeNull();
+        card.FindAll("rect.flow-bar").Should().NotBeEmpty();
+        card.FindAll("path.progress-line-path").Should().NotBeEmpty();
+        card.Markup.Should().Contain("% выполнения");
+        card.Markup.Should().Contain("Бэклог");
+    }
+
+    [Fact]
+    public void ProgressTimelineCard_ToggleLineMode_SwitchesBetweenCompletionRateAndBacklog()
+    {
+        ProgressTimelineDto data = new()
+        {
+            Granularity = ProgressBucketGranularity.Day,
+            ShowProgressLine = true,
+            MaxFlowValue = 3,
+            MaxBacklogValue = 2,
+            Points =
+            [
+                new()
+                {
+                    StartDate = new(2026, 8, 10),
+                    EndDate = new(2026, 8, 10),
+                    Label = "10.08",
+                    TooltipRangeLabel = "10.08.2026",
+                    CreatedValue = 2,
+                    CompletedValue = 1,
+                    CompletionRatePercentage = 50.0,
+                    CompletedOneOffWeight = 1,
+                    TotalOneOffWeight = 2,
+                    ActiveBacklogValue = 1
+                },
+                new()
+                {
+                    StartDate = new(2026, 8, 11),
+                    EndDate = new(2026, 8, 11),
+                    Label = "11.08",
+                    TooltipRangeLabel = "11.08.2026",
+                    CreatedValue = 3,
+                    CompletedValue = 2,
+                    CompletionRatePercentage = 60.0,
+                    CompletedOneOffWeight = 3,
+                    TotalOneOffWeight = 5,
+                    ActiveBacklogValue = 2
+                }
+            ]
+        };
+
+        var cut = _ctx.Render<ProgressTimelineCard>(p => p
+            .Add(x => x.Data, data)
+            .Add(x => x.AggregationMode, DashboardAggregationMode.TaskCount));
+
+        cut.Markup.Should().Contain("% выполненных (разовые)");
+        cut.Markup.Should().Contain("100%");
+
+        var backlogButton = cut.FindAll("button.progress-mode-btn").First(b => b.TextContent.Contains("Бэклог"));
+        backlogButton.Click();
+
+        cut.Markup.Should().Contain("Активный бэклог (разовые)");
+        cut.Markup.Should().NotContain("% выполненных (разовые)");
+    }
+
+    [Fact]
+    public void DashboardPage_ActiveScope_HidesProgressLineInProgressTimelineCard()
+    {
+        var activeTask = new TaskItemBuilder()
+            .WithId(0)
+            .WithTitle("Active Task")
+            .WithStatus(TaskStatus.Planned)
+            .WithCreatedDate(DateTime.UtcNow.AddDays(-1))
+            .Build();
+        TaskRepo.Add(activeTask);
+
+        var cut = _ctx.Render<Dashboard>();
+
+        var scopeSelect = cut.FindComponent<EntityScopeSelect>();
+        cut.InvokeAsync(() => scopeSelect.Instance.FilterChanged.InvokeAsync(new()
+        {
+            Scope = EntityScopeType.Active
+        }));
+
+        var card = cut.FindComponent<ProgressTimelineCard>();
+        card.FindAll("button.progress-mode-btn").Should().BeEmpty();
+        card.FindAll("path.progress-line-path").Should().BeEmpty();
+        card.FindAll("rect.flow-bar").Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void ProgressTimelineCard_EmptyData_RendersEmptyState()
+    {
+        var cut = _ctx.Render<ProgressTimelineCard>(p => p
+            .Add(x => x.Data, new ProgressTimelineDto()));
+
+        cut.FindComponents<DashboardEmptyState>().Should().NotBeEmpty();
+        cut.FindAll("svg.progress-timeline-svg").Should().BeEmpty();
+    }
 }

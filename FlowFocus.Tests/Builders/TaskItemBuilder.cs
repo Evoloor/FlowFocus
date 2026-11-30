@@ -19,7 +19,7 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
     private DateTime? _scheduledDate;
     private DateSource _dateSource = DateSource.AutoFlexible;
     private DateTime? _completedDate;
-    private readonly DateTime _createdDate = DateTime.UtcNow;
+    private DateTime _createdDate = DateTime.UtcNow;
     private bool _isRecurring;
     private RecurrenceType _recurrenceType = RecurrenceType.None;
     private RecurrenceUnit _recurrenceUnit = RecurrenceUnit.Days;
@@ -118,6 +118,12 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
         {
             _status = TaskStatus.Completed;
         }
+        return this;
+    }
+
+    public TaskItemBuilder WithCreatedDate(DateTime date)
+    {
+        _createdDate = date;
         return this;
     }
 

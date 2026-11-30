@@ -51,6 +51,11 @@ public interface IDashboardAnalyticsService
     WeeklyComparisonDto CalculateWeeklyComparison(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null);
 
     /// <summary>
+    /// Расчет временного ряда прогресса (линия) и потока созданных/выполненных задач (столбцы)
+    /// </summary>
+    ProgressTimelineDto CalculateProgressTimeline(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null);
+
+    /// <summary>
     /// Расчет агрегированных метрик дашборда
     /// </summary>
     DashboardMetricsDto CalculateMetrics(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null);

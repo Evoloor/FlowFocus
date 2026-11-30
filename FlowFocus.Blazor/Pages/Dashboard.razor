@@ -71,6 +71,9 @@
         <WeeklyComparisonCard Data="@_metrics.WeeklyComparison" />
     }
 
+    <ProgressTimelineCard Data="@_metrics.ProgressTimeline"
+                          AggregationMode="@_metrics.AggregationMode" />
+
     <!-- 3. Детализация задач и типов (Task Structure & Types Panel) -->
     <div class="section-title mt-6">
         <MudIcon Icon="@Icons.Material.Filled.PieChart" Size="Size.Small" />

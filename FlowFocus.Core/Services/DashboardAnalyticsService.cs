@@ -1,3 +1,4 @@
+using System.Globalization;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Helpers;
 using FlowFocus.Core.Models;
@@ -502,7 +503,8 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             AggregationMode = mode,
             CreatedTasksCount = slices.CreatedInScope?.Count,
             CreatedTasksTimeMinutes = slices.CreatedInScope?.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0)),
-            WeeklyComparison = CalculateWeeklyComparison(slices.All, filter, now)
+            WeeklyComparison = CalculateWeeklyComparison(slices.All, filter, now),
+            ProgressTimeline = CalculateProgressTimeline(slices.All, filter, now)
         };
 
         if (slices.FullyFiltered.Count == 0)
@@ -936,5 +938,236 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             .ToList();
 
         return grouped;
+    }
+
+    /// <inheritdoc />
+    public ProgressTimelineDto CalculateProgressTimeline(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null)
+    {
+        var scopedTasks = ApplyEntityScope(allTasks, filter);
+        var showProgressLine = filter.Scope != EntityScopeType.Active && filter.Scope != EntityScopeType.Completed;
+
+        if (scopedTasks.Count == 0)
+        {
+            return new ProgressTimelineDto
+            {
+                ShowProgressLine = showProgressLine
+            };
+        }
+
+        var today = ResolveCurrentDate(now);
+        var mode = filter.AggregationMode;
+        var (granularity, buckets) = BuildTimelineBuckets(scopedTasks, filter.DateRange, today);
+
+        var oneOffPool = scopedTasks
+            .Where(t => !t.IsRecurring && (t.Status == TaskStatus.Completed || t.Status.IsActive()))
+            .Select(t =>
+            {
+                var weight = GetTaskWeight(t, mode);
+                var effectiveCompletedDate = t.Status == TaskStatus.Completed
+                    ? (t.CompletedDate?.Date ?? t.CreatedDate.Date)
+                    : (DateTime?)null;
+                var effectiveCreatedDate = effectiveCompletedDate.HasValue && effectiveCompletedDate.Value < t.CreatedDate.Date
+                    ? effectiveCompletedDate.Value
+                    : t.CreatedDate.Date;
+
+                return (Weight: weight, EffectiveCreatedDate: effectiveCreatedDate, EffectiveCompletedDate: effectiveCompletedDate);
+            })
+            .ToList();
+
+        List<ProgressTimelinePointDto> points = new(buckets.Count);
+        var maxFlow = 0;
+        var maxBacklog = 0;
+
+        foreach (var (start, end, label, tooltipLabel) in buckets)
+        {
+            var createdValue = scopedTasks
+                .Where(t => t.CreatedDate.Date >= start && t.CreatedDate.Date <= end)
+                .Sum(t => GetTaskWeight(t, mode));
+
+            var completedValue = scopedTasks
+                .Where(t => t.Status == TaskStatus.Completed
+                            && t.CompletedDate.HasValue
+                            && t.CompletedDate.Value.Date >= start
+                            && t.CompletedDate.Value.Date <= end)
+                .Sum(t => GetTaskWeight(t, mode));
+
+            var totalOneOffWeight = oneOffPool
+                .Where(x => x.EffectiveCreatedDate <= end)
+                .Sum(x => x.Weight);
+
+            var completedOneOffWeight = oneOffPool
+                .Where(x => x.EffectiveCompletedDate.HasValue && x.EffectiveCompletedDate.Value <= end)
+                .Sum(x => x.Weight);
+
+            var activeBacklog = Math.Max(0, totalOneOffWeight - completedOneOffWeight);
+            double? completionRate = totalOneOffWeight > 0
+                ? Math.Round((double)completedOneOffWeight / totalOneOffWeight * 100.0, 1)
+                : null;
+
+            maxFlow = Math.Max(maxFlow, Math.Max(createdValue, completedValue));
+            maxBacklog = Math.Max(maxBacklog, activeBacklog);
+
+            points.Add(new ProgressTimelinePointDto
+            {
+                StartDate = start,
+                EndDate = end,
+                Label = label,
+                TooltipRangeLabel = tooltipLabel,
+                CreatedValue = createdValue,
+                CompletedValue = completedValue,
+                CompletionRatePercentage = completionRate,
+                CompletedOneOffWeight = completedOneOffWeight,
+                TotalOneOffWeight = totalOneOffWeight,
+                ActiveBacklogValue = activeBacklog
+            });
+        }
+
+        return new ProgressTimelineDto
+        {
+            Granularity = granularity,
+            ShowProgressLine = showProgressLine,
+            MaxFlowValue = maxFlow,
+            MaxBacklogValue = maxBacklog,
+            Points = points
+        };
+    }
+
+    private static (ProgressBucketGranularity Granularity, List<(DateTime Start, DateTime End, string Label, string TooltipLabel)> Buckets)
+        BuildTimelineBuckets(List<TaskItem> scopedTasks, DateRangeMode dateRange, DateTime today)
+    {
+        if (dateRange == DateRangeMode.Recent)
+        {
+            return (ProgressBucketGranularity.Day, BuildDailyBuckets(today.AddDays(-13), today));
+        }
+
+        if (dateRange == DateRangeMode.Representative)
+        {
+            return (ProgressBucketGranularity.Week, BuildWeeklyBuckets(today.AddDays(-89), today));
+        }
+
+        var earliestDate = scopedTasks
+            .Select(t =>
+            {
+                var created = t.CreatedDate.Date;
+                return t.Status == TaskStatus.Completed && t.CompletedDate.HasValue && t.CompletedDate.Value.Date < created
+                    ? t.CompletedDate.Value.Date
+                    : created;
+            })
+            .DefaultIfEmpty(today)
+            .Min();
+
+        if (earliestDate > today)
+        {
+            earliestDate = today;
+        }
+
+        var totalDays = (today - earliestDate).Days + 1;
+
+        if (totalDays <= 21)
+        {
+            return (ProgressBucketGranularity.Day, BuildDailyBuckets(earliestDate, today));
+        }
+
+        if (totalDays <= 140)
+        {
+            return (ProgressBucketGranularity.Week, BuildWeeklyBuckets(earliestDate, today));
+        }
+
+        if (totalDays <= 730)
+        {
+            return (ProgressBucketGranularity.Month, BuildMonthlyBuckets(earliestDate, today));
+        }
+
+        return (ProgressBucketGranularity.Quarter, BuildQuarterlyBuckets(earliestDate, today));
+    }
+
+    private static List<(DateTime Start, DateTime End, string Label, string TooltipLabel)> BuildDailyBuckets(DateTime start, DateTime end)
+    {
+        List<(DateTime, DateTime, string, string)> buckets = [];
+        for (var d = start.Date; d <= end.Date; d = d.AddDays(1))
+        {
+            buckets.Add((
+                d,
+                d,
+                d.ToString("dd.MM", CultureInfo.InvariantCulture),
+                d.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)));
+        }
+        return buckets;
+    }
+
+    private static List<(DateTime Start, DateTime End, string Label, string TooltipLabel)> BuildWeeklyBuckets(DateTime start, DateTime end)
+    {
+        List<(DateTime, DateTime, string, string)> buckets = [];
+        var current = start.Date;
+        var limit = end.Date;
+
+        while (current <= limit)
+        {
+            var offsetFromMonday = ((int)current.DayOfWeek + 6) % 7;
+            var weekSunday = current.AddDays(6 - offsetFromMonday);
+            var bucketEnd = weekSunday < limit ? weekSunday : limit;
+
+            var label = current.ToString("dd.MM", CultureInfo.InvariantCulture);
+            var tooltip = current == bucketEnd
+                ? current.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)
+                : $"{current.ToString("dd.MM", CultureInfo.InvariantCulture)} – {bucketEnd.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}";
+
+            buckets.Add((current, bucketEnd, label, tooltip));
+            current = bucketEnd.AddDays(1);
+        }
+
+        return buckets;
+    }
+
+    private static List<(DateTime Start, DateTime End, string Label, string TooltipLabel)> BuildMonthlyBuckets(DateTime start, DateTime end)
+    {
+        var ru = CultureInfo.GetCultureInfo("ru-RU");
+        List<(DateTime, DateTime, string, string)> buckets = [];
+        var current = start.Date;
+        var limit = end.Date;
+
+        while (current <= limit)
+        {
+            var monthEnd = new DateTime(current.Year, current.Month, DateTime.DaysInMonth(current.Year, current.Month));
+            var bucketEnd = monthEnd < limit ? monthEnd : limit;
+
+            var shortMonth = ru.DateTimeFormat.GetAbbreviatedMonthName(current.Month).TrimEnd('.');
+            var label = $"{shortMonth} {current.ToString("yy", CultureInfo.InvariantCulture)}";
+
+            var fullMonth = ru.DateTimeFormat.GetMonthName(current.Month);
+            if (!string.IsNullOrEmpty(fullMonth))
+            {
+                fullMonth = char.ToUpper(fullMonth[0], ru) + fullMonth[1..];
+            }
+            var tooltip = $"{fullMonth} {current.Year}";
+
+            buckets.Add((current, bucketEnd, label, tooltip));
+            current = bucketEnd.AddDays(1);
+        }
+
+        return buckets;
+    }
+
+    private static List<(DateTime Start, DateTime End, string Label, string TooltipLabel)> BuildQuarterlyBuckets(DateTime start, DateTime end)
+    {
+        List<(DateTime, DateTime, string, string)> buckets = [];
+        var current = start.Date;
+        var limit = end.Date;
+
+        while (current <= limit)
+        {
+            var quarter = ((current.Month - 1) / 3) + 1;
+            var quarterLastMonth = quarter * 3;
+            var quarterEnd = new DateTime(current.Year, quarterLastMonth, DateTime.DaysInMonth(current.Year, quarterLastMonth));
+            var bucketEnd = quarterEnd < limit ? quarterEnd : limit;
+
+            var label = $"Q{quarter} {current.ToString("yy", CultureInfo.InvariantCulture)}";
+            var tooltip = $"Q{quarter} {current.Year} ({current.ToString("dd.MM", CultureInfo.InvariantCulture)} – {bucketEnd.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)})";
+
+            buckets.Add((current, bucketEnd, label, tooltip));
+            current = bucketEnd.AddDays(1);
+        }
+
+        return buckets;
     }
 }

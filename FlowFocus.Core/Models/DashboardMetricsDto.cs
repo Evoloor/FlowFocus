@@ -58,6 +58,9 @@ public class DashboardMetricsDto
     /// <summary>Сравнение последних 7 туду-дней против предыдущих 7</summary>
     public WeeklyComparisonDto WeeklyComparison { get; set; } = new();
 
+    /// <summary>Временной ряд прогресса и потока задач</summary>
+    public ProgressTimelineDto ProgressTimeline { get; set; } = new();
+
     // === Deep Analytics Grid ===
     /// <summary>Количество задач с учётом Scope</summary>
     public int FilteredCount { get; set; }
