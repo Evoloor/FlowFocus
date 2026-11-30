@@ -49,5 +49,11 @@ public class ProgressTimelineDto
     public bool ShowProgressLine { get; set; } = true;
     public int MaxFlowValue { get; set; }
     public int MaxBacklogValue { get; set; }
+    public double? CurrentCompletionRatePercentage { get; set; }
+    public double? CompletionRateDeltaPp { get; set; }
+    public int CurrentCompletedOneOffWeight { get; set; }
+    public int CurrentTotalOneOffWeight { get; set; }
+    public int CurrentActiveBacklogValue { get; set; }
+    public int? ActiveBacklogDelta { get; set; }
     public List<ProgressTimelinePointDto> Points { get; set; } = [];
 }

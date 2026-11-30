@@ -404,19 +404,21 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
     }
 
     /// <inheritdoc />
-    public WeeklyComparisonDto CalculateWeeklyComparison(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null)
+    public PeriodComparisonDto CalculatePeriodComparison(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null)
     {
+        var isFallbackPulse = filter.DateRange == DateRangeMode.AllTime;
+        var periodDays = filter.DateRange == DateRangeMode.Representative ? 90 : 14;
         var today = ResolveCurrentDate(now);
-        var currentStart = today.AddDays(-6);
-        var previousStart = today.AddDays(-13);
-        var previousEnd = today.AddDays(-7);
+        var currentStart = today.AddDays(-(periodDays - 1));
+        var previousStart = today.AddDays(-(2 * periodDays - 1));
+        var previousEnd = today.AddDays(-periodDays);
 
         var scopedTasks = ApplyEntityScope(allTasks, filter);
         var completed = scopedTasks
             .Where(t => t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
             .ToList();
 
-        var currentWeek = completed
+        var currentPeriod = completed
             .Where(t =>
             {
                 var d = t.CompletedDate!.Value.Date;
@@ -424,7 +426,7 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             })
             .ToList();
 
-        var previousWeek = completed
+        var previousPeriod = completed
             .Where(t =>
             {
                 var d = t.CompletedDate!.Value.Date;
@@ -432,40 +434,47 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             })
             .ToList();
 
-        return new WeeklyComparisonDto
+        var currentCreated = scopedTasks
+            .Where(t =>
+            {
+                var d = t.CreatedDate.Date;
+                return d >= currentStart && d <= today;
+            })
+            .ToList();
+
+        var previousCreated = scopedTasks
+            .Where(t =>
+            {
+                var d = t.CreatedDate.Date;
+                return d >= previousStart && d <= previousEnd;
+            })
+            .ToList();
+
+        return new PeriodComparisonDto
         {
+            PeriodDays = periodDays,
+            IsFallbackPulse = isFallbackPulse,
             CompletedTasksCount = new MetricPeriodComparison
             {
-                CurrentValue = currentWeek.Count,
-                PreviousValue = previousWeek.Count
+                CurrentValue = currentPeriod.Count,
+                PreviousValue = previousPeriod.Count
             },
             CompletedTimeMinutes = new MetricPeriodComparison
             {
-                CurrentValue = currentWeek.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0)),
-                PreviousValue = previousWeek.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0))
+                CurrentValue = currentPeriod.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0)),
+                PreviousValue = previousPeriod.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0))
             },
-            AverageComplexity = new MetricPeriodComparison
+            CreatedTasksCount = new MetricPeriodComparison
             {
-                CurrentValue = CalculateNullableAverage(currentWeek, t => t.Complexity),
-                PreviousValue = CalculateNullableAverage(previousWeek, t => t.Complexity)
+                CurrentValue = currentCreated.Count,
+                PreviousValue = previousCreated.Count
             },
-            AverageInterest = new MetricPeriodComparison
+            CreatedTimeMinutes = new MetricPeriodComparison
             {
-                CurrentValue = CalculateNullableAverage(currentWeek, t => t.Interest),
-                PreviousValue = CalculateNullableAverage(previousWeek, t => t.Interest)
+                CurrentValue = currentCreated.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0)),
+                PreviousValue = previousCreated.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0))
             }
         };
-    }
-
-    private static double? CalculateNullableAverage(List<TaskItem> tasks, Func<TaskItem, int?> selector)
-    {
-        var values = tasks
-            .Select(selector)
-            .Where(v => v.HasValue)
-            .Select(v => (double)v!.Value)
-            .ToList();
-
-        return values.Count > 0 ? Math.Round(values.Average(), 1) : null;
     }
 
     /// <inheritdoc />
@@ -503,7 +512,7 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             AggregationMode = mode,
             CreatedTasksCount = slices.CreatedInScope?.Count,
             CreatedTasksTimeMinutes = slices.CreatedInScope?.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0)),
-            WeeklyComparison = CalculateWeeklyComparison(slices.All, filter, now),
+            PeriodComparison = CalculatePeriodComparison(slices.All, filter, now),
             ProgressTimeline = CalculateProgressTimeline(slices.All, filter, now)
         };
 
@@ -1022,12 +1031,59 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             });
         }
 
+        double? currentCompletionRate = null;
+        int currentCompletedOneOff = 0;
+        int currentTotalOneOff = 0;
+        int currentBacklog = 0;
+        double? completionRateDeltaPp = null;
+        int? activeBacklogDelta = null;
+
+        if (points.Count > 0)
+        {
+            var lastPoint = points[^1];
+            currentCompletionRate = lastPoint.CompletionRatePercentage;
+            currentCompletedOneOff = lastPoint.CompletedOneOffWeight;
+            currentTotalOneOff = lastPoint.TotalOneOffWeight;
+            currentBacklog = lastPoint.ActiveBacklogValue;
+
+            if (filter.DateRange != DateRangeMode.AllTime)
+            {
+                var baselineDate = buckets[0].Start.AddDays(-1);
+                var baselineTotal = oneOffPool
+                    .Where(x => x.EffectiveCreatedDate <= baselineDate)
+                    .Sum(x => x.Weight);
+                var baselineCompleted = oneOffPool
+                    .Where(x => x.EffectiveCompletedDate.HasValue && x.EffectiveCompletedDate.Value <= baselineDate)
+                    .Sum(x => x.Weight);
+                var baselineBacklog = Math.Max(0, baselineTotal - baselineCompleted);
+                double? baselineRate = baselineTotal > 0
+                    ? Math.Round((double)baselineCompleted / baselineTotal * 100.0, 1)
+                    : null;
+
+                if (currentCompletionRate.HasValue && baselineRate.HasValue)
+                {
+                    completionRateDeltaPp = Math.Round(currentCompletionRate.Value - baselineRate.Value, 1);
+                }
+
+                if (currentTotalOneOff > 0 || baselineTotal > 0)
+                {
+                    activeBacklogDelta = currentBacklog - baselineBacklog;
+                }
+            }
+        }
+
         return new ProgressTimelineDto
         {
             Granularity = granularity,
             ShowProgressLine = showProgressLine,
             MaxFlowValue = maxFlow,
             MaxBacklogValue = maxBacklog,
+            CurrentCompletionRatePercentage = currentCompletionRate,
+            CompletionRateDeltaPp = completionRateDeltaPp,
+            CurrentCompletedOneOffWeight = currentCompletedOneOff,
+            CurrentTotalOneOffWeight = currentTotalOneOff,
+            CurrentActiveBacklogValue = currentBacklog,
+            ActiveBacklogDelta = activeBacklogDelta,
             Points = points
         };
     }

@@ -1083,7 +1083,7 @@ public class DashboardAnalyticsServiceTests
     }
 
     [Fact]
-    public void CalculateWeeklyComparison_ComparesLast7DaysWithPrevious7_RespectingScopeAndIgnoringDateRange()
+    public void CalculatePeriodComparison_ComparesCurrentWithPreviousPeriod_RespectingDateRangeAndScope()
     {
         DateTime today = new(2026, 8, 12);
         Tag workTag = new() { Id = 1, Name = "Work" };
@@ -1091,25 +1091,22 @@ public class DashboardAnalyticsServiceTests
 
         List<TaskItem> tasks =
         [
-            // Current 7 days: [2026-08-06 .. 2026-08-12]
+            // Current 14 days [2026-07-30 .. 2026-08-12]
             new()
             {
                 Id = 1, Status = TaskStatus.Completed, CompletedDate = new(2026, 8, 12),
-                EstimatedMinutes = 60, Complexity = 10, Interest = 8,
-                Tags = [new() { TagId = 1, Tag = workTag }]
+                EstimatedMinutes = 60, Tags = [new() { TagId = 1, Tag = workTag }]
             },
             new()
             {
-                Id = 2, Status = TaskStatus.Completed, CompletedDate = new(2026, 8, 6),
-                EstimatedMinutes = 30, Complexity = 20, Interest = 6,
-                Tags = [new() { TagId = 1, Tag = workTag }]
+                Id = 2, Status = TaskStatus.Completed, CompletedDate = new(2026, 7, 30),
+                EstimatedMinutes = 30, Tags = [new() { TagId = 1, Tag = workTag }]
             },
             // Different tag -> excluded by Scope = Tag(1)
             new()
             {
                 Id = 3, Status = TaskStatus.Completed, CompletedDate = new(2026, 8, 11),
-                EstimatedMinutes = 120, Complexity = 90, Interest = 10,
-                Tags = [new() { TagId = 2, Tag = homeTag }]
+                EstimatedMinutes = 120, Tags = [new() { TagId = 2, Tag = homeTag }]
             },
             // Planned -> ignored
             new()
@@ -1117,49 +1114,116 @@ public class DashboardAnalyticsServiceTests
                 Id = 4, Status = TaskStatus.Planned, ScheduledDate = new(2026, 8, 12),
                 Tags = [new() { TagId = 1, Tag = workTag }]
             },
-            // Previous 7 days: [2026-07-30 .. 2026-08-05]
+            // Previous 14 days [2026-07-16 .. 2026-07-29]
             new()
             {
-                Id = 5, Status = TaskStatus.Completed, CompletedDate = new(2026, 8, 5),
-                EstimatedMinutes = 30, Complexity = 10, Interest = null,
-                Tags = [new() { TagId = 1, Tag = workTag }]
+                Id = 5, Status = TaskStatus.Completed, CompletedDate = new(2026, 7, 29),
+                EstimatedMinutes = 30, Tags = [new() { TagId = 1, Tag = workTag }]
             },
-            // Too old: 2026-07-29
+            // Outside 28-day Recent comparison (28 days ago = 2026-07-15), but inside current 90-day Representative window
             new()
             {
-                Id = 6, Status = TaskStatus.Completed, CompletedDate = new(2026, 7, 29),
-                EstimatedMinutes = 100, Complexity = 50, Interest = 2,
-                Tags = [new() { TagId = 1, Tag = workTag }]
+                Id = 6, Status = TaskStatus.Completed, CompletedDate = new(2026, 7, 15),
+                EstimatedMinutes = 100, Tags = [new() { TagId = 1, Tag = workTag }]
+            },
+            // Inside previous 90-day Representative window [2026-02-14 .. 2026-05-14]
+            new()
+            {
+                Id = 7, Status = TaskStatus.Completed, CompletedDate = today.AddDays(-95),
+                EstimatedMinutes = 45, Tags = [new() { TagId = 1, Tag = workTag }]
+            },
+            // Too old even for Representative comparison (-185 days)
+            new()
+            {
+                Id = 8, Status = TaskStatus.Completed, CompletedDate = today.AddDays(-185),
+                EstimatedMinutes = 200, Tags = [new() { TagId = 1, Tag = workTag }]
             }
         ];
 
-        DashboardFilter filter = new()
+        // AllTime returns 14-day fallback pulse
+        var allTimeComparison = _service.CalculatePeriodComparison(tasks, new() { DateRange = DateRangeMode.AllTime, Scope = EntityScopeType.Tag, TagId = 1 }, today);
+        allTimeComparison.PeriodDays.Should().Be(14);
+        allTimeComparison.IsFallbackPulse.Should().BeTrue();
+        allTimeComparison.CompletedTasksCount.CurrentValue.Should().Be(2);
+        allTimeComparison.CompletedTasksCount.PreviousValue.Should().Be(1);
+
+        // Recent (14 days)
+        DashboardFilter recentFilter = new()
         {
             DateRange = DateRangeMode.Recent,
             Scope = EntityScopeType.Tag,
             TagId = 1
         };
 
-        var comparison = _service.CalculateWeeklyComparison(tasks, filter, today);
+        var recentComparison = _service.CalculatePeriodComparison(tasks, recentFilter, today);
+        recentComparison.PeriodDays.Should().Be(14);
+        recentComparison.IsFallbackPulse.Should().BeFalse();
 
-        comparison.CompletedTasksCount.CurrentValue.Should().Be(2);
-        comparison.CompletedTasksCount.PreviousValue.Should().Be(1);
-        comparison.CompletedTasksCount.AbsoluteDelta.Should().Be(1);
-        comparison.CompletedTasksCount.PercentDelta.Should().Be(100.0);
+        recentComparison.CompletedTasksCount.CurrentValue.Should().Be(2);
+        recentComparison.CompletedTasksCount.PreviousValue.Should().Be(1);
+        recentComparison.CompletedTasksCount.AbsoluteDelta.Should().Be(1);
+        recentComparison.CompletedTasksCount.PercentDelta.Should().Be(100.0);
 
-        comparison.CompletedTimeMinutes.CurrentValue.Should().Be(90);
-        comparison.CompletedTimeMinutes.PreviousValue.Should().Be(30);
-        comparison.CompletedTimeMinutes.AbsoluteDelta.Should().Be(60);
-        comparison.CompletedTimeMinutes.PercentDelta.Should().Be(200.0);
+        recentComparison.CompletedTimeMinutes.CurrentValue.Should().Be(90);
+        recentComparison.CompletedTimeMinutes.PreviousValue.Should().Be(30);
+        recentComparison.CompletedTimeMinutes.AbsoluteDelta.Should().Be(60);
+        recentComparison.CompletedTimeMinutes.PercentDelta.Should().Be(200.0);
 
-        comparison.AverageComplexity.CurrentValue.Should().Be(15.0);
-        comparison.AverageComplexity.PreviousValue.Should().Be(10.0);
-        comparison.AverageComplexity.AbsoluteDelta.Should().Be(5.0);
-        comparison.AverageComplexity.PercentDelta.Should().Be(50.0);
+        // Representative (90 days)
+        DashboardFilter representativeFilter = new()
+        {
+            DateRange = DateRangeMode.Representative,
+            Scope = EntityScopeType.Tag,
+            TagId = 1
+        };
 
-        comparison.AverageInterest.CurrentValue.Should().Be(7.0);
-        comparison.AverageInterest.PreviousValue.Should().BeNull();
-        comparison.AverageInterest.AbsoluteDelta.Should().BeNull();
+        var repComparison = _service.CalculatePeriodComparison(tasks, representativeFilter, today);
+        repComparison.PeriodDays.Should().Be(90);
+        repComparison.IsFallbackPulse.Should().BeFalse();
+        repComparison.CompletedTasksCount.CurrentValue.Should().Be(4);
+        repComparison.CompletedTasksCount.PreviousValue.Should().Be(1);
+        repComparison.CompletedTimeMinutes.CurrentValue.Should().Be(220);
+        repComparison.CompletedTimeMinutes.PreviousValue.Should().Be(45);
+    }
+
+    [Fact]
+    public void CalculatePeriodComparison_CalculatesCreatedTasksAndTimeDelta_RespectingDateRangeAndScope()
+    {
+        DateTime today = new(2026, 8, 12);
+        Tag workTag = new() { Id = 1, Name = "Work" };
+        Tag homeTag = new() { Id = 2, Name = "Home" };
+
+        List<TaskItem> tasks =
+        [
+            // Current 14 days [2026-07-30 .. 2026-08-12] -> 2 work tasks (90 min)
+            new() { Id = 1, CreatedDate = today, EstimatedMinutes = 60, Status = TaskStatus.Planned, Tags = [new() { TagId = 1, Tag = workTag }] },
+            new() { Id = 2, CreatedDate = today.AddDays(-13), EstimatedMinutes = 30, Status = TaskStatus.Completed, CompletedDate = today, Tags = [new() { TagId = 1, Tag = workTag }] },
+            // Excluded tag
+            new() { Id = 3, CreatedDate = today, EstimatedMinutes = 120, Status = TaskStatus.Planned, Tags = [new() { TagId = 2, Tag = homeTag }] },
+            // Previous 14 days [2026-07-16 .. 2026-07-29] -> 1 work task (30 min)
+            new() { Id = 4, CreatedDate = today.AddDays(-14), EstimatedMinutes = 30, Status = TaskStatus.Planned, Tags = [new() { TagId = 1, Tag = workTag }] },
+            // Outside 28-day window (-40 days)
+            new() { Id = 5, CreatedDate = today.AddDays(-40), EstimatedMinutes = 50, Status = TaskStatus.Planned, Tags = [new() { TagId = 1, Tag = workTag }] }
+        ];
+
+        DashboardFilter recentWorkFilter = new()
+        {
+            DateRange = DateRangeMode.Recent,
+            Scope = EntityScopeType.Tag,
+            TagId = 1
+        };
+
+        var comparison = _service.CalculatePeriodComparison(tasks, recentWorkFilter, today);
+
+        comparison.CreatedTasksCount.CurrentValue.Should().Be(2);
+        comparison.CreatedTasksCount.PreviousValue.Should().Be(1);
+        comparison.CreatedTasksCount.AbsoluteDelta.Should().Be(1);
+        comparison.CreatedTasksCount.PercentDelta.Should().Be(100.0);
+
+        comparison.CreatedTimeMinutes.CurrentValue.Should().Be(90);
+        comparison.CreatedTimeMinutes.PreviousValue.Should().Be(30);
+        comparison.CreatedTimeMinutes.AbsoluteDelta.Should().Be(60);
+        comparison.CreatedTimeMinutes.PercentDelta.Should().Be(200.0);
     }
 
     [Fact]
@@ -1312,7 +1376,7 @@ public class DashboardAnalyticsServiceTests
     }
 
     [Fact]
-    public void CalculateWeeklyComparison_ExcludesFutureDatesAndHandlesZeroPreviousWithoutInfinity()
+    public void CalculatePeriodComparison_ExcludesFutureDatesAndHandlesZeroPreviousWithoutInfinity()
     {
         DateTime today = new(2026, 8, 12);
 
@@ -1324,7 +1388,7 @@ public class DashboardAnalyticsServiceTests
             new() { Id = 3, Status = TaskStatus.Completed, CompletedDate = today.AddDays(1), EstimatedMinutes = 100 }
         ];
 
-        var zeroPrevComparison = _service.CalculateWeeklyComparison(tasksWithZeroPrev, new(), today);
+        var zeroPrevComparison = _service.CalculatePeriodComparison(tasksWithZeroPrev, new() { DateRange = DateRangeMode.Recent }, today)!;
         zeroPrevComparison.CompletedTasksCount.CurrentValue.Should().Be(2);
         zeroPrevComparison.CompletedTasksCount.PreviousValue.Should().Be(0);
         zeroPrevComparison.CompletedTasksCount.AbsoluteDelta.Should().Be(2);
@@ -1334,13 +1398,13 @@ public class DashboardAnalyticsServiceTests
         zeroPrevComparison.CompletedTimeMinutes.PreviousValue.Should().Be(0);
         zeroPrevComparison.CompletedTimeMinutes.PercentDelta.Should().BeNull();
 
-        // Equal values (1 vs 1) -> AbsoluteDelta == 0, PercentDelta == 0
-        List<TaskItem> equalWeeks =
+        // Equal periods (1 vs 1) -> AbsoluteDelta == 0, PercentDelta == 0
+        List<TaskItem> equalPeriods =
         [
             new() { Id = 10, Status = TaskStatus.Completed, CompletedDate = today },
-            new() { Id = 11, Status = TaskStatus.Completed, CompletedDate = today.AddDays(-7) }
+            new() { Id = 11, Status = TaskStatus.Completed, CompletedDate = today.AddDays(-14) }
         ];
-        var equalComparison = _service.CalculateWeeklyComparison(equalWeeks, new(), today);
+        var equalComparison = _service.CalculatePeriodComparison(equalPeriods, new() { DateRange = DateRangeMode.Recent }, today)!;
         equalComparison.CompletedTasksCount.AbsoluteDelta.Should().Be(0);
         equalComparison.CompletedTasksCount.PercentDelta.Should().Be(0);
     }
@@ -1438,18 +1502,19 @@ public class DashboardTodoDayAnalyticsTests
 
             List<TaskItem> tasks =
             [
-                // 2026-08-05 is inside current 7 days [2026-08-05 .. 2026-08-11] for TodoDay 2026-08-11
+                // 2026-08-05 and 2026-07-29 are inside current 14 days [2026-07-29 .. 2026-08-11] for TodoDay 2026-08-11
                 new() { Id = 1, Status = TaskStatus.Completed, CompletedDate = new(2026, 8, 5), CreatedDate = new(2026, 8, 5) },
-                // 2026-07-29 is inside previous 7 days [2026-07-29 .. 2026-08-04] for TodoDay 2026-08-11 (would be excluded on 2026-08-12)
                 new() { Id = 2, Status = TaskStatus.Completed, CompletedDate = new(2026, 7, 29), CreatedDate = new(2026, 7, 29) },
-                // 2026-07-28 is outside WeeklyComparison, but inside 14-day window [2026-07-28 .. 2026-08-11] for TodoDay 2026-08-11
+                // 2026-07-28 is in previous 14 days [2026-07-15 .. 2026-07-28] for TodoDay 2026-08-11 (would be outside current on 2026-08-11, and 2026-07-29 would be in previous on 2026-08-12)
                 new() { Id = 3, Status = TaskStatus.Completed, CompletedDate = new(2026, 7, 28), CreatedDate = new(2026, 7, 28) }
             ];
 
             var metrics = _service.CalculateMetrics(tasks, new() { DateRange = DateRangeMode.Recent });
 
-            metrics.WeeklyComparison.CompletedTasksCount.CurrentValue.Should().Be(1);
-            metrics.WeeklyComparison.CompletedTasksCount.PreviousValue.Should().Be(1);
+            metrics.PeriodComparison.Should().NotBeNull();
+            metrics.PeriodComparison!.PeriodDays.Should().Be(14);
+            metrics.PeriodComparison.CompletedTasksCount.CurrentValue.Should().Be(2);
+            metrics.PeriodComparison.CompletedTasksCount.PreviousValue.Should().Be(1);
             metrics.ActivityPercentage.Should().Be(Math.Round((3.0 / 14.0) * 100.0, 1));
         }
         finally
@@ -1465,19 +1530,20 @@ public class DashboardTodoDayAnalyticsTests
         try
         {
             // At 05:00 with DayStartHour = 5, TodoDay.Today switches to 2026-08-12.
-            // Thus 2026-08-05 falls in previous 7 days [2026-07-30 .. 2026-08-05], not current [2026-08-06 .. 2026-08-12].
+            // Thus 2026-07-29 falls in previous 14 days [2026-07-16 .. 2026-07-29], not current [2026-07-30 .. 2026-08-12].
             TodoDay.Configure(5);
             TodoDay.SetTimeProvider(new FixedTimeProvider(new(2026, 8, 12, 5, 0, 0, TimeSpan.Zero)));
 
             List<TaskItem> tasks =
             [
-                new() { Id = 1, Status = TaskStatus.Completed, CompletedDate = new(2026, 8, 5), CreatedDate = new(2026, 8, 5) }
+                new() { Id = 1, Status = TaskStatus.Completed, CompletedDate = new(2026, 7, 29), CreatedDate = new(2026, 7, 29) }
             ];
 
-            var metrics = _service.CalculateMetrics(tasks, new());
+            var metrics = _service.CalculateMetrics(tasks, new() { DateRange = DateRangeMode.Recent });
 
-            metrics.WeeklyComparison.CompletedTasksCount.CurrentValue.Should().Be(0);
-            metrics.WeeklyComparison.CompletedTasksCount.PreviousValue.Should().Be(1);
+            metrics.PeriodComparison.Should().NotBeNull();
+            metrics.PeriodComparison!.CompletedTasksCount.CurrentValue.Should().Be(0);
+            metrics.PeriodComparison.CompletedTasksCount.PreviousValue.Should().Be(1);
         }
         finally
         {
@@ -1680,6 +1746,32 @@ public class DashboardProgressTimelineTests
             var y = double.Parse(numberTokens[i].Value, System.Globalization.CultureInfo.InvariantCulture);
             y.Should().BeInRange(100.0, 200.0);
         }
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_ComputesCompletionRateAndBacklogDeltas_OnlyForBoundedPeriods()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            // Before 14-day window (baseline on now-14): 1 completed, 1 planned -> 50.0%, backlog = 1
+            new() { Id = 1, CreatedDate = now.AddDays(-20), CompletedDate = now.AddDays(-18), Status = TaskStatus.Completed },
+            new() { Id = 2, CreatedDate = now.AddDays(-20), CompletedDate = now.AddDays(-1), Status = TaskStatus.Completed },
+            // Created and completed inside window -> end state: 3/3 = 100.0%, backlog = 0
+            new() { Id = 3, CreatedDate = now, CompletedDate = now, Status = TaskStatus.Completed }
+        ];
+
+        var recent = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.Recent }, now);
+        recent.CurrentCompletionRatePercentage.Should().Be(100.0);
+        recent.CompletionRateDeltaPp.Should().Be(50.0);
+        recent.CurrentActiveBacklogValue.Should().Be(0);
+        recent.ActiveBacklogDelta.Should().Be(-1);
+
+        var allTime = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.AllTime }, now);
+        allTime.CurrentCompletionRatePercentage.Should().Be(100.0);
+        allTime.CompletionRateDeltaPp.Should().BeNull();
+        allTime.CurrentActiveBacklogValue.Should().Be(0);
+        allTime.ActiveBacklogDelta.Should().BeNull();
     }
 }
 

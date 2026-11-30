@@ -47,8 +47,9 @@ public class DashboardUiTests : IntegrationTestBase
         var cut = _ctx.Render<Dashboard>();
 
         cut.Markup.Should().Contain("Аналитический Дашборд");
-        cut.Markup.Should().Contain("Общее количество");
-        cut.FindComponent<TotalCountStatCard>().Instance.TotalTasks.Should().Be(2);
+        var totalCell = cut.Find("[data-kpi='total']");
+        totalCell.TextContent.Should().Contain("Общее количество");
+        totalCell.TextContent.Should().Contain("2");
     }
 
     [Fact]
@@ -61,8 +62,10 @@ public class DashboardUiTests : IntegrationTestBase
 
         var cut = _ctx.Render<Dashboard>();
 
-        cut.FindComponent<TotalCountStatCard>().Instance.TotalTasks.Should().Be(2);
-        cut.FindComponents<ActivityMetricCard>().Should().NotBeEmpty();
+        cut.Find("[data-kpi='total']").TextContent.Should().Contain("2");
+        cut.FindAll("[data-kpi='activity']").Should().NotBeEmpty();
+        cut.FindAll("[data-kpi='progress']").Should().NotBeEmpty();
+        cut.FindAll("[data-kpi='dynamics']").Should().NotBeEmpty();
 
         var scopeSelect = cut.FindComponent<EntityScopeSelect>();
         cut.InvokeAsync(() => scopeSelect.Instance.FilterChanged.InvokeAsync(new()
@@ -70,9 +73,11 @@ public class DashboardUiTests : IntegrationTestBase
             Scope = EntityScopeType.Active
         }));
 
-        cut.FindComponent<TotalCountStatCard>().Instance.TotalTasks.Should().Be(1);
+        cut.Find("[data-kpi='total']").TextContent.Should().Contain("1");
         cut.FindComponent<FilteredStatsGrid>().Instance.Metrics.FilteredCount.Should().Be(1);
-        cut.FindComponents<ActivityMetricCard>().Should().BeEmpty();
+        cut.FindAll("[data-kpi='activity']").Should().BeEmpty();
+        cut.FindAll("[data-kpi='progress']").Should().BeEmpty();
+        cut.FindAll("[data-kpi='dynamics']").Should().BeEmpty();
         cut.FindComponents<WeekdayDistributionBarChart>().Should().BeEmpty();
 
         cut.InvokeAsync(() => scopeSelect.Instance.FilterChanged.InvokeAsync(new()
@@ -80,8 +85,10 @@ public class DashboardUiTests : IntegrationTestBase
             Scope = EntityScopeType.Completed
         }));
 
-        cut.FindComponent<TotalCountStatCard>().Instance.TotalTasks.Should().Be(1);
-        cut.FindComponents<ActivityMetricCard>().Should().BeEmpty();
+        cut.Find("[data-kpi='total']").TextContent.Should().Contain("1");
+        cut.FindAll("[data-kpi='activity']").Should().BeEmpty();
+        cut.FindAll("[data-kpi='progress']").Should().BeEmpty();
+        cut.FindAll("[data-kpi='dynamics']").Should().NotBeEmpty();
     }
 
     [Fact]
@@ -98,7 +105,7 @@ public class DashboardUiTests : IntegrationTestBase
     }
 
     [Fact]
-    public void DashboardPage_DateRangeSelect_ShowsCreatedTasksStatCardWhenNotAllTime()
+    public void DashboardPage_DateRangeSelect_ShowsCreatedTasksKpiWhenNotAllTime()
     {
         var recentTask = new TaskItemBuilder()
             .WithId(0)
@@ -111,15 +118,15 @@ public class DashboardUiTests : IntegrationTestBase
 
         var cut = _ctx.Render<Dashboard>();
 
-        // Initially AllTime -> CreatedTasksStatCard is hidden
-        cut.FindComponents<CreatedTasksStatCard>().Should().BeEmpty();
+        // Initially AllTime -> created KPI is hidden
+        cut.FindAll("[data-kpi='created']").Should().BeEmpty();
 
         // Change DateRange to Recent
         var dateSelect = cut.FindComponent<DateRangeSelect>();
         cut.InvokeAsync(() => dateSelect.Instance.ValueChanged.InvokeAsync(DateRangeMode.Recent));
 
-        // CreatedTasksStatCard is shown
-        cut.FindComponents<CreatedTasksStatCard>().Should().NotBeEmpty();
+        // Created KPI is shown
+        cut.FindAll("[data-kpi='created']").Should().NotBeEmpty();
     }
 
     [Fact]
@@ -149,7 +156,7 @@ public class DashboardUiTests : IntegrationTestBase
         cut.InvokeAsync(() => dateSelect.Instance.ValueChanged.InvokeAsync(DateRangeMode.Recent));
 
         // Scope All -> 2 created tasks
-        cut.FindComponent<CreatedTasksStatCard>().Instance.Count.Should().Be(2);
+        cut.Find("[data-kpi='created']").TextContent.Should().Contain("2");
 
         // Change scope to Active -> 1 created task
         var scopeSelect = cut.FindComponent<EntityScopeSelect>();
@@ -159,7 +166,7 @@ public class DashboardUiTests : IntegrationTestBase
             Scope = EntityScopeType.Active
         }));
 
-        cut.FindComponent<CreatedTasksStatCard>().Instance.Count.Should().Be(1);
+        cut.Find("[data-kpi='created']").TextContent.Should().Contain("1");
 
         // Change scope to Completed -> 1 created task
         cut.InvokeAsync(() => scopeSelect.Instance.FilterChanged.InvokeAsync(new()
@@ -168,7 +175,7 @@ public class DashboardUiTests : IntegrationTestBase
             Scope = EntityScopeType.Completed
         }));
 
-        cut.FindComponent<CreatedTasksStatCard>().Instance.Count.Should().Be(1);
+        cut.Find("[data-kpi='created']").TextContent.Should().Contain("1");
     }
 
     [Fact]
@@ -231,7 +238,7 @@ public class DashboardUiTests : IntegrationTestBase
         }));
 
         cut.FindComponents<TagsPieChart>().Should().BeEmpty();
-        cut.FindComponent<TotalCountStatCard>().Instance.TotalTasks.Should().Be(1);
+        cut.Find("[data-kpi='total']").TextContent.Should().Contain("1");
     }
 
     [Fact]
@@ -259,7 +266,7 @@ public class DashboardUiTests : IntegrationTestBase
         }));
 
         cut.FindComponents<ConditionsPieChart>().Should().BeEmpty();
-        cut.FindComponent<TotalCountStatCard>().Instance.TotalTasks.Should().Be(1);
+        cut.Find("[data-kpi='total']").TextContent.Should().Contain("1");
     }
 
     [Fact]
@@ -411,14 +418,14 @@ public class DashboardUiTests : IntegrationTestBase
         var modeSelect = cut.FindComponent<AggregationModeSelect>();
         cut.InvokeAsync(() => modeSelect.Instance.ValueChanged.InvokeAsync(DashboardAggregationMode.TimeMinutes));
 
-        var totalCard = cut.FindComponent<TotalCountStatCard>();
-        totalCard.Markup.Should().Contain("Суммарное время");
-        totalCard.Markup.Should().Contain("2 ч");
-        totalCard.Markup.Should().Contain("2 из 2");
+        var totalCell = cut.Find("[data-kpi='total']");
+        totalCell.TextContent.Should().Contain("Суммарное время");
+        totalCell.TextContent.Should().Contain("2 ч");
+        totalCell.TextContent.Should().Contain("2 из 2");
 
-        var completionCard = cut.FindComponent<CompletionRateStatCard>();
-        completionCard.Markup.Should().Contain("Выполненное время");
-        completionCard.Instance.Value.Should().Be(75.0);
+        var progressCell = cut.Find("[data-kpi='progress']");
+        progressCell.TextContent.Should().Contain("Выполнено (разовые)");
+        progressCell.TextContent.Should().Contain("75.0%");
 
         var tagsChart = cut.FindComponent<TagsPieChart>();
         tagsChart.Markup.Should().Contain("1.5 ч");
@@ -465,14 +472,23 @@ public class DashboardUiTests : IntegrationTestBase
     }
 
     [Fact]
-    public void CompletionRateStatCard_RendersInfoTooltipIcon()
+    public void ProgressTimelineCard_RendersHeroKpiInfoTooltips()
     {
-        var cut = _ctx.Render<CompletionRateStatCard>(p => p
-            .Add(x => x.Value, 28.9)
-            .Add(x => x.AggregationMode, DashboardAggregationMode.TimeMinutes));
+        DashboardMetricsDto metrics = new()
+        {
+            AggregationMode = DashboardAggregationMode.TimeMinutes,
+            ProgressTimeline = new()
+            {
+                CurrentCompletionRatePercentage = 28.9,
+                Points = [new() { Label = "01.08", TooltipRangeLabel = "01.08.2026", CompletionRatePercentage = 28.9, TotalOneOffWeight = 100 }]
+            }
+        };
 
-        cut.FindComponents<MudTooltip>().Should().ContainSingle();
-        cut.FindAll(".kpi-info-icon").Should().ContainSingle();
+        var cut = _ctx.Render<ProgressTimelineCard>(p => p
+            .Add(x => x.Metrics, metrics)
+            .Add(x => x.Filter, new() { DateRange = DateRangeMode.AllTime }));
+
+        cut.FindAll(".hero-kpi-cell .kpi-info-icon").Should().HaveCount(3);
     }
 
     [Fact]
@@ -529,31 +545,111 @@ public class DashboardUiTests : IntegrationTestBase
             TagFilterMode = TagFilterMode.Untagged
         }));
 
-        cut.FindComponent<TotalCountStatCard>().Instance.TotalTasks.Should().Be(1);
+        cut.Find("[data-kpi='total']").TextContent.Should().Contain("1");
     }
 
     [Fact]
-    public void DashboardPage_WeeklyComparisonCard_ShowsOnAllScopeAndHidesOnActiveScope()
+    public void DashboardPage_HeroPanel_RespectsMatrixForDateRangeAggregationModeAndScope()
     {
         var completed = new TaskItemBuilder()
             .WithId(0)
             .WithTitle("Done Recently")
             .WithStatus(TaskStatus.Completed)
             .WithCompletedDate(TodoDay.Today.ToDateTime())
+            .WithEstimatedMinutes(45)
             .Build();
         TaskRepo.Add(completed);
 
         var cut = _ctx.Render<Dashboard>();
-        cut.FindComponents<WeeklyComparisonCard>().Should().NotBeEmpty();
-        cut.FindComponent<WeeklyComparisonCard>().Markup.Should().Contain("Динамика за 7 дней");
 
+        // AllTime + All -> stable order: activity, total, dynamics, progress (no marker dots)
+        var card = cut.FindComponent<ProgressTimelineCard>();
+        card.FindAll(".hero-kpi-dot").Should().BeEmpty();
+        card.FindAll(".hero-kpi-cell").Select(c => c.GetAttribute("data-kpi")).Should()
+            .Equal("activity", "total", "dynamics", "progress");
+        card.Find("[data-kpi='dynamics']").TextContent.Should().Contain("Динамика за 14 дн.");
+        card.FindAll("[data-kpi='created']").Should().BeEmpty();
+
+        // Recent (14 days) -> stable order: activity, created, dynamics, progress (only slot 2 changes!)
+        var dateSelect = cut.FindComponent<DateRangeSelect>();
+        cut.InvokeAsync(() => dateSelect.Instance.ValueChanged.InvokeAsync(DateRangeMode.Recent));
+
+        card = cut.FindComponent<ProgressTimelineCard>();
+        card.FindAll(".hero-kpi-dot").Should().BeEmpty();
+        card.FindAll(".hero-kpi-cell").Select(c => c.GetAttribute("data-kpi")).Should()
+            .Equal("activity", "created", "dynamics", "progress");
+        card.FindAll("[data-kpi='total']").Should().BeEmpty();
+
+        var createdText = card.Find("[data-kpi='created']").TextContent;
+        createdText.Should().Contain("Создано за 14 дн.");
+        createdText.Should().Contain("Пред. 14 дн.");
+        createdText.Should().Contain("+1");
+
+        var dynamicsText = card.Find("[data-kpi='dynamics']").TextContent;
+        dynamicsText.Should().Contain("Выполнено за 14 дн.");
+        dynamicsText.Should().Contain("Пред. 14 дн.");
+        dynamicsText.Should().Contain("1");
+        card.Markup.ToLowerInvariant().Should().NotContain("туду");
+        card.Markup.ToLowerInvariant().Should().NotContain("сложность");
+        card.Markup.ToLowerInvariant().Should().NotContain("интересность");
+
+        // Switch to Representative (90 days)
+        cut.InvokeAsync(() => dateSelect.Instance.ValueChanged.InvokeAsync(DateRangeMode.Representative));
+        card = cut.FindComponent<ProgressTimelineCard>();
+        card.Find("[data-kpi='created']").TextContent.Should().Contain("Создано за 90 дн.");
+        card.Find("[data-kpi='created']").TextContent.Should().Contain("Пред. 90 дн.");
+        card.Find("[data-kpi='dynamics']").TextContent.Should().Contain("Выполнено за 90 дн.");
+        card.Find("[data-kpi='dynamics']").TextContent.Should().Contain("Пред. 90 дн.");
+
+        // Switch AggregationMode to TimeMinutes
+        var aggSelect = cut.FindComponent<AggregationModeSelect>();
+        cut.InvokeAsync(() => aggSelect.Instance.ValueChanged.InvokeAsync(DashboardAggregationMode.TimeMinutes));
+        card = cut.FindComponent<ProgressTimelineCard>();
+        card.Find("[data-kpi='created']").TextContent.Should().Contain("45 мин");
+        card.Find("[data-kpi='dynamics']").TextContent.Should().Contain("45 мин");
+
+        // Scope == Active + Recent -> only created KPI cell shown
         var scopeSelect = cut.FindComponent<EntityScopeSelect>();
         cut.InvokeAsync(() => scopeSelect.Instance.FilterChanged.InvokeAsync(new()
         {
+            DateRange = DateRangeMode.Recent,
             Scope = EntityScopeType.Active
         }));
 
-        cut.FindComponents<WeeklyComparisonCard>().Should().BeEmpty();
+        card = cut.FindComponent<ProgressTimelineCard>();
+        card.FindAll(".hero-kpi-cell").Should().ContainSingle();
+        card.FindAll("[data-kpi='created']").Should().ContainSingle();
+        card.FindAll("[data-kpi='dynamics']").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void DashboardPage_HistogramsSectionAppearsBeforeDeepStats_AndWeekdayChartIsLastInGrid()
+    {
+        var completed = new TaskItemBuilder()
+            .WithId(0)
+            .WithTitle("Done Task")
+            .WithStatus(TaskStatus.Completed)
+            .WithCompletedDate(TodoDay.Today.ToDateTime())
+            .WithInterest(7)
+            .Build();
+        TaskRepo.Add(completed);
+
+        var cut = _ctx.Render<Dashboard>();
+
+        var html = cut.Markup;
+        var histogramsIndex = html.IndexOf("Аналитические гистограммы", StringComparison.Ordinal);
+        var deepStatsIndex = html.IndexOf("Глубокая статистика и рекорды", StringComparison.Ordinal);
+        histogramsIndex.Should().BeGreaterThan(0);
+        deepStatsIndex.Should().BeGreaterThan(histogramsIndex);
+
+        var histogramsGridHtml = cut.Find(".histograms-grid").InnerHtml;
+        var metricPos = histogramsGridHtml.IndexOf("Распределение параметров задач", StringComparison.Ordinal);
+        var priorityPos = histogramsGridHtml.IndexOf("приоритет", StringComparison.OrdinalIgnoreCase);
+        var weekdayPos = histogramsGridHtml.IndexOf("Средняя активность по дням недели", StringComparison.Ordinal);
+
+        metricPos.Should().BeGreaterThanOrEqualTo(0);
+        priorityPos.Should().BeGreaterThan(metricPos);
+        weekdayPos.Should().BeGreaterThan(priorityPos);
     }
 
     [Fact]
@@ -587,7 +683,7 @@ public class DashboardUiTests : IntegrationTestBase
     }
 
     [Fact]
-    public void DashboardPage_DateRangeSelect_HidesTotalCountAndCompletionRateCardsWhenNotAllTime()
+    public void DashboardPage_DateRangeSelect_TogglesHeroKpiColumnsBetweenAllTimeAndBoundedPeriods()
     {
         var activeTask = new TaskItemBuilder()
             .WithId(0)
@@ -608,21 +704,22 @@ public class DashboardUiTests : IntegrationTestBase
 
         var cut = _ctx.Render<Dashboard>();
 
-        cut.FindComponents<TotalCountStatCard>().Should().NotBeEmpty();
-        cut.FindComponents<CompletionRateStatCard>().Should().NotBeEmpty();
+        cut.FindAll("[data-kpi='total']").Should().ContainSingle();
+        cut.FindAll("[data-kpi='progress']").Should().ContainSingle();
+        cut.FindAll("[data-kpi='created']").Should().BeEmpty();
 
         var dateSelect = cut.FindComponent<DateRangeSelect>();
         cut.InvokeAsync(() => dateSelect.Instance.ValueChanged.InvokeAsync(DateRangeMode.Recent));
 
-        cut.FindComponents<TotalCountStatCard>().Should().BeEmpty();
-        cut.FindComponents<CompletionRateStatCard>().Should().BeEmpty();
-        cut.FindComponents<ActivityMetricCard>().Should().NotBeEmpty();
-        cut.FindComponents<CreatedTasksStatCard>().Should().NotBeEmpty();
+        cut.FindAll("[data-kpi='total']").Should().BeEmpty();
+        cut.FindAll("[data-kpi='progress']").Should().ContainSingle();
+        cut.FindAll("[data-kpi='activity']").Should().ContainSingle();
+        cut.FindAll("[data-kpi='created']").Should().ContainSingle();
 
         cut.InvokeAsync(() => dateSelect.Instance.ValueChanged.InvokeAsync(DateRangeMode.Representative));
 
-        cut.FindComponents<TotalCountStatCard>().Should().BeEmpty();
-        cut.FindComponents<CompletionRateStatCard>().Should().BeEmpty();
+        cut.FindAll("[data-kpi='total']").Should().BeEmpty();
+        cut.FindAll("[data-kpi='progress']").Should().ContainSingle();
 
         var scopeSelect = cut.FindComponent<EntityScopeSelect>();
         cut.InvokeAsync(() => scopeSelect.Instance.FilterChanged.InvokeAsync(new()
@@ -631,7 +728,11 @@ public class DashboardUiTests : IntegrationTestBase
             Scope = EntityScopeType.Completed
         }));
 
-        cut.FindComponents<TotalCountStatCard>().Should().BeEmpty();
+        cut.FindAll("[data-kpi='total']").Should().BeEmpty();
+        cut.FindAll("[data-kpi='activity']").Should().BeEmpty();
+        cut.FindAll("[data-kpi='progress']").Should().BeEmpty();
+        cut.FindAll("[data-kpi='created']").Should().ContainSingle();
+        cut.FindAll("[data-kpi='dynamics']").Should().ContainSingle();
 
         cut.InvokeAsync(() => scopeSelect.Instance.FilterChanged.InvokeAsync(new()
         {
@@ -639,8 +740,8 @@ public class DashboardUiTests : IntegrationTestBase
             Scope = EntityScopeType.All
         }));
 
-        cut.FindComponents<TotalCountStatCard>().Should().NotBeEmpty();
-        cut.FindComponents<CompletionRateStatCard>().Should().NotBeEmpty();
+        cut.FindAll("[data-kpi='total']").Should().ContainSingle();
+        cut.FindAll("[data-kpi='progress']").Should().ContainSingle();
     }
 
     [Fact]
@@ -681,6 +782,12 @@ public class DashboardUiTests : IntegrationTestBase
             ShowProgressLine = true,
             MaxFlowValue = 3,
             MaxBacklogValue = 2,
+            CurrentCompletionRatePercentage = 60.0,
+            CompletionRateDeltaPp = 10.0,
+            CurrentCompletedOneOffWeight = 3,
+            CurrentTotalOneOffWeight = 5,
+            CurrentActiveBacklogValue = 2,
+            ActiveBacklogDelta = -1,
             Points =
             [
                 new()
@@ -712,18 +819,28 @@ public class DashboardUiTests : IntegrationTestBase
             ]
         };
 
+        DashboardMetricsDto metrics = new()
+        {
+            AggregationMode = DashboardAggregationMode.TaskCount,
+            ProgressTimeline = data
+        };
+
         var cut = _ctx.Render<ProgressTimelineCard>(p => p
-            .Add(x => x.Data, data)
-            .Add(x => x.AggregationMode, DashboardAggregationMode.TaskCount));
+            .Add(x => x.Metrics, metrics)
+            .Add(x => x.Filter, new() { DateRange = DateRangeMode.Recent }));
 
         cut.Markup.Should().Contain("% выполненных (разовые)");
         cut.Markup.Should().Contain("100%");
+        cut.Find("[data-kpi='progress']").TextContent.Should().Contain("60.0%");
+        cut.Find("[data-kpi='progress']").TextContent.Should().Contain("+10.0 п.п.");
 
         var backlogButton = cut.FindAll("button.progress-mode-btn").First(b => b.TextContent.Contains("Бэклог"));
         backlogButton.Click();
 
         cut.Markup.Should().Contain("Активный бэклог (разовые)");
         cut.Markup.Should().NotContain("% выполненных (разовые)");
+        cut.Find("[data-kpi='progress']").TextContent.Should().Contain("Активный бэклог");
+        cut.Find("[data-kpi='progress']").TextContent.Should().Contain("2");
     }
 
     [Fact]
@@ -755,7 +872,8 @@ public class DashboardUiTests : IntegrationTestBase
     public void ProgressTimelineCard_EmptyData_RendersEmptyState()
     {
         var cut = _ctx.Render<ProgressTimelineCard>(p => p
-            .Add(x => x.Data, new ProgressTimelineDto()));
+            .Add(x => x.Metrics, new DashboardMetricsDto())
+            .Add(x => x.Filter, new DashboardFilter()));
 
         cut.FindComponents<DashboardEmptyState>().Should().NotBeEmpty();
         cut.FindAll("svg.progress-timeline-svg").Should().BeEmpty();

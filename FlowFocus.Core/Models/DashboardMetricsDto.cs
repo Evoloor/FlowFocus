@@ -55,8 +55,8 @@ public class DashboardMetricsDto
     /// <summary>Распределение по условиям</summary>
     public Dictionary<string, int> ConditionsDistribution { get; set; } = new();
 
-    /// <summary>Сравнение последних 7 туду-дней против предыдущих 7</summary>
-    public WeeklyComparisonDto WeeklyComparison { get; set; } = new();
+    /// <summary>Сравнение выполненных задач/времени за выбранный период (или 14-дневный пульс при AllTime)</summary>
+    public PeriodComparisonDto PeriodComparison { get; set; } = new();
 
     /// <summary>Временной ряд прогресса и потока задач</summary>
     public ProgressTimelineDto ProgressTimeline { get; set; } = new();

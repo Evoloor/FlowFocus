@@ -46,9 +46,9 @@ public interface IDashboardAnalyticsService
         DashboardAggregationMode mode = DashboardAggregationMode.TaskCount);
 
     /// <summary>
-    /// Сравнение выполненных задач за последние 7 туду-дней против предыдущих 7 туду-дней
+    /// Сравнение выполненных задач и времени за выбранный период против предыдущего (для AllTime — 14-дневный пульс)
     /// </summary>
-    WeeklyComparisonDto CalculateWeeklyComparison(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null);
+    PeriodComparisonDto CalculatePeriodComparison(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null);
 
     /// <summary>
     /// Расчет временного ряда прогресса (линия) и потока созданных/выполненных задач (столбцы)

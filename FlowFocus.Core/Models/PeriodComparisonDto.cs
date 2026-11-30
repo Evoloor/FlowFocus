@@ -1,7 +1,7 @@
 namespace FlowFocus.Core.Models;
 
 /// <summary>
-/// Сравнение одной метрики между текущим и предыдущим 7-дневными периодами
+/// Сравнение одной метрики между текущим и предыдущим периодами
 /// </summary>
 public class MetricPeriodComparison
 {
@@ -22,14 +22,16 @@ public class MetricPeriodComparison
 }
 
 /// <summary>
-/// Сводка сравнения выполненных задач за последние 7 туду-дней против предыдущих 7 туду-дней
+/// Сводка сравнения выполненных задач и времени за выбранный период против предыдущего аналогичного периода
 /// </summary>
-public class WeeklyComparisonDto
+public class PeriodComparisonDto
 {
+    public int PeriodDays { get; set; }
+    public bool IsFallbackPulse { get; set; }
     public MetricPeriodComparison CompletedTasksCount { get; set; } = new();
     public MetricPeriodComparison CompletedTimeMinutes { get; set; } = new();
-    public MetricPeriodComparison AverageComplexity { get; set; } = new();
-    public MetricPeriodComparison AverageInterest { get; set; } = new();
+    public MetricPeriodComparison CreatedTasksCount { get; set; } = new();
+    public MetricPeriodComparison CreatedTimeMinutes { get; set; } = new();
 
     public bool HasAnyData =>
         (CompletedTasksCount.CurrentValue ?? 0) > 0 || (CompletedTasksCount.PreviousValue ?? 0) > 0;

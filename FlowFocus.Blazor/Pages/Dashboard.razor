@@ -35,46 +35,29 @@
         </div>
     </div>
 
-    <!-- 2. Общие метрики и активность (Summary Grid) -->
+    <!-- 2. Общие метрики, активность и прогресс (Hero Panel) -->
     <div class="section-title">
         <MudIcon Icon="@Icons.Material.Filled.Insights" Size="Size.Small" />
         <span>Общие метрики и активность</span>
     </div>
-    <div class="summary-grid">
-        @if (_filter.Scope != EntityScopeType.Active && _filter.Scope != EntityScopeType.Completed)
+    <ProgressTimelineCard Metrics="@_metrics" Filter="@_filter" />
+
+    <!-- 3. Аналитические гистограммы (Histograms Panel) -->
+    <div class="section-title mt-6">
+        <MudIcon Icon="@Icons.Material.Filled.BarChart" Size="Size.Small" />
+        <span>Аналитические гистограммы</span>
+    </div>
+    <div class="histograms-grid">
+        <MetricHistogramCard Metrics="@_metrics" />
+        <PriorityHistogramCard Metrics="@_metrics" />
+        @if (_filter.Scope != EntityScopeType.Active)
         {
-            <ActivityMetricCard Value="@_metrics.ActivityPercentage" />
-        }
-        @if (_filter.DateRange == DateRangeMode.AllTime)
-        {
-            <TotalCountStatCard TotalTasks="@_metrics.TotalTasksCount"
-                                TotalSubtasks="@_metrics.TotalSubtasksCount"
-                                TotalTimeMinutes="@_metrics.FilteredTotalTimeMinutes"
-                                TasksWithTimeEstimateCount="@_metrics.TasksWithTimeEstimateCount"
-                                AggregationMode="@_metrics.AggregationMode" />
-        }
-        @if (_filter.DateRange == DateRangeMode.AllTime && _filter.Scope != EntityScopeType.Active && _filter.Scope != EntityScopeType.Completed)
-        {
-            <CompletionRateStatCard Value="@_metrics.CompletionRatePercentage"
-                                    AggregationMode="@_metrics.AggregationMode" />
-        }
-        @if (_metrics.CreatedTasksCount.HasValue)
-        {
-            <CreatedTasksStatCard Count="@_metrics.CreatedTasksCount.Value"
-                                  TotalTimeMinutes="@_metrics.CreatedTasksTimeMinutes"
-                                  AggregationMode="@_metrics.AggregationMode" />
+            <WeekdayDistributionBarChart Data="@_metrics.WeekdayAverages"
+                                         AggregationMode="@_metrics.AggregationMode" />
         }
     </div>
 
-    @if (_filter.Scope != EntityScopeType.Active)
-    {
-        <WeeklyComparisonCard Data="@_metrics.WeeklyComparison" />
-    }
-
-    <ProgressTimelineCard Data="@_metrics.ProgressTimeline"
-                          AggregationMode="@_metrics.AggregationMode" />
-
-    <!-- 3. Детализация задач и типов (Task Structure & Types Panel) -->
+    <!-- 4. Детализация задач и типов (Task Structure & Types Panel) -->
     <div class="section-title mt-6">
         <MudIcon Icon="@Icons.Material.Filled.PieChart" Size="Size.Small" />
         <span>Структура задач и типы</span>
@@ -102,7 +85,7 @@
         }
     </div>
 
-    <!-- 4. Глубокая статистика и рекорды (Deep Statistics & Records) -->
+    <!-- 5. Глубокая статистика и рекорды (Deep Statistics & Records) -->
     <div class="section-title mt-6">
         <MudIcon Icon="@Icons.Material.Filled.Analytics" Size="Size.Small" />
         <span>Глубокая статистика и рекорды</span>
@@ -110,21 +93,6 @@
     <div class="deep-stats-records-grid">
         <FilteredStatsGrid Metrics="@_metrics" />
         <DashboardRecordsCard Records="@_metrics.Records" />
-    </div>
-
-    <!-- 5. Аналитические гистограммы (Histograms Panel) -->
-    <div class="section-title mt-6">
-        <MudIcon Icon="@Icons.Material.Filled.BarChart" Size="Size.Small" />
-        <span>Аналитические гистограммы</span>
-    </div>
-    <div class="histograms-grid">
-        @if (_filter.Scope != EntityScopeType.Active)
-        {
-            <WeekdayDistributionBarChart Data="@_metrics.WeekdayAverages"
-                                         AggregationMode="@_metrics.AggregationMode" />
-        }
-        <MetricHistogramCard Metrics="@_metrics" />
-        <PriorityHistogramCard Metrics="@_metrics" />
     </div>
 </div>
 
@@ -146,8 +114,8 @@
         padding: 20px 24px;
     }
 
-    /* Shared Glass Card & KPI Card Styles */
-    .glass-card, .kpi-card, .chart-card, .records-card, .analytics-grid-card {
+    /* Shared Glass Card Styles */
+    .glass-card, .chart-card, .records-card, .analytics-grid-card {
         border-radius: 16px;
         position: relative;
         overflow: hidden;
@@ -157,25 +125,9 @@
         transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
 
-    .glass-card:hover, .kpi-card:hover, .chart-card:hover, .records-card:hover, .analytics-grid-card:hover {
+    .glass-card:hover, .chart-card:hover, .records-card:hover, .analytics-grid-card:hover {
         transform: translateY(-3px);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-    }
-
-    .kpi-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        color: var(--mud-palette-text-secondary);
-        font-size: 0.875rem;
-        font-weight: 500;
-        margin-bottom: 8px;
-    }
-
-    .kpi-title {
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        font-size: 0.75rem;
     }
 
     .kpi-info-icon {
@@ -186,29 +138,6 @@
 
     .kpi-info-icon:hover {
         opacity: 1;
-    }
-
-    .kpi-value {
-        font-size: 2.25rem;
-        font-weight: 800;
-        line-height: 1.1;
-    }
-
-    .kpi-unit {
-        color: var(--mud-palette-text-secondary);
-        font-size: 0.9rem;
-        font-weight: 500;
-    }
-
-    .kpi-nested-metric {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin-top: 10px;
-        padding-top: 8px;
-        border-top: 1px solid rgba(255, 255, 255, 0.08);
-        color: var(--mud-palette-text-secondary);
-        font-size: 0.85rem;
     }
 
     .dashboard-icon {
@@ -225,12 +154,6 @@
         color: var(--mud-palette-text-primary);
     }
 
-    .summary-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-        gap: 16px;
-    }
-
     .structure-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -245,7 +168,7 @@
 
     .histograms-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
         gap: 16px;
     }
 </style>
