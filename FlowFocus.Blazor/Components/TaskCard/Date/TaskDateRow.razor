@@ -10,16 +10,20 @@
     else if (Task.ScheduledDate != null)
     {
         var date = Task.ScheduledDate;
-        var isManual = Task.DateSource == DateSource.Manual;
         var isOverdue = Today.IsOverdue(date);
+        var dateInfo = ResolveDateDisplayInfo();
 
-        <MudIcon Icon="@(isManual ? Icons.Material.Filled.Settings : Icons.Material.Filled.AutoMode)"
-                 Size="Size.Small"
-                 Color="@(isOverdue ? Color.Error : isManual ? Color.Primary : Color.Default)"
-                 Class="me-1" />
-        <MudText Typo="Typo.caption" Color="@(isOverdue ? Color.Error : Color.Default)">
-            @date!.Value.ToString("dd.MM.yyyy")
-        </MudText>
+        <MudTooltip Text="@dateInfo.Tooltip" Placement="Placement.Top">
+            <span class="d-inline-flex align-items-center">
+                <MudIcon Icon="@dateInfo.Icon"
+                         Size="Size.Small"
+                         Color="@(isOverdue ? Color.Error : dateInfo.Color)"
+                         Class="me-1" />
+                <MudText Typo="Typo.caption" Color="@(isOverdue ? Color.Error : Color.Default)">
+                    @date!.Value.ToString("dd.MM.yyyy")
+                </MudText>
+            </span>
+        </MudTooltip>
     }
 </div>
 
@@ -29,4 +33,47 @@
 
     [Parameter]
     public TodoDay Today { get; set; }
+
+    private (string Icon, Color Color, string Tooltip) ResolveDateDisplayInfo()
+    {
+        switch (Task.DateSource)
+        {
+            case DateSource.Manual:
+                return (Icons.Material.Filled.Event, Color.Primary, "Дата задана вручную");
+
+            case DateSource.AutoFlexible:
+                return (Icons.Material.Filled.AutoMode, Color.Default, "Авто-распределение по дневным лимитам");
+
+            case DateSource.AutoFixed when Task.IsRecurring:
+                return (Icons.Material.Filled.EventRepeat, Color.Default, "Авто-дата по расписанию повторения");
+
+            case DateSource.AutoFixed:
+                var fixedTargets = Task.Relations
+                    .Where(r => r.Type == RelationType.Blocks)
+                    .Select(r => r.TargetTask)
+                    .Where(t => t is { IsActive: true, ScheduledDate: not null }
+                                && t.DateSource is DateSource.Manual or DateSource.AutoFixed)
+                    .OrderBy(t => t!.ScheduledDate!.Value)
+                    .Cast<TaskItem>()
+                    .ToList();
+
+                if (fixedTargets.Count > 0)
+                {
+                    var first = fixedTargets[0];
+                    var tooltip = $"Подтянуто под срок блокируемой задачи: «{first.Title}» ({first.ScheduledDate!.Value:dd.MM.yyyy})";
+                    if (fixedTargets.Count > 1)
+                    {
+                        tooltip += $" и ещё {fixedTargets.Count - 1}";
+                    }
+                    return (Icons.Material.Filled.Link, Color.Warning, tooltip);
+                }
+
+                return (Icons.Material.Filled.BugReport, Color.Error,
+                    $"Неожиданный источник даты ({Task.DateSource}) — проверьте логику назначения даты");
+
+            default:
+                return (Icons.Material.Filled.BugReport, Color.Error,
+                    $"Неожиданный источник даты ({Task.DateSource}) — проверьте логику назначения даты");
+        }
+    }
 }

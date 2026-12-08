@@ -2,7 +2,6 @@ using FluentAssertions;
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
-using FlowFocus.Core.Validation;
 using FlowFocus.Data.Services;
 using FlowFocus.Tests.Builders;
 using JetBrains.Annotations;
@@ -351,27 +350,6 @@ public class RecurringTasksEngineTests : IntegrationTestBase
 
         // Assert
         copies.Should().HaveCount(1);
-    }
-
-    [Fact]
-    public void RecurringTasks_CannotBeAssigned_AutoFlexibleDateSource()
-    {
-        // Arrange
-        var recurringTask = new TaskItemBuilder()
-            .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
-            .WithScheduledDate(DateTime.UtcNow, DateSource.AutoFixed)
-            .Build();
-
-        // Act
-        var act = () =>
-        {
-            recurringTask.DateSource = DateSource.AutoFlexible;
-            TaskItemValidator.ValidateRecurringTaskCreation(recurringTask);
-        };
-
-        // Assert
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*не может быть автоматически гибкой*");
     }
 
     /// <summary>

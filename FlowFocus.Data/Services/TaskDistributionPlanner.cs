@@ -17,35 +17,81 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
         var distributionTasks = taskRepository.GetTasksForDistribution(today.Date, tomorrow.Date);
         var allTasksMap = distributionTasks.ToDictionary(t => t.Id);
 
-        var unassignedBlockers = distributionTasks
-            .Where(t => t.IsActive)
-            .Where(t => t.DateSource == DateSource.AutoFlexible)
-            .Where(t => !t.Conditions.Any(c => c.IsBlocking))
+        bool IsBlockedByTaskOrCondition(TaskItem task) =>
+            task.Conditions.Any(c => c.IsBlocking)
+            || task.InverseRelations.Any(r =>
+                r.Type == RelationType.Blocks
+                && (allTasksMap.TryGetValue(r.SourceTaskId, out var src) ? src : r.SourceTask) is { IsInactive: false });
+
+        // Сбрасываем не-повторяющиеся AutoFixed-даты, чтобы снятые связи или сдвинутые дедлайны не оставляли устаревших якорей.
+        foreach (var task in distributionTasks.Where(t =>
+                     t.IsActive
+                     && !t.IsRecurring
+                     && t.RecurrenceSourceId == null
+                     && t.DateSource == DateSource.AutoFixed))
+        {
+            task.DateSource = DateSource.AutoFlexible;
+            task.ScheduledDate = null;
+            taskRepository.UpdateTaskSchedule(task.Id, null, DateSource.AutoFlexible, saveChanges: false);
+        }
+
+        // Итеративно подтягиваем всю цепочку активных блокеров к самой ранней фиксированной дате блокируемых целей.
+        var blockerCandidates = distributionTasks
+            .Where(t => t.IsActive
+                        && !t.IsRecurring
+                        && t.RecurrenceSourceId == null
+                        && t.DateSource != DateSource.Manual
+                        && !t.Conditions.Any(c => c.IsBlocking))
             .ToList();
 
-        foreach (var blocker in unassignedBlockers)
+        bool changed;
+        var iterations = 0;
+        do
         {
-            var blockedWithFixedDate = blocker.Relations
-                .Where(r => r.Type == RelationType.Blocks)
-                .Select(r => allTasksMap.TryGetValue(r.TargetTaskId, out var target) ? target : r.TargetTask)
-                .Where(t => t != null && t.IsActive)
-                .Where(t => t!.DateSource is DateSource.Manual or DateSource.AutoFixed && t.ScheduledDate.HasValue)
-                .OrderBy(t => t!.ScheduledDate!.Value)
-                .FirstOrDefault();
+            changed = false;
+            iterations++;
 
-            if (blockedWithFixedDate != null)
+            foreach (var blocker in blockerCandidates)
             {
-                var targetDate = blockedWithFixedDate.ScheduledDate!.Value;
-                blocker.ScheduledDate = targetDate;
-                blocker.DateSource = DateSource.AutoFixed;
-                taskRepository.UpdateTaskSchedule(blocker.Id, targetDate, DateSource.AutoFixed, saveChanges: false);
+                var blockedWithFixedDate = blocker.Relations
+                    .Where(r => r.Type == RelationType.Blocks)
+                    .Select(r => allTasksMap.TryGetValue(r.TargetTaskId, out var target) ? target : r.TargetTask)
+                    .Where(t => t != null && t.IsActive)
+                    .Where(t => t!.DateSource is DateSource.Manual or DateSource.AutoFixed && t.ScheduledDate.HasValue)
+                    .OrderBy(t => t!.ScheduledDate!.Value)
+                    .FirstOrDefault();
+
+                if (blockedWithFixedDate != null)
+                {
+                    var targetDate = blockedWithFixedDate.ScheduledDate!.Value;
+                    if (blocker.DateSource != DateSource.AutoFixed || blocker.ScheduledDate != targetDate)
+                    {
+                        blocker.ScheduledDate = targetDate;
+                        blocker.DateSource = DateSource.AutoFixed;
+                        taskRepository.UpdateTaskSchedule(blocker.Id, targetDate, DateSource.AutoFixed, saveChanges: false);
+                        changed = true;
+                    }
+                }
             }
+        } while (changed && iterations < distributionTasks.Count + 1);
+
+        // Заблокированные гибкие задачи не должны сохранять устаревшую авто-дату.
+        foreach (var blockedTask in distributionTasks
+                     .Where(t => t.IsActive
+                                 && !t.IsRecurring
+                                 && t.RecurrenceSourceId == null
+                                 && t.DateSource == DateSource.AutoFlexible
+                                 && t.ScheduledDate != null)
+                     .Where(IsBlockedByTaskOrCondition))
+        {
+            blockedTask.ScheduledDate = null;
+            taskRepository.UpdateTaskSchedule(blockedTask.Id, null, saveChanges: false);
         }
 
         var tasks = distributionTasks
             .Where(t => t.IsActive)
             .Where(t => t.DateSource == DateSource.AutoFlexible)
-            .Where(t => !t.Conditions.Any(c => c.IsBlocking))
+            .Where(t => !IsBlockedByTaskOrCondition(t))
             .Where(t => t is { IsRecurring: false, RecurrenceSourceId: null })
             .ToList();
 

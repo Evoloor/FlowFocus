@@ -108,4 +108,65 @@ public class RelationFixTests : IntegrationTestBase
         var hasTag = Context.TaskTags.Any(tt => tt.TaskId == 999 && tt.Tag != null && tt.Tag.Name == RelationNormalizer.BrokenBlockerTagName);
         hasTag.Should().BeTrue("Сломанная задача должна получить тег 'проверить_блокер'");
     }
+
+    [Fact]
+    public void NormalizeTaskRelations_WhenOtherActiveBlockerExists_KeepsBlockedStatus()
+    {
+        // Arrange
+        var otherBlocker = new TaskItemBuilder().WithId(1000).WithTitle("Другой блокер").WithStatus(TaskStatus.Planned).Build();
+        var brokenTask = new TaskItemBuilder().WithId(1001).WithTitle("Сломанная с блокером").WithStatus(TaskStatus.Blocked).Build();
+        Context.Tasks.AddRange(otherBlocker, brokenTask);
+        Context.TaskRelations.AddRange(
+            new TaskRelation { Id = 10001, SourceTaskId = 1000, TargetTaskId = 1001, Type = RelationType.Blocks },
+            new TaskRelation { Id = 10002, SourceTaskId = 1001, TargetTaskId = 1001, Type = RelationType.Blocks }
+        );
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        // Act
+        TaskRepo.NormalizeTaskRelations(saveChanges: true);
+
+        // Assert
+        Context.TaskRelations.Where(r => r.SourceTaskId == 1001 && r.TargetTaskId == 1001).Should().BeEmpty();
+
+        var updatedTask = TaskRepo.GetById(1001);
+        updatedTask.Should().NotBeNull();
+        updatedTask!.Status.Should().Be(TaskStatus.Blocked);
+
+        var hasTag = Context.TaskTags.Any(tt => tt.TaskId == 1001 && tt.Tag != null && tt.Tag.Name == RelationNormalizer.BrokenBlockerTagName);
+        hasTag.Should().BeTrue();
+    }
+
+    [Fact]
+    public void NormalizeTaskRelations_WhenBlockingConditionExists_KeepsBlockedStatus()
+    {
+        // Arrange
+        var cond = ConditionRepo.GetOrCreate("Нужен интернет");
+        var brokenTask = new TaskItemBuilder().WithId(1002).WithTitle("Сломанная с условием").WithStatus(TaskStatus.Planned).Build();
+        brokenTask.Conditions.Add(new() { TaskId = brokenTask.Id, ConditionId = cond.Id, RequireActive = true });
+        TaskRepo.Add(brokenTask);
+
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            Id = 10003,
+            SourceTaskId = 1002,
+            TargetTaskId = 1002,
+            Type = RelationType.Blocks
+        });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        // Act
+        TaskRepo.NormalizeTaskRelations(saveChanges: true);
+
+        // Assert
+        Context.TaskRelations.Where(r => r.SourceTaskId == 1002 && r.TargetTaskId == 1002).Should().BeEmpty();
+
+        var updatedTask = TaskRepo.GetById(1002);
+        updatedTask.Should().NotBeNull();
+        updatedTask!.Status.Should().Be(TaskStatus.Blocked);
+
+        var hasTag = Context.TaskTags.Any(tt => tt.TaskId == 1002 && tt.Tag != null && tt.Tag.Name == RelationNormalizer.BrokenBlockerTagName);
+        hasTag.Should().BeTrue();
+    }
 }

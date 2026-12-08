@@ -53,13 +53,18 @@ public class RelationsEngineTests : IntegrationTestBase
         PlannerService.NormalizeBlockerPriorities();
         PlannerService.DistributeTasks(settings);
 
-        // Assert
+        // Assert: Критический блокер встаёт на сегодня в обход лимита, а заблокированная ждёт его завершения
         var savedBlocker = TaskRepo.GetById(11);
         var savedBlocked = TaskRepo.GetById(12);
 
         savedBlocker!.PriorityId.Should().Be(critical.Id, "Блокер должен каскадно повыситься");
         savedBlocker.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime(), "Критический блокер должен встать на сегодня в обход лимита");
-        savedBlocked!.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime(), "Критическая заблокированная должна встать на сегодня в обход лимита");
+        savedBlocked!.ScheduledDate.Should().BeNull("Заблокированная гибкая задача не должна распределяться до завершения блокера");
+
+        // Act 2: После завершения блокера разблокированная критическая задача сразу встаёт на сегодня в обход лимита
+        TaskRepo.CompleteTask(blocker.Id);
+        PlannerService.DistributeTasks(settings);
+        TaskRepo.GetById(12)!.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime());
     }
 
     /// <summary>
@@ -210,13 +215,14 @@ public class RelationsEngineTests : IntegrationTestBase
         // Act
         PlannerService.DistributeTasks(settings);
 
-        // Assert
+        // Assert: Заблокированная задача без ручной даты не планируется и не съедает лимит, пока активен блокер
         var updatedA = TaskRepo.GetById(taskABlocker.Id);
         var updatedB = TaskRepo.GetById(taskBBlocked.Id);
 
         updatedA.Should().NotBeNull();
         updatedB.Should().NotBeNull();
-        updatedB!.ScheduledDate.Should().BeOnOrAfter(updatedA!.ScheduledDate!.Value);
+        updatedA!.ScheduledDate.Should().NotBeNull();
+        updatedB!.ScheduledDate.Should().BeNull();
     }
 
     /// <summary>
@@ -283,10 +289,9 @@ public class RelationsEngineTests : IntegrationTestBase
         var updatedTaskA = TaskRepo.GetById(taskA.Id);
         var updatedTaskB = TaskRepo.GetById(taskB.Id);
 
-        // Assert
+        // Assert: Блокер получает дату, а заблокированная гибкая задача остаётся без даты до разблокировки
         updatedTaskA?.ScheduledDate.Should().NotBeNull();
-        updatedTaskB?.ScheduledDate.Should().NotBeNull();
-        updatedTaskB!.ScheduledDate.Should().BeOnOrAfter(updatedTaskA!.ScheduledDate!.Value);
+        updatedTaskB?.ScheduledDate.Should().BeNull();
     }
 
     /// <summary>
@@ -529,5 +534,157 @@ public class RelationsEngineTests : IntegrationTestBase
 
         // Assert
         unblocked.Should().ContainSingle(t => t.Id == readyTarget.Id);
+    }
+
+    [Fact]
+    public void DistributeTasks_ExcludesBlockedFlexibleTask_ClearsStaleDate_AndDoesNotConsumeLimit()
+    {
+        // Arrange
+        var today = TodoDay.Today.ToDateTime();
+
+        var blocker = new TaskItemBuilder()
+            .WithId(721)
+            .WithTitle("Blocker")
+            .WithScheduledDate(today.AddDays(1), DateSource.Manual)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        var blockedFlexible = new TaskItemBuilder()
+            .WithId(722)
+            .WithTitle("Blocked Flexible")
+            .WithPriorityId(Context.Priorities.OrderBy(p => p.Order).First().Id)
+            .WithScheduledDate(today, DateSource.AutoFlexible)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+
+        var freeFlexible = new TaskItemBuilder()
+            .WithId(723)
+            .WithTitle("Free Flexible")
+            .WithPriorityId(Context.Priorities.OrderByDescending(p => p.Order).First().Id)
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        Context.Tasks.AddRange(blocker, blockedFlexible, freeFlexible);
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            Id = 7301,
+            SourceTaskId = blocker.Id,
+            TargetTaskId = blockedFlexible.Id,
+            Type = RelationType.Blocks
+        });
+        Context.SaveChanges();
+
+        var settings = new UserSettingsBuilder().WithDailyTimeLimit(60).Build();
+
+        // Act
+        PlannerService.DistributeTasks(settings);
+
+        // Assert
+        TaskRepo.GetById(blockedFlexible.Id)!.ScheduledDate.Should().BeNull();
+        TaskRepo.GetById(freeFlexible.Id)!.ScheduledDate.Should().Be(today);
+    }
+
+    [Fact]
+    public void DistributeTasks_PullsEntireBlockerChain_ToTargetFixedDate()
+    {
+        // Arrange: C -> A -> B(Manual on tomorrow)
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+
+        var taskC = new TaskItemBuilder()
+            .WithId(731)
+            .WithTitle("Root Blocker C")
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var taskA = new TaskItemBuilder()
+            .WithId(732)
+            .WithTitle("Middle Blocker A")
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+        var taskB = new TaskItemBuilder()
+            .WithId(733)
+            .WithTitle("Target B")
+            .WithScheduledDate(tomorrow, DateSource.Manual)
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+
+        Context.Tasks.AddRange(taskC, taskA, taskB);
+        Context.TaskRelations.AddRange(
+            new TaskRelation { Id = 7401, SourceTaskId = taskC.Id, TargetTaskId = taskA.Id, Type = RelationType.Blocks },
+            new TaskRelation { Id = 7402, SourceTaskId = taskA.Id, TargetTaskId = taskB.Id, Type = RelationType.Blocks }
+        );
+        Context.SaveChanges();
+
+        var settings = new UserSettingsBuilder().WithDailyTimeLimit(60).Build();
+
+        // Act
+        PlannerService.DistributeTasks(settings);
+
+        // Assert
+        var savedA = TaskRepo.GetById(taskA.Id)!;
+        var savedC = TaskRepo.GetById(taskC.Id)!;
+        savedA.DateSource.Should().Be(DateSource.AutoFixed);
+        savedA.ScheduledDate.Should().Be(tomorrow);
+        savedC.DateSource.Should().Be(DateSource.AutoFixed);
+        savedC.ScheduledDate.Should().Be(tomorrow);
+    }
+
+    [Fact]
+    public void DistributeTasks_WhenTargetDateMovesOrRelationDeleted_UpdatesAndReleasesPulledBlocker()
+    {
+        // Arrange
+        var today = TodoDay.Today.ToDateTime();
+        var day1 = today.AddDays(1);
+        var day2 = today.AddDays(2);
+
+        var blocker = new TaskItemBuilder()
+            .WithId(741)
+            .WithTitle("Blocker")
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var target = new TaskItemBuilder()
+            .WithId(742)
+            .WithTitle("Target")
+            .WithScheduledDate(day1, DateSource.Manual)
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+
+        var rel = new TaskRelation
+        {
+            Id = 7501,
+            SourceTaskId = blocker.Id,
+            TargetTaskId = target.Id,
+            Type = RelationType.Blocks
+        };
+
+        Context.Tasks.AddRange(blocker, target);
+        Context.TaskRelations.Add(rel);
+        Context.SaveChanges();
+
+        var settings = new UserSettingsBuilder().WithDailyTimeLimit(60).Build();
+
+        // Act 1: Initial pull to day1
+        PlannerService.DistributeTasks(settings);
+        TaskRepo.GetById(blocker.Id)!.DateSource.Should().Be(DateSource.AutoFixed);
+        TaskRepo.GetById(blocker.Id)!.ScheduledDate.Should().Be(day1);
+
+        // Act 2: Move target manual date to day2
+        TaskRepo.UpdateTaskSchedule(target.Id, day2, DateSource.Manual);
+        PlannerService.DistributeTasks(settings);
+        TaskRepo.GetById(blocker.Id)!.DateSource.Should().Be(DateSource.AutoFixed);
+        TaskRepo.GetById(blocker.Id)!.ScheduledDate.Should().Be(day2);
+
+        // Act 3: Delete relation -> blocker resets back to AutoFlexible
+        TaskRepo.DeleteRelation(rel.Id);
+        PlannerService.DistributeTasks(settings);
+        var released = TaskRepo.GetById(blocker.Id)!;
+        released.DateSource.Should().Be(DateSource.AutoFlexible);
+        released.ScheduledDate.Should().Be(today);
     }
 }

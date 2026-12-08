@@ -3,7 +3,6 @@ using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Core.Services;
-using FlowFocus.Core.Validation;
 using FlowFocus.Data;
 using FlowFocus.Data.Repositories;
 using FlowFocus.Tests.Builders;
@@ -151,34 +150,6 @@ public class DateSourceTests
             updatedTask.Should().NotBeNull();
             updatedTask.DateSource.Should().Be(expected: DateSource.AutoFlexible);
             updatedTask.ScheduledDate.Should().Be(expected: TodoDay.Today.ToDateTime());
-        }
-    }
-
-    /// <summary>
-    /// Tests verification of domain validation for recurring task creation.
-    /// </summary>
-    [UsedImplicitly]
-    [Trait(name: "Category", value: "Domain")]
-    public class RecurringTaskValidation
-    {
-        /// <summary>
-        /// Verifies that enabling recurrence without a scheduled date throws a validation exception.
-        /// </summary>
-        [Fact]
-        public void EnableRecurrenceWithoutScheduledDate_ThrowsValidationError()
-        {
-            // Arrange
-            var task = new TaskItemBuilder()
-                .WithRecurrence(type: RecurrenceType.EveryN)
-                .WithScheduledDate(date: null)
-                .Build();
-
-            // Act: Validate via application domain validator
-            var act = () => TaskItemValidator.ValidateRecurringTaskCreation(task: task);
-
-            // Assert
-            act.Should().Throw<InvalidOperationException>()
-               .WithMessage(expectedWildcardPattern: "*обязана иметь ручную дату*");
         }
     }
 

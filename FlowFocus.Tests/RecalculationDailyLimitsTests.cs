@@ -45,7 +45,9 @@ public class RecalculationDailyLimitsTests : IntegrationTestBase
         var manualTask = new TaskItemBuilder().WithId(101).WithScheduledDate(_today, DateSource.Manual)
             .WithEstimatedMinutes(manTime).WithComplexity(manComp).WithStatus(TaskStatus.Planned).Build();
 
-        var autoFixedTask = new TaskItemBuilder().WithId(102).WithScheduledDate(_today, DateSource.AutoFixed)
+        var autoFixedTask = new TaskItemBuilder().WithId(102)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
+            .WithScheduledDate(_today, DateSource.AutoFixed)
             .WithEstimatedMinutes(fixTime).WithComplexity(fixComp).WithStatus(TaskStatus.Planned).Build();
 
         var flexTask = new TaskItemBuilder().WithId(103).WithDateSource(DateSource.AutoFlexible)

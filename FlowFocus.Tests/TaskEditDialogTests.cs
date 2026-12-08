@@ -360,9 +360,14 @@ public class TaskEditDialogTests : IntegrationTestBase
     }
 
     [Fact]
-    public void TaskDateRow_WhenTaskIsRootTask_RendersScheduledDate()
+    public async Task TaskDateRow_WhenTaskIsRootTask_RendersScheduledDate()
     {
         // Arrange
+        await using BunitContext ctx = new();
+        ctx.Services.AddMudServices();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        ctx.Render<MudPopoverProvider>();
+
         var task = new TaskItemBuilder()
             .WithId(400)
             .WithTitle("Обычная задача")
@@ -370,13 +375,82 @@ public class TaskEditDialogTests : IntegrationTestBase
             .Build();
 
         // Act
-        var cut = _ctx.Render<TaskDateRow>(parameters => parameters
+        var cut = ctx.Render<TaskDateRow>(parameters => parameters
             .Add(p => p.Task, task)
             .Add(p => p.Today, TodoDay.Today)
         );
 
         // Assert
         cut.Markup.Should().Contain("15.09.2026");
+        cut.FindComponent<MudIcon>().Instance.Icon.Should().Be(Icons.Material.Filled.Event);
+        cut.FindComponent<MudTooltip>().Instance.Text.Should().Be("Дата задана вручную");
+    }
+
+    [Fact]
+    public async Task TaskDateRow_RendersDistinctIconsAndTooltips_ForAllDateSourcesAndBugFallback()
+    {
+        await using BunitContext ctx = new();
+        ctx.Services.AddMudServices();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        ctx.Render<MudPopoverProvider>();
+
+        var date = TodoDay.Today.Tomorrow.ToDateTime();
+
+        // 1. AutoFlexible
+        var autoFlexTask = new TaskItemBuilder()
+            .WithId(401)
+            .WithScheduledDate(date, DateSource.AutoFlexible)
+            .Build();
+        var cutFlex = ctx.Render<TaskDateRow>(p => p.Add(x => x.Task, autoFlexTask).Add(x => x.Today, TodoDay.Today));
+        cutFlex.FindComponent<MudIcon>().Instance.Icon.Should().Be(Icons.Material.Filled.AutoMode);
+        cutFlex.FindComponent<MudTooltip>().Instance.Text.Should().Contain("Авто-распределение");
+
+        // 2. AutoFixed + IsRecurring
+        var recurringTask = new TaskItemBuilder()
+            .WithId(402)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
+            .WithScheduledDate(date, DateSource.AutoFixed)
+            .Build();
+        var cutRec = ctx.Render<TaskDateRow>(p => p.Add(x => x.Task, recurringTask).Add(x => x.Today, TodoDay.Today));
+        cutRec.FindComponent<MudIcon>().Instance.Icon.Should().Be(Icons.Material.Filled.EventRepeat);
+        cutRec.FindComponent<MudTooltip>().Instance.Text.Should().Contain("расписанию повторения");
+
+        // 3. AutoFixed + Pulled Blocker
+        var target = new TaskItemBuilder()
+            .WithId(403)
+            .WithTitle("Подписать договор")
+            .WithScheduledDate(date, DateSource.Manual)
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+        var pulledBlocker = new TaskItemBuilder()
+            .WithId(404)
+            .WithScheduledDate(date, DateSource.AutoFixed)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        pulledBlocker.Relations.Add(new TaskRelation
+        {
+            SourceTaskId = pulledBlocker.Id,
+            TargetTaskId = target.Id,
+            TargetTask = target,
+            Type = RelationType.Blocks
+        });
+        var cutBlocker = ctx.Render<TaskDateRow>(p => p.Add(x => x.Task, pulledBlocker).Add(x => x.Today, TodoDay.Today));
+        var blockerIcon = cutBlocker.FindComponent<MudIcon>().Instance;
+        blockerIcon.Icon.Should().Be(Icons.Material.Filled.Link);
+        blockerIcon.Color.Should().Be(Color.Warning);
+        cutBlocker.FindComponent<MudTooltip>().Instance.Text.Should().Contain("Подписать договор");
+
+        // 4. AutoFixed + !IsRecurring without active fixed-date blocked target -> BugReport fallback
+        var anomalyTask = new TaskItemBuilder()
+            .WithId(405)
+            .WithScheduledDate(date, DateSource.AutoFixed)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var cutAnomaly = ctx.Render<TaskDateRow>(p => p.Add(x => x.Task, anomalyTask).Add(x => x.Today, TodoDay.Today));
+        var anomalyIcon = cutAnomaly.FindComponent<MudIcon>().Instance;
+        anomalyIcon.Icon.Should().Be(Icons.Material.Filled.BugReport);
+        anomalyIcon.Color.Should().Be(Color.Error);
+        cutAnomaly.FindComponent<MudTooltip>().Instance.Text.Should().Contain("Неожиданный источник даты");
     }
 
     [Fact]

@@ -6,7 +6,7 @@
 
 ## Покрытие
 
-- Осей: **10**, движков: **8**, правил (`RULE-*`): **2**
+- Осей: **10**, движков: **8**, правил (`RULE-*`): **1**
 - Пары (`Ось × Ось`): **45/45** разобрано (`0` tbd)
 - Движки (`Движок × Ось`): **80/80** разобрано (`0` tbd)
 
@@ -17,8 +17,8 @@
 | Ось | status | date_source | recurrence | external_conditions | relations | priority | escalation | subtasks | daily_limits | todo_day |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | **status** | — | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | · |
-| **date_source** | ⚡ | — | [⚡¹](rules/invariants.md#rule-val-rec-date) | ⚡ | ⚡ | ⚡ | · | · | ⚡ | ⚡ |
-| **recurrence** | ⚡ | [⚡¹](rules/invariants.md#rule-val-rec-date) | — | ⚡ | [✗¹](rules/invariants.md#rule-val-rec-rel) | · | ⚡ | ⚡ | · | ⚡ |
+| **date_source** | ⚡ | — | ⚡ | ⚡ | ⚡ | ⚡ | · | · | ⚡ | ⚡ |
+| **recurrence** | ⚡ | ⚡ | — | ⚡ | [✗¹](rules/invariants.md#rule-val-rec-rel) | · | ⚡ | ⚡ | · | ⚡ |
 | **external_conditions** | ⚡ | ⚡ | ⚡ | — | · | · | · | · | · | · |
 | **relations** | ⚡ | ⚡ | [✗¹](rules/invariants.md#rule-val-rec-rel) | · | — | ⚡ | ⚡ | · | · | · |
 | **priority** | ⚡ | ⚡ | · | · | ⚡ | — | ⚡ | · | ⚡ | · |
@@ -42,4 +42,4 @@
 | **recurrence_service** | M | M | R | R | · | R | R | M | · | R |
 | **relation_normalizer** | M | · | · | R | M | · | M | M | · | · |
 | **status_calculator** | R | · | · | R | R | · | · | · | · | · |
-| **validation** | R | [R¹](rules/invariants.md#rule-val-rec-date) | [R²](engines/validation.md#матрица-осей) | · | [R¹](rules/invariants.md#rule-val-rec-rel) | R | R | R | R | · |
+| **validation** | R | R | [R¹](rules/invariants.md#rule-val-rec-rel) | · | [R¹](rules/invariants.md#rule-val-rec-rel) | R | R | R | R | · |

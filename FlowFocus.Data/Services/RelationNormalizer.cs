@@ -33,7 +33,7 @@ public static class RelationNormalizer
 
         var affectedTasks = context.Tasks
             .Include(t => t.Tags)
-            .Include(t => t.InverseRelations)
+            .Include(t => t.InverseRelations).ThenInclude(r => r.SourceTask)
             .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
             .Where(t => affectedTaskIds.Contains(t.Id))
             .ToList();
@@ -53,7 +53,13 @@ public static class RelationNormalizer
             }
 
             // Если задача находилась в статусе Blocked только из-за самоблокировки, меняем статус
-            if (task.Status == TaskStatus.Blocked)
+            var hasOtherActiveBlockers = task.InverseRelations.Any(r =>
+                r.Type == RelationType.Blocks
+                && r.SourceTaskId != task.Id
+                && r.SourceTask is { IsInactive: false });
+            var hasBlockingCondition = task.Conditions.Any(c => c.IsBlocking);
+
+            if (task.Status == TaskStatus.Blocked && !hasOtherActiveBlockers && !hasBlockingCondition)
             {
                 task.Status = TaskStatus.Planned;
             }
