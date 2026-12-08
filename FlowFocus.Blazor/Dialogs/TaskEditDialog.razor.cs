@@ -528,7 +528,8 @@ public partial class TaskEditDialog
             _task.Relations = outgoingRelations;
             _task.InverseRelations = incomingRelations;
 
-            if (_relationsToRemove.Count > 0)
+            var hadRemovedRelations = _relationsToRemove.Count > 0;
+            if (hadRemovedRelations)
             {
                 foreach (var relId in _relationsToRemove.ToList())
                 {
@@ -581,16 +582,16 @@ public partial class TaskEditDialog
                     return Task.CompletedTask;
                 });
             }
-            else if (RelationsChanged() || shouldCompleteRetroactively || PriorityChanged())
+            else if (hadRemovedRelations || RelationsChanged() || shouldCompleteRetroactively || PriorityChanged())
             {
                 await InvokeAsync(() =>
                 {
-                    if (PriorityChanged() || RelationsChanged())
+                    if (PriorityChanged() || hadRemovedRelations || RelationsChanged())
                     {
                         PlannerService.ActualizePriorities();
                     }
 
-                    if (RelationsChanged() || shouldCompleteRetroactively)
+                    if (hadRemovedRelations || RelationsChanged() || shouldCompleteRetroactively)
                     {
                         PlannerService.UpdateBlockedStatuses();
                     }
@@ -704,7 +705,8 @@ public partial class TaskEditDialog
     {
         try
         {
-            if (_relationsToRemove.Count > 0) return true;
+            var hadRemovedRelations = _relationsToRemove.Count > 0;
+            if (hadRemovedRelations) return true;
             var originalCount = (_originalTask?.Relations?.Count ?? 0) + (_originalTask?.InverseRelations?.Count ?? 0);
             if (_relations.Count != originalCount) return true;
         }

@@ -35,7 +35,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
             taskRepository.UpdateTaskSchedule(task.Id, null, DateSource.AutoFlexible, saveChanges: false);
         }
 
-        // Итеративно подтягиваем всю цепочку активных блокеров к самой ранней фиксированной дате блокируемых целей.
+        // Вычисляем верхнюю границу срока (deadline) для всей цепочки активных блокеров.
         var blockerCandidates = distributionTasks
             .Where(t => t.IsActive
                         && !t.IsRecurring
@@ -44,6 +44,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
                         && !t.Conditions.Any(c => c.IsBlocking))
             .ToList();
 
+        Dictionary<int, DateTime> blockerDeadlines = new();
         bool changed;
         var iterations = 0;
         do
@@ -53,24 +54,34 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
 
             foreach (var blocker in blockerCandidates)
             {
-                var blockedWithFixedDate = blocker.Relations
-                    .Where(r => r.Type == RelationType.Blocks)
-                    .Select(r => allTasksMap.TryGetValue(r.TargetTaskId, out var target) ? target : r.TargetTask)
-                    .Where(t => t != null && t.IsActive)
-                    .Where(t => t!.DateSource is DateSource.Manual or DateSource.AutoFixed && t.ScheduledDate.HasValue)
-                    .OrderBy(t => t!.ScheduledDate!.Value)
-                    .FirstOrDefault();
-
-                if (blockedWithFixedDate != null)
+                DateTime? earliestDeadline = null;
+                foreach (var rel in blocker.Relations.Where(r => r.Type == RelationType.Blocks))
                 {
-                    var targetDate = blockedWithFixedDate.ScheduledDate!.Value;
-                    if (blocker.DateSource != DateSource.AutoFixed || blocker.ScheduledDate != targetDate)
+                    var target = allTasksMap.TryGetValue(rel.TargetTaskId, out var mapped) ? mapped : rel.TargetTask;
+                    if (target == null || !target.IsActive)
+                        continue;
+
+                    DateTime? targetDeadline = null;
+                    if (target.DateSource is DateSource.Manual or DateSource.AutoFixed && target.ScheduledDate.HasValue)
                     {
-                        blocker.ScheduledDate = targetDate;
-                        blocker.DateSource = DateSource.AutoFixed;
-                        taskRepository.UpdateTaskSchedule(blocker.Id, targetDate, DateSource.AutoFixed, saveChanges: false);
-                        changed = true;
+                        targetDeadline = target.ScheduledDate.Value.Date;
                     }
+                    else if (blockerDeadlines.TryGetValue(target.Id, out var inheritedDeadline))
+                    {
+                        targetDeadline = inheritedDeadline;
+                    }
+
+                    if (targetDeadline.HasValue && (!earliestDeadline.HasValue || targetDeadline.Value < earliestDeadline.Value))
+                    {
+                        earliestDeadline = targetDeadline.Value;
+                    }
+                }
+
+                if (earliestDeadline.HasValue
+                    && (!blockerDeadlines.TryGetValue(blocker.Id, out var existing) || earliestDeadline.Value < existing))
+                {
+                    blockerDeadlines[blocker.Id] = earliestDeadline.Value;
+                    changed = true;
                 }
             }
         } while (changed && iterations < distributionTasks.Count + 1);
@@ -165,6 +176,22 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
                 }
 
                 currentDate = currentDate.AddDays(1);
+            }
+        }
+
+        // Только при дефиците времени (блокер не поместился до дедлайна цели по стандартному флоу)
+        // принудительно ставим его как AutoFixed вплотную к дедлайну блокируемой задачи.
+        foreach (var blocker in blockerCandidates)
+        {
+            if (!blockerDeadlines.TryGetValue(blocker.Id, out var deadline))
+                continue;
+
+            var missedDeadline = !blocker.ScheduledDate.HasValue || blocker.ScheduledDate.Value.Date > deadline.Date;
+            if (missedDeadline)
+            {
+                blocker.ScheduledDate = deadline;
+                blocker.DateSource = DateSource.AutoFixed;
+                taskRepository.UpdateTaskSchedule(blocker.Id, deadline, DateSource.AutoFixed, saveChanges: false);
             }
         }
 

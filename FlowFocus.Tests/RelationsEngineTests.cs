@@ -304,6 +304,11 @@ public class RelationsEngineTests : IntegrationTestBase
         var today = TodoDay.Today.ToDateTime();
         var tomorrow = today.AddDays(1);
 
+        TaskItem todayFiller = new()
+        {
+            Id = 300, Title = "Today Filler", ScheduledDate = today, DateSource = DateSource.Manual,
+            Status = TaskStatus.Planned, EstimatedMinutes = 300
+        };
         TaskItem taskA = new()
         {
             Id = 301, Title = "Blocking Task A", DateSource = DateSource.AutoFlexible, Status = TaskStatus.Planned,
@@ -314,7 +319,7 @@ public class RelationsEngineTests : IntegrationTestBase
             Id = 302, Title = "Blocked Task B with Manual Date", ScheduledDate = tomorrow,
             DateSource = DateSource.Manual, Status = TaskStatus.Planned, EstimatedMinutes = 300
         };
-        Context.Tasks.AddRange(taskA, taskB);
+        Context.Tasks.AddRange(todayFiller, taskA, taskB);
 
         Context.TaskRelations.Add(new() { Id = 3001, SourceTaskId = taskA.Id, TargetTaskId = taskB.Id, Type = RelationType.Blocks });
         Context.SaveChanges();
@@ -591,9 +596,24 @@ public class RelationsEngineTests : IntegrationTestBase
     [Fact]
     public void DistributeTasks_PullsEntireBlockerChain_ToTargetFixedDate()
     {
-        // Arrange: C -> A -> B(Manual on tomorrow)
+        // Arrange: C -> A -> B(Manual on tomorrow) при исчерпанных лимитах на сегодня и завтра
+        var today = TodoDay.Today.ToDateTime();
         var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
 
+        var todayFiller = new TaskItemBuilder()
+            .WithId(729)
+            .WithTitle("Today Filler")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var tomorrowFiller = new TaskItemBuilder()
+            .WithId(730)
+            .WithTitle("Tomorrow Filler")
+            .WithScheduledDate(tomorrow, DateSource.Manual)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
         var taskC = new TaskItemBuilder()
             .WithId(731)
             .WithTitle("Root Blocker C")
@@ -613,7 +633,7 @@ public class RelationsEngineTests : IntegrationTestBase
             .WithStatus(TaskStatus.Blocked)
             .Build();
 
-        Context.Tasks.AddRange(taskC, taskA, taskB);
+        Context.Tasks.AddRange(todayFiller, tomorrowFiller, taskC, taskA, taskB);
         Context.TaskRelations.AddRange(
             new TaskRelation { Id = 7401, SourceTaskId = taskC.Id, TargetTaskId = taskA.Id, Type = RelationType.Blocks },
             new TaskRelation { Id = 7402, SourceTaskId = taskA.Id, TargetTaskId = taskB.Id, Type = RelationType.Blocks }
@@ -642,10 +662,25 @@ public class RelationsEngineTests : IntegrationTestBase
         var day1 = today.AddDays(1);
         var day2 = today.AddDays(2);
 
+        var todayFiller = new TaskItemBuilder()
+            .WithId(739)
+            .WithTitle("Today Filler")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var day1Filler = new TaskItemBuilder()
+            .WithId(740)
+            .WithTitle("Day1 Filler")
+            .WithScheduledDate(day1, DateSource.Manual)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
         var blocker = new TaskItemBuilder()
             .WithId(741)
             .WithTitle("Blocker")
             .WithDateSource(DateSource.AutoFlexible)
+            .WithEstimatedMinutes(60)
             .WithStatus(TaskStatus.Planned)
             .Build();
         var target = new TaskItemBuilder()
@@ -663,13 +698,13 @@ public class RelationsEngineTests : IntegrationTestBase
             Type = RelationType.Blocks
         };
 
-        Context.Tasks.AddRange(blocker, target);
+        Context.Tasks.AddRange(todayFiller, day1Filler, blocker, target);
         Context.TaskRelations.Add(rel);
         Context.SaveChanges();
 
         var settings = new UserSettingsBuilder().WithDailyTimeLimit(60).Build();
 
-        // Act 1: Initial pull to day1
+        // Act 1: Initial pull to day1 on time deficit
         PlannerService.DistributeTasks(settings);
         TaskRepo.GetById(blocker.Id)!.DateSource.Should().Be(DateSource.AutoFixed);
         TaskRepo.GetById(blocker.Id)!.ScheduledDate.Should().Be(day1);
@@ -680,11 +715,71 @@ public class RelationsEngineTests : IntegrationTestBase
         TaskRepo.GetById(blocker.Id)!.DateSource.Should().Be(DateSource.AutoFixed);
         TaskRepo.GetById(blocker.Id)!.ScheduledDate.Should().Be(day2);
 
-        // Act 3: Delete relation -> blocker resets back to AutoFlexible
+        // Act 3: Delete relation and free Today -> blocker resets back to AutoFlexible on Today
         TaskRepo.DeleteRelation(rel.Id);
+        TaskRepo.Delete(todayFiller.Id);
         PlannerService.DistributeTasks(settings);
         var released = TaskRepo.GetById(blocker.Id)!;
         released.DateSource.Should().Be(DateSource.AutoFlexible);
         released.ScheduledDate.Should().Be(today);
+    }
+
+    [Fact]
+    public void DistributeTasks_WhenNoTimeDeficit_SchedulesUrgentBlockerTodayInsteadOfDeferringToTargetDate()
+    {
+        // Arrange
+        var today = TodoDay.Today.ToDateTime();
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+        var targetDeadline = today.AddDays(7);
+
+        var critical = Context.Priorities.OrderBy(p => p.Order).First();
+        var low = Context.Priorities.OrderByDescending(p => p.Order).First();
+
+        var urgentBlocker = new TaskItemBuilder()
+            .WithId(751)
+            .WithTitle("Urgent Blocker A")
+            .WithPriorityId(critical.Id)
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithEstimatedMinutes(30)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var urgentTarget = new TaskItemBuilder()
+            .WithId(752)
+            .WithTitle("Urgent Target B")
+            .WithPriorityId(critical.Id)
+            .WithScheduledDate(targetDeadline, DateSource.Manual)
+            .WithEstimatedMinutes(30)
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+        var lowPriorityTask = new TaskItemBuilder()
+            .WithId(753)
+            .WithTitle("Low Priority Task")
+            .WithPriorityId(low.Id)
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithEstimatedMinutes(30)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        Context.Tasks.AddRange(urgentBlocker, urgentTarget, lowPriorityTask);
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            Id = 7601,
+            SourceTaskId = urgentBlocker.Id,
+            TargetTaskId = urgentTarget.Id,
+            Type = RelationType.Blocks
+        });
+        Context.SaveChanges();
+
+        var settings = new UserSettingsBuilder().WithDailyTaskLimit(1).WithDailyTimeLimit(180).Build();
+
+        // Act
+        PlannerService.DistributeTasks(settings);
+
+        // Assert: Без дефицита блокер идёт по стандартному флоу (сегодня, AutoFlexible), а не откладывается на неделю к цели
+        var savedBlocker = TaskRepo.GetById(urgentBlocker.Id)!;
+        var savedLow = TaskRepo.GetById(lowPriorityTask.Id)!;
+        savedBlocker.DateSource.Should().Be(DateSource.AutoFlexible);
+        savedBlocker.ScheduledDate.Should().Be(today);
+        savedLow.ScheduledDate.Should().Be(tomorrow);
     }
 }

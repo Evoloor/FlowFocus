@@ -409,6 +409,11 @@ public class PlanningEngineTests : IntegrationTestBase
         var today = TodoDay.Today.ToDateTime();
         var targetDate = today.AddDays(1);
 
+        TaskItem todayFiller = new()
+        {
+            Id = 600, Title = "Today Filler", ScheduledDate = today, DateSource = DateSource.Manual,
+            Status = TaskStatus.Planned, EstimatedMinutes = 200
+        };
         TaskItem blockerA = new()
         {
             Id = 601, Title = "Blocker A", DateSource = DateSource.AutoFlexible, Status = TaskStatus.Planned,
@@ -419,7 +424,7 @@ public class PlanningEngineTests : IntegrationTestBase
             Id = 602, Title = "Blocked B", ScheduledDate = targetDate, DateSource = DateSource.Manual,
             Status = TaskStatus.Planned, EstimatedMinutes = 300
         };
-        Context.Tasks.AddRange(blockerA, blockedB);
+        Context.Tasks.AddRange(todayFiller, blockerA, blockedB);
 
         Context.TaskRelations.Add(new() { Id = 6001, SourceTaskId = blockerA.Id, TargetTaskId = blockedB.Id, Type = RelationType.Blocks });
         Context.SaveChanges();
