@@ -155,6 +155,7 @@ public class StorageContext : DbContext
         modelBuilder.Entity<TaskCondition>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.RequireActive).HasDefaultValue(true);
 
             entity.HasOne(e => e.Condition)
                 .WithMany()

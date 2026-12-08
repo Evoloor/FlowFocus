@@ -51,12 +51,12 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         {
             EnsureBlockerSourcesLoaded(entity);
             EnsureConditionsLoaded(entity);
-            var hasInactiveCondition = HasInactiveCondition(entity);
-            if (entity.IsRecurring && entity.DateSource != DateSource.Manual && hasInactiveCondition)
+            var hasUnsatisfiedCondition = HasUnsatisfiedCondition(entity);
+            if (entity.IsRecurring && entity.DateSource != DateSource.Manual && hasUnsatisfiedCondition)
             {
                 entity.ScheduledDate = null;
             }
-            entity.Status = hasInactiveCondition
+            entity.Status = hasUnsatisfiedCondition
                 ? TaskStatus.Blocked
                 : FlowFocus.Core.Helpers.TaskStatusCalculator.DetermineActiveStatus(entity);
         }
@@ -94,7 +94,7 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         {
             EnsureBlockerSourcesLoaded(trackedEntity);
             EnsureConditionsLoaded(trackedEntity);
-            trackedEntity.Status = HasInactiveCondition(trackedEntity)
+            trackedEntity.Status = HasUnsatisfiedCondition(trackedEntity)
                 ? TaskStatus.Blocked
                 : FlowFocus.Core.Helpers.TaskStatusCalculator.DetermineActiveStatus(trackedEntity);
         }
@@ -134,7 +134,7 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         }
     }
 
-    private bool HasInactiveCondition(TaskItem task)
+    private bool HasUnsatisfiedCondition(TaskItem task)
     {
         if (task.Conditions.Count == 0)
             return false;
@@ -145,16 +145,17 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
             .Distinct()
             .ToList();
 
-        var inactiveIds = missingConditionIds.Count > 0
+        var activeIds = missingConditionIds.Count > 0
             ? Context.ExternalConditions.AsNoTracking()
-                .Where(c => missingConditionIds.Contains(c.Id) && !c.IsActive)
+                .Where(c => missingConditionIds.Contains(c.Id) && c.IsActive)
                 .Select(c => c.Id)
                 .ToHashSet()
             : [];
 
         return task.Conditions.Any(c =>
-            (c.Condition != null && !c.Condition.IsActive) ||
-            inactiveIds.Contains(c.ConditionId));
+            c.Condition != null
+                ? c.Condition.IsActive != c.RequireActive
+                : activeIds.Contains(c.ConditionId) != c.RequireActive);
     }
 
     public override void Delete(int id)
@@ -446,7 +447,7 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         return GetBaseQuery()
             .WhereActive()
             .Where(t => t.ScheduledDate != null && t.ScheduledDate < todayStart)
-            .Where(t => !t.Conditions.Any(c => c.Condition != null && !c.Condition.IsActive))
+            .Where(t => !t.Conditions.Any(c => c.Condition != null && c.Condition.IsActive != c.RequireActive))
             .ToList();
     }
 
@@ -454,7 +455,7 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         GetBaseQuery()
             .WhereActive()
             .Where(t => t.InverseRelations.Any(r => r.Type == RelationType.Blocks && r.SourceTaskId == taskId))
-            .Where(t => !t.Conditions.Any(c => c.Condition != null && !c.Condition.IsActive))
+            .Where(t => !t.Conditions.Any(c => c.Condition != null && c.Condition.IsActive != c.RequireActive))
             .Where(t => !t.InverseRelations.Any(r =>
                 r.Type == RelationType.Blocks &&
                 r.SourceTaskId != taskId &&

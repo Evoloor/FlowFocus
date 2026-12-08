@@ -124,8 +124,10 @@
                                 <ConditionInput SuggestedLabels="_suggestedConditions"
                                                 SelectedLabels="_selectedConditions"
                                                 SelectedLabelIds="_selectedConditionIds"
+                                                ConditionRequirements="_conditionRequirements"
                                                 OnLabelAdded="@(async (ExternalCondition c) => await AddCondition(c))"
-                                                OnLabelRemoved="@(async (ExternalCondition c) => { await RefreshSuggestedConditions(); await InvokeAsync(StateHasChanged); })" />
+                                                OnLabelRemoved="@(async (ExternalCondition c) => await RemoveCondition(c))"
+                                                OnRequirementChanged="@OnConditionRequirementChanged" />
                             </div>
 
                             @* Подзадачи *@

@@ -116,10 +116,13 @@ public static class TaskGraphSyncHelper
 
     public static List<int> UpdateConditions(StorageContext context, TaskItem tracked, TaskItem source)
     {
-        var sourceConditionIds = source.Conditions.Select(sc => sc.ConditionId).ToHashSet();
-        var trackedConditionIds = tracked.Conditions.Select(tc => tc.ConditionId).ToHashSet();
+        var sourceByConditionId = source.Conditions
+            .GroupBy(sc => sc.ConditionId)
+            .ToDictionary(g => g.Key, g => g.First());
+        var trackedByConditionId = tracked.Conditions
+            .ToDictionary(tc => tc.ConditionId);
 
-        var conditionsToRemove = tracked.Conditions.Where(tc => !sourceConditionIds.Contains(tc.ConditionId)).ToList();
+        var conditionsToRemove = tracked.Conditions.Where(tc => !sourceByConditionId.ContainsKey(tc.ConditionId)).ToList();
         var removedConditionIds = conditionsToRemove.Select(tc => tc.ConditionId).ToList();
 
         foreach (var condition in conditionsToRemove)
@@ -127,13 +130,19 @@ public static class TaskGraphSyncHelper
             context.TaskConditions.Remove(condition);
         }
 
-        foreach (var sourceCondition in source.Conditions.Where(sc => !trackedConditionIds.Contains(sc.ConditionId)))
+        foreach (var trackedCondition in tracked.Conditions.Where(tc => sourceByConditionId.ContainsKey(tc.ConditionId)))
+        {
+            trackedCondition.RequireActive = sourceByConditionId[trackedCondition.ConditionId].RequireActive;
+        }
+
+        foreach (var sourceCondition in source.Conditions.Where(sc => !trackedByConditionId.ContainsKey(sc.ConditionId)))
         {
             context.TaskConditions.Add(new()
             {
                 TaskId = tracked.Id,
                 Task = tracked,
-                ConditionId = sourceCondition.ConditionId
+                ConditionId = sourceCondition.ConditionId,
+                RequireActive = sourceCondition.RequireActive
             });
         }
 

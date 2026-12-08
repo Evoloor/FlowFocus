@@ -41,6 +41,7 @@ public partial class TaskEditDialog
     private HashSet<int> _selectedTagIds = [];
     private List<ExternalCondition> _selectedConditions = [];
     private HashSet<int> _selectedConditionIds = [];
+    private Dictionary<int, bool> _conditionRequirements = [];
     // Исходные id тегов при открытии диалога — нужны для расчёта удалённых тегов при сохранении
     private HashSet<int> _originalTagIds = [];
     private List<SubtaskDto> _subtasks = [];
@@ -148,11 +149,16 @@ public partial class TaskEditDialog
         {
             _selectedConditions = source.Conditions.Select(tc => tc.Condition).Where(c => c != null).ToList();
             _selectedConditionIds = _selectedConditions.Select(c => c.Id).ToHashSet();
+            _conditionRequirements = source.Conditions
+                .Where(tc => tc.Condition != null)
+                .GroupBy(tc => tc.ConditionId)
+                .ToDictionary(g => g.Key, g => g.First().RequireActive);
         }
         else
         {
             _selectedConditions = [];
             _selectedConditionIds = [];
+            _conditionRequirements = [];
         }
 
         _subtasks = (source?.Subtasks ?? []).Select((s, i) => new SubtaskDto
@@ -234,8 +240,22 @@ public partial class TaskEditDialog
             _selectedConditionIds.Add(condition.Id);
         }
 
+        _conditionRequirements.TryAdd(condition.Id, true);
         TagSessionService.MarkConditionUsed(condition);
         await RefreshSuggestedConditions();
+    }
+
+    private async Task RemoveCondition(ExternalCondition condition)
+    {
+        _conditionRequirements.Remove(condition.Id);
+        await RefreshSuggestedConditions();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private Task OnConditionRequirementChanged((int ConditionId, bool RequireActive) change)
+    {
+        _conditionRequirements[change.ConditionId] = change.RequireActive;
+        return InvokeAsync(StateHasChanged);
     }
 
     private void RemoveTag(Tag tag)
@@ -439,6 +459,7 @@ public partial class TaskEditDialog
             _task.Conditions = _selectedConditions.Select(cond => new TaskCondition
             {
                 ConditionId = cond.Id,
+                RequireActive = _conditionRequirements.GetValueOrDefault(cond.Id, true)
             }).ToList();
 
             var existingTracked = ExistingTask is { Id: > 0 } ? TaskRepo.GetById(ExistingTask.Id) : null;

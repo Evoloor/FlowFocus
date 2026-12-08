@@ -24,14 +24,16 @@ public static class TaskDateNormalizer
             .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
             .ToList();
 
-        var inactiveConditionIds = context.ExternalConditions
+        var activeConditionIds = context.ExternalConditions
             .AsNoTracking()
-            .Where(c => !c.IsActive)
+            .Where(c => c.IsActive)
             .Select(c => c.Id)
             .ToHashSet();
 
-        bool HasInactiveCondition(TaskItem t) =>
-            t.Conditions.Any(c => (c.Condition != null && !c.Condition.IsActive) || inactiveConditionIds.Contains(c.ConditionId));
+        bool HasUnsatisfiedCondition(TaskItem t) =>
+            t.Conditions.Any(c => c.Condition != null
+                ? c.Condition.IsActive != c.RequireActive
+                : activeConditionIds.Contains(c.ConditionId) != c.RequireActive);
 
         // 0. Нормализация задач, у которых было отключено повторение:
         // Если у активной задачи отключено повторение (!IsRecurring), но сохранились признаки серии повторений (RecurrenceSourceId != null или RecurrenceType != None):
@@ -104,7 +106,7 @@ public static class TaskDateNormalizer
         var blockedRecurringTasks = activeTasks
             .Where(t => t.IsRecurring)
             .Where(t => t.DateSource != DateSource.Manual)
-            .Where(HasInactiveCondition)
+            .Where(HasUnsatisfiedCondition)
             .Where(t => t.ScheduledDate != null)
             .ToList();
 
@@ -129,7 +131,7 @@ public static class TaskDateNormalizer
         var activeRecurringTasks = activeTasks
             .Where(t => t.IsRecurring)
             .Where(t => t.DateSource != DateSource.Manual)
-            .Where(t => !HasInactiveCondition(t))
+            .Where(t => !HasUnsatisfiedCondition(t))
             .ToList();
 
         foreach (var task in activeRecurringTasks)
@@ -160,7 +162,7 @@ public static class TaskDateNormalizer
         // то её ScheduledDate после нормализации должен быть непустым.
         var unassignedAutoFixed = activeTasks
             .Where(t => t.DateSource == DateSource.AutoFixed && t.ScheduledDate == null)
-            .Where(t => !HasInactiveCondition(t))
+            .Where(t => !HasUnsatisfiedCondition(t))
             .ToList();
 
         if (unassignedAutoFixed.Count > 0)

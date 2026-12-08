@@ -419,4 +419,193 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         updated!.Status.Should().Be(TaskStatus.Blocked);
         updated.ScheduledDate.Should().BeNull();
     }
+
+    [Fact]
+    public void InvertedCondition_TogglesOppositeTasks_Simultaneously()
+    {
+        // Arrange: условие "Живу один" изначально ВЫКЛ (IsActive = false)
+        var condition = ConditionRepo.GetOrCreate("Живу один");
+
+        var taskWhenOn = new TaskItemBuilder()
+            .WithId(601)
+            .WithTitle("Задача X (когда живу один)")
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        taskWhenOn.Conditions.Add(new() { TaskId = taskWhenOn.Id, ConditionId = condition.Id, RequireActive = true });
+
+        var taskWhenOff = new TaskItemBuilder()
+            .WithId(602)
+            .WithTitle("Задача Y (когда живу НЕ один)")
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        taskWhenOff.Conditions.Add(new() { TaskId = taskWhenOff.Id, ConditionId = condition.Id, RequireActive = false });
+
+        TaskRepo.Add(taskWhenOn);
+        TaskRepo.Add(taskWhenOff);
+        Context.ChangeTracker.Clear();
+
+        // Assert initial (condition = false): X заблокирована, Y доступна
+        TaskRepo.GetById(601)!.Status.Should().Be(TaskStatus.Blocked);
+        TaskRepo.GetById(601)!.IsBlocked.Should().BeTrue();
+        TaskRepo.GetById(602)!.Status.Should().Be(TaskStatus.Planned);
+        TaskRepo.GetById(602)!.IsBlocked.Should().BeFalse();
+
+        // Act 1: Включаем "Живу один" -> X разблокируется, Y блокируется
+        ConditionRepo.ToggleConditionActive(condition.Id, true);
+        Context.ChangeTracker.Clear();
+
+        TaskRepo.GetById(601)!.Status.Should().Be(TaskStatus.Planned);
+        TaskRepo.GetById(601)!.IsBlocked.Should().BeFalse();
+        TaskRepo.GetById(602)!.Status.Should().Be(TaskStatus.Blocked);
+        TaskRepo.GetById(602)!.IsBlocked.Should().BeTrue();
+
+        // Act 2: Выключаем "Живу один" -> X снова блокируется, Y разблокируется
+        ConditionRepo.ToggleConditionActive(condition.Id, false);
+        Context.ChangeTracker.Clear();
+
+        TaskRepo.GetById(601)!.Status.Should().Be(TaskStatus.Blocked);
+        TaskRepo.GetById(602)!.Status.Should().Be(TaskStatus.Planned);
+    }
+
+    [Fact]
+    public void MultipleConditions_MixedPolarities_RequiresAllSatisfied()
+    {
+        // Arrange: CondA требуется ВКЛ, CondB требуется ВЫКЛ
+        var condA = ConditionRepo.GetOrCreate("Есть интернет");
+        var condB = ConditionRepo.GetOrCreate("В дороге");
+
+        var task = new TaskItemBuilder()
+            .WithId(603)
+            .WithTitle("Созвон дома")
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        task.Conditions.Add(new() { TaskId = task.Id, ConditionId = condA.Id, RequireActive = true });
+        task.Conditions.Add(new() { TaskId = task.Id, ConditionId = condB.Id, RequireActive = false });
+        TaskRepo.Add(task);
+
+        // (false, false) -> заблокирована из-за CondA
+        TaskRepo.GetById(603)!.Status.Should().Be(TaskStatus.Blocked);
+
+        // (true, true) -> заблокирована из-за инвертированной CondB (false-positive guard)
+        ConditionRepo.ToggleConditionActive(condA.Id, true);
+        ConditionRepo.ToggleConditionActive(condB.Id, true);
+        TaskRepo.GetById(603)!.Status.Should().Be(TaskStatus.Blocked);
+
+        // (false, true) -> оба не выполнены
+        ConditionRepo.ToggleConditionActive(condA.Id, false);
+        TaskRepo.GetById(603)!.Status.Should().Be(TaskStatus.Blocked);
+
+        // (true, false) -> оба выполнены -> доступна
+        ConditionRepo.ToggleConditionActive(condA.Id, true);
+        ConditionRepo.ToggleConditionActive(condB.Id, false);
+        TaskRepo.GetById(603)!.Status.Should().Be(TaskStatus.Planned);
+        TaskRepo.GetById(603)!.IsBlocked.Should().BeFalse();
+    }
+
+    [Fact]
+    public void UpdateTask_ChangingRequireActiveOnExistingCondition_PersistsAndUpdatesStatus()
+    {
+        // Arrange
+        var condition = ConditionRepo.GetOrCreate("Тишина");
+        ConditionRepo.ToggleConditionActive(condition.Id, true);
+
+        var task = new TaskItemBuilder()
+            .WithId(604)
+            .WithTitle("Медитация")
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        task.Conditions.Add(new() { TaskId = task.Id, ConditionId = condition.Id, RequireActive = true });
+        TaskRepo.Add(task);
+        Context.ChangeTracker.Clear();
+
+        TaskRepo.GetById(604)!.Status.Should().Be(TaskStatus.Planned);
+
+        // Act: меняем RequireActive с true на false у того же ConditionId
+        var toUpdate = TaskRepo.GetById(604)!;
+        toUpdate.Conditions[0].RequireActive = false;
+        TaskRepo.Update(toUpdate);
+        Context.ChangeTracker.Clear();
+
+        // Assert: RequireActive сохранился как false, а статус сразу стал Blocked
+        var updated = TaskRepo.GetById(604)!;
+        updated.Conditions.Should().ContainSingle(c => c.ConditionId == condition.Id && !c.RequireActive);
+        updated.Status.Should().Be(TaskStatus.Blocked);
+    }
+
+    [Fact]
+    public void CompleteRecurringTask_PreservesInvertedRequireActive_OnSpawnedCopy()
+    {
+        // Arrange: условие ВЫКЛ, задача требует ВЫКЛ -> доступна
+        var condition = ConditionRepo.GetOrCreate("Отпуск");
+        var today = TodoDay.Today.ToDateTime();
+
+        var task = new TaskItemBuilder()
+            .WithId(605)
+            .WithTitle("Рабочий отчёт")
+            .WithStatus(TaskStatus.Planned)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
+            .WithScheduledDate(today, DateSource.Manual)
+            .Build();
+        task.Conditions.Add(new() { TaskId = task.Id, ConditionId = condition.Id, RequireActive = false });
+        TaskRepo.Add(task);
+        Context.ChangeTracker.Clear();
+
+        // Act
+        TaskRepo.CompleteTask(task.Id);
+        Context.ChangeTracker.Clear();
+
+        // Assert: новая копия унаследовала RequireActive = false и осталась Planned с датой
+        var newCopy = TaskRepo.GetAll().FirstOrDefault(t => t.RecurrenceSourceId == task.Id);
+        newCopy.Should().NotBeNull();
+        newCopy!.Status.Should().Be(TaskStatus.Planned);
+        newCopy.ScheduledDate.Should().NotBeNull();
+        newCopy.Conditions.Should().ContainSingle(c => c.ConditionId == condition.Id && !c.RequireActive);
+    }
+
+    [Fact]
+    public void GetOverdueTasks_And_NormalizeTaskDateSources_RespectInvertedConditions()
+    {
+        // Arrange
+        var condition = ConditionRepo.GetOrCreate("Командировка");
+        ConditionRepo.ToggleConditionActive(condition.Id, false);
+        var yesterday = TodoDay.Today.AddDays(-1).ToDateTime();
+
+        var unblockedOverdue = new TaskItemBuilder()
+            .WithId(606)
+            .WithTitle("Домашнее дело (инверт. выполнено)")
+            .WithStatus(TaskStatus.Planned)
+            .WithScheduledDate(yesterday, DateSource.Manual)
+            .Build();
+        unblockedOverdue.Conditions.Add(new() { TaskId = unblockedOverdue.Id, ConditionId = condition.Id, RequireActive = false });
+
+        var blockedRecurring = new TaskItemBuilder()
+            .WithId(607)
+            .WithTitle("Повторка (инверт. НЕ выполнено)")
+            .WithStatus(TaskStatus.Planned)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
+            .WithScheduledDate(yesterday, DateSource.Manual)
+            .Build();
+        // Включим второе условие, чтобы blockedRecurring была заблокирована инвертированным условием
+        var activeCond = ConditionRepo.GetOrCreate("Гости дома");
+        ConditionRepo.ToggleConditionActive(activeCond.Id, true);
+        blockedRecurring.Conditions.Add(new() { TaskId = blockedRecurring.Id, ConditionId = activeCond.Id, RequireActive = false });
+
+        TaskRepo.Add(unblockedOverdue);
+        Context.Tasks.Add(blockedRecurring); // напрямую в Context, чтобы проверить NormalizeTaskDateSources
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        // Act
+        var overdue = TaskRepo.GetOverdueTasks();
+        TaskRepo.NormalizeTaskDateSources();
+        Context.ChangeTracker.Clear();
+
+        // Assert
+        overdue.Should().Contain(t => t.Id == 606);
+        overdue.Should().NotContain(t => t.Id == 607);
+
+        var normalized = TaskRepo.GetById(607)!;
+        normalized.ScheduledDate.Should().BeNull();
+        normalized.DateSource.Should().Be(DateSource.AutoFixed);
+    }
 }

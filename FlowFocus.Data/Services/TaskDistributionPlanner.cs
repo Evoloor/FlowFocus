@@ -20,7 +20,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
         var unassignedBlockers = distributionTasks
             .Where(t => t.IsActive)
             .Where(t => t.DateSource == DateSource.AutoFlexible)
-            .Where(t => !t.Conditions.Any(c => c.Condition != null && !c.Condition.IsActive))
+            .Where(t => !t.Conditions.Any(c => c.IsBlocking))
             .ToList();
 
         foreach (var blocker in unassignedBlockers)
@@ -45,7 +45,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
         var tasks = distributionTasks
             .Where(t => t.IsActive)
             .Where(t => t.DateSource == DateSource.AutoFlexible)
-            .Where(t => !t.Conditions.Any(c => c.Condition != null && !c.Condition.IsActive))
+            .Where(t => !t.Conditions.Any(c => c.IsBlocking))
             .Where(t => t is { IsRecurring: false, RecurrenceSourceId: null })
             .ToList();
 

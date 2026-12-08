@@ -40,8 +40,8 @@ public class TaskRecurrenceService : ITaskRecurrenceService
         try
         {
             var sourceId = sourceTask.RecurrenceSourceId ?? sourceTask.Id;
-            var hasInactiveCondition = sourceTask.Conditions.Any(c => c.Condition != null && !c.Condition.IsActive);
-            if (hasInactiveCondition)
+            var hasUnsatisfiedCondition = sourceTask.Conditions.Any(c => c.IsBlocking);
+            if (hasUnsatisfiedCondition)
             {
                 if (existsPredicate(sourceId, null, null)) return;
 
@@ -106,7 +106,7 @@ public class TaskRecurrenceService : ITaskRecurrenceService
             RecurrenceSourceId = recurrenceSourceId ?? source.RecurrenceSourceId,
             CreatedDate = DateTime.UtcNow,
             Tags = source.Tags?.Select(t => new TaskTag { TagId = t.TagId }).ToList() ?? [],
-            Conditions = source.Conditions?.Select(c => new TaskCondition { ConditionId = c.ConditionId }).ToList() ?? [],
+            Conditions = source.Conditions?.Select(c => new TaskCondition { ConditionId = c.ConditionId, RequireActive = c.RequireActive }).ToList() ?? [],
             PriorityEscalations = source.PriorityEscalations?
                 .Select(e => new PriorityEscalation { TargetPriorityId = e.TargetPriorityId, EscalationDate = e.EscalationDate, IsApplied = e.IsApplied })
                 .ToList() ?? []

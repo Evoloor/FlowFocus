@@ -15,7 +15,7 @@ namespace FlowFocus.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "9.0.10");
+            modelBuilder.HasAnnotation("ProductVersion", "9.0.21");
 
             modelBuilder.Entity("FlowFocus.Core.Models.ExternalCondition", b =>
                 {
@@ -248,6 +248,11 @@ namespace FlowFocus.Data.Migrations
 
                     b.Property<int>("ConditionId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<bool>("RequireActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
 
                     b.Property<int>("TaskId")
                         .HasColumnType("INTEGER");

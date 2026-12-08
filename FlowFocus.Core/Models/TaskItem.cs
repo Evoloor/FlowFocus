@@ -131,7 +131,7 @@ public class TaskItem : WorkItemBase
                                    r.SourceTask != null &&
                                    r.SourceTask.Status != TaskStatus.Completed &&
                                    r.SourceTask.Status != TaskStatus.Irrelevant)
-        || Conditions.Any(c => c.Condition != null && !c.Condition.IsActive);
+        || Conditions.Any(c => c.IsBlocking);
 
     /// <summary>
     /// Суммарное время (включая подзадачи)

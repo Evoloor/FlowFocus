@@ -874,6 +874,96 @@ public class TaskEditDialogTests : IntegrationTestBase
         selects.Should().OnlyContain(s => s.Instance.SelectAllText == "Выделить все");
     }
 
+    [Fact]
+    public async Task TaskEditDialog_InvertedConditionCheckbox_DefaultsToTrue_AndSavesFalseWhenUnchecked()
+    {
+        // Arrange: условие "Живу один" (IsActive = false) уже привязано с RequireActive = true
+        var condition = ConditionRepo.GetOrCreate("Живу один");
+        var task = new TaskItemBuilder()
+            .WithId(541)
+            .WithTitle("Уборка")
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+        task.Conditions.Add(new() { TaskId = task.Id, ConditionId = condition.Id, RequireActive = true });
+        TaskRepo.Add(task);
+        Context.ChangeTracker.Clear();
+
+        var loadedTask = TaskRepo.GetById(541)!;
+        var cut = RenderTaskEditDialog(existingTask: loadedTask);
+        var dialog = cut.Instance;
+
+        var requirementsField = typeof(TaskEditDialog)
+            .GetField("_conditionRequirements", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var requirements = (Dictionary<int, bool>)requirementsField.GetValue(dialog)!;
+        requirements.Should().ContainKey(condition.Id).WhoseValue.Should().BeTrue();
+
+        // Проверяем UI самого ConditionInput: чекбокс "Когда вкл." отмечен по умолчанию и переключает на "НЕ:"
+        await using BunitContext inputCtx = new();
+        inputCtx.Services.AddMudServices();
+        inputCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        inputCtx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var selectedConditions = new List<ExternalCondition> { condition };
+        var selectedIds = new HashSet<int> { condition.Id };
+        var inputRequirements = new Dictionary<int, bool>(requirements);
+
+        var inputCut = inputCtx.Render<ConditionInput>(p => p
+            .Add(x => x.SelectedLabels, selectedConditions)
+            .Add(x => x.SelectedLabelIds, selectedIds)
+            .Add(x => x.ConditionRequirements, inputRequirements));
+
+        var checkbox = inputCut.FindComponent<MudCheckBox<bool>>();
+        checkbox.Instance.Value.Should().BeTrue();
+        inputCut.Markup.Should().Contain("Живу один");
+        inputCut.Markup.Should().NotContain("НЕ: Живу один");
+
+        // Act: снимаем галочку (инвертируем условие) в UI и прокидываем изменение в TaskEditDialog
+        await inputCut.InvokeAsync(() => checkbox.Instance.ValueChanged.InvokeAsync(false));
+        inputCut.Markup.Should().Contain("НЕ: Живу один");
+
+        var onReqChanged = typeof(TaskEditDialog)
+            .GetMethod("OnConditionRequirementChanged", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await cut.InvokeAsync(() => (Task)onReqChanged.Invoke(dialog, [(condition.Id, false)])!);
+        await cut.InvokeAsync(() => InvokeSaveTaskAsync(dialog));
+
+        // Assert: в БД сохранилось RequireActive = false и задача разблокировалась (т.к. условие выкл.)
+        Context.ChangeTracker.Clear();
+        var saved = TaskRepo.GetById(541)!;
+        saved.Conditions.Should().ContainSingle(c => c.ConditionId == condition.Id && !c.RequireActive);
+        saved.Status.Should().Be(TaskStatus.Planned);
+    }
+
+    [Fact]
+    public async Task TaskConditions_RendersInvertedPrefixAndSatisfiedColorsCorrectly()
+    {
+        // Arrange
+        var activeCond = new ExternalCondition { Id = 1, Name = "Гости", IsActive = true };
+        var inactiveCond = new ExternalCondition { Id = 2, Name = "Дождь", IsActive = false };
+
+        var task = new TaskItemBuilder().WithId(542).WithTitle("Тест чипов").Build();
+        task.Conditions.Add(new() { ConditionId = 1, Condition = activeCond, RequireActive = false });   // не выполнено -> красный
+        task.Conditions.Add(new() { ConditionId = 2, Condition = inactiveCond, RequireActive = false }); // выполнено -> зелёный
+
+        await using BunitContext ctx = new();
+        ctx.Services.AddMudServices();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        // Act
+        var cut = ctx.Render<TaskConditions>(p => p
+            .Add(x => x.Task, task)
+            .Add(x => x.DisplayMode, DisplayMode.List));
+
+        // Assert
+        var chips = cut.FindComponents<MudChip<string>>();
+        chips.Should().HaveCount(2);
+
+        chips[0].Markup.Should().Contain("НЕ: Гости");
+        chips[0].Instance.Style.Should().Contain("#FFEBEE"); // заблокировано
+
+        chips[1].Markup.Should().Contain("НЕ: Дождь");
+        chips[1].Instance.Style.Should().Contain("#E8F5E9"); // выполнено
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
