@@ -15,6 +15,9 @@ public class TaskItem : WorkItemBase
     /// <summary>ID приоритета, установленного пользователем (null = не установлен)</summary>
     public int? PriorityId { get; set; }
 
+    /// <summary>Базовый приоритет задачи/серии (без учёта повышений и каскада блокеров)</summary>
+    public int? BasePriorityId { get; set; }
+
     /// <summary>Связанный приоритет</summary>
     [ForeignKey(nameof(PriorityId))]
     public PriorityLevel? Priority { get; init; }
@@ -82,6 +85,12 @@ public class TaskItem : WorkItemBase
     /// <summary>Дни недели для повторения (битовая маска: 1=Пн, 2=Вт, 4=Ср, 8=Чт, 16=Пт, 32=Сб, 64=Вс)</summary>
     public int? RecurrenceWeekDays { get; set; }
 
+    /// <summary>Месяц года (1–12) для ежегодного календарного повторения (DayOfYear)</summary>
+    public int? RecurrenceMonth { get; set; }
+
+    /// <summary>День месяца (1–31) для ежегодного календарного повторения (DayOfYear)</summary>
+    public int? RecurrenceDay { get; set; }
+
     /// <summary>ID родительской повторяющейся задачи</summary>
     public int? RecurrenceSourceId { get; set; }
 
@@ -97,6 +106,8 @@ public class TaskItem : WorkItemBase
         RecurrenceType = RecurrenceType.None;
         RecurrenceInterval = null;
         RecurrenceWeekDays = null;
+        RecurrenceMonth = null;
+        RecurrenceDay = null;
 
         if (DateSource == DateSource.AutoFixed || (ScheduledDate == null && DateSource != DateSource.Manual))
         {
@@ -163,6 +174,7 @@ public class TaskItem : WorkItemBase
         Status = source.Status;
         IsFavorite = source.IsFavorite;
         PriorityId = source.PriorityId;
+        BasePriorityId = source.BasePriorityId;
         Interest = source.Interest;
         Complexity = source.Complexity;
         EstimatedMinutes = source.EstimatedMinutes;
@@ -175,6 +187,8 @@ public class TaskItem : WorkItemBase
         RecurrenceUnit = source.RecurrenceUnit;
         RecurrenceInterval = source.RecurrenceInterval;
         RecurrenceWeekDays = source.RecurrenceWeekDays;
+        RecurrenceMonth = source.RecurrenceMonth;
+        RecurrenceDay = source.RecurrenceDay;
         RecurrenceSourceId = source.RecurrenceSourceId;
     }
 }

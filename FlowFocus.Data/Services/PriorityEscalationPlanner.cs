@@ -15,7 +15,7 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
         var anyApplied = false;
         foreach (var task in tasks)
         {
-            if (task.IsInactive || task.IsRecurring)
+            if (task.IsInactive)
                 continue;
 
             var escalations = task.PriorityEscalations

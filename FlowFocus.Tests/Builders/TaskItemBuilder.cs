@@ -12,6 +12,8 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
     private bool _isFavorite;
     private bool _hideUnderSpoiler;
     private int? _priorityId;
+    private int? _basePriorityId;
+    private bool _hasExplicitBasePriority;
     private PriorityLevel? _priority;
     private int? _interest = 5;
     private int? _complexity = 10;
@@ -25,6 +27,8 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
     private RecurrenceUnit _recurrenceUnit = RecurrenceUnit.Days;
     private int? _recurrenceInterval;
     private int? _recurrenceWeekDays;
+    private int? _recurrenceMonth;
+    private int? _recurrenceDay;
     private int? _recurrenceSourceId;
     private readonly List<SubtaskItem> _subtasks = [];
     private readonly List<TaskRelation> _relations = [];
@@ -71,12 +75,23 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
     {
         _priority = priority;
         _priorityId = priority.Id;
+        if (!_hasExplicitBasePriority)
+            _basePriorityId = priority.Id;
         return this;
     }
 
     public TaskItemBuilder WithPriorityId(int? priorityId)
     {
         _priorityId = priorityId;
+        if (!_hasExplicitBasePriority)
+            _basePriorityId = priorityId;
+        return this;
+    }
+
+    public TaskItemBuilder WithBasePriorityId(int? basePriorityId)
+    {
+        _basePriorityId = basePriorityId;
+        _hasExplicitBasePriority = true;
         return this;
     }
 
@@ -137,44 +152,56 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
         return this;
     }
 
+    public TaskItemBuilder WithDayOfYearRecurrence(int month, int day)
+    {
+        _isRecurring = true;
+        _recurrenceType = RecurrenceType.DayOfYear;
+        _recurrenceMonth = month;
+        _recurrenceDay = day;
+        return this;
+    }
+
     public TaskItemBuilder WithSubtask(SubtaskItem subtask)
     {
         _subtasks.Add(subtask);
         return this;
     }
 
-    public TaskItemBuilder WithRelation(TaskItem target, RelationType type = RelationType.Blocks)
+    public TaskItemBuilder WithRelation(TaskItem target, RelationType type = RelationType.Blocks, RelationScope scope = RelationScope.InstanceOnly)
     {
         _relations.Add(item: new()
         {
             SourceTaskId = Id,
             TargetTaskId = target.Id,
             TargetTask = target,
-            Type = type
+            Type = type,
+            Scope = scope
         });
         return this;
     }
 
-    public TaskItemBuilder WithInverseRelation(TaskItem source, RelationType type = RelationType.Blocks)
+    public TaskItemBuilder WithInverseRelation(TaskItem source, RelationType type = RelationType.Blocks, RelationScope scope = RelationScope.InstanceOnly)
     {
         _inverseRelations.Add(item: new()
         {
             SourceTaskId = source.Id,
             SourceTask = source,
             TargetTaskId = Id,
-            Type = type
+            Type = type,
+            Scope = scope
         });
         return this;
     }
 
-    public TaskItemBuilder WithEscalation(int targetPriorityId, DateTime escalationDate)
+    public TaskItemBuilder WithEscalation(int targetPriorityId, DateTime escalationDate, bool isRecurring = false)
     {
         _priorityEscalations.Add(item: new()
         {
             TaskId = Id,
             TargetPriorityId = targetPriorityId,
             EscalationDate = escalationDate,
-            IsApplied = false
+            IsApplied = false,
+            IsRecurring = isRecurring
         });
         return this;
     }
@@ -190,6 +217,7 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
             IsFavorite = _isFavorite,
             HideUnderSpoiler = _hideUnderSpoiler,
             PriorityId = _priorityId,
+            BasePriorityId = _basePriorityId,
             Priority = _priority,
             Interest = _interest,
             Complexity = _complexity,
@@ -203,6 +231,8 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
             RecurrenceUnit = _recurrenceUnit,
             RecurrenceInterval = _recurrenceInterval,
             RecurrenceWeekDays = _recurrenceWeekDays,
+            RecurrenceMonth = _recurrenceMonth,
+            RecurrenceDay = _recurrenceDay,
             RecurrenceSourceId = _recurrenceSourceId,
             Subtasks = [.. _subtasks],
             Relations = [.. _relations],

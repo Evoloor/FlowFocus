@@ -782,4 +782,61 @@ public class RelationsEngineTests : IntegrationTestBase
         savedBlocker.ScheduledDate.Should().Be(today);
         savedLow.ScheduledDate.Should().Be(tomorrow);
     }
+
+    [Fact]
+    public void DistributeTasks_DoesNotPullBlockerDate_WhenBlockedTaskIsAutoFixedRecurring()
+    {
+        // Arrange: Today & Tomorrow fillers exhaust daily limits, blocker blocks an AutoFixed recurring task
+        var today = TodoDay.Today.ToDateTime();
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+
+        var todayFiller = new TaskItemBuilder()
+            .WithId(761)
+            .WithTitle("Today Filler")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var tomorrowFiller = new TaskItemBuilder()
+            .WithId(762)
+            .WithTitle("Tomorrow Filler")
+            .WithScheduledDate(tomorrow, DateSource.Manual)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var blocker = new TaskItemBuilder()
+            .WithId(763)
+            .WithTitle("Blocker")
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithEstimatedMinutes(60)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var recurringTarget = new TaskItemBuilder()
+            .WithId(764)
+            .WithTitle("Recurring AutoFixed Target")
+            .WithRecurrence(RecurrenceType.EveryN, 1)
+            .WithScheduledDate(tomorrow, DateSource.AutoFixed)
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+
+        Context.Tasks.AddRange(todayFiller, tomorrowFiller, blocker, recurringTarget);
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            Id = 7701,
+            SourceTaskId = blocker.Id,
+            TargetTaskId = recurringTarget.Id,
+            Type = RelationType.Blocks
+        });
+        Context.SaveChanges();
+
+        var settings = new UserSettingsBuilder().WithDailyTimeLimit(60).Build();
+
+        // Act
+        PlannerService.DistributeTasks(settings);
+
+        // Assert: AutoFixed target must not pull blocker's date
+        var savedBlocker = TaskRepo.GetById(blocker.Id)!;
+        savedBlocker.DateSource.Should().Be(DateSource.AutoFlexible);
+        savedBlocker.ScheduledDate.Should().BeNull();
+    }
 }

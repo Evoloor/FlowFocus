@@ -25,6 +25,7 @@ public static class EscalationModule
                         TargetPriorityId = dto.TargetPriorityId,
                         EscalationDate = dto.EscalationDate ?? TodoDay.Today.Tomorrow.ToDateTime(),
                         IsApplied = dto.IsApplied || existing.IsApplied,
+                        IsRecurring = dto.IsRecurring && task.IsRecurring && task.RecurrenceType == Core.Enums.RecurrenceType.DayOfYear,
                         LastChangesOn = DateTime.UtcNow
                     };
                     resultEscalations.Add(updatedEscalation);
@@ -37,6 +38,7 @@ public static class EscalationModule
                         TargetPriorityId = dto.TargetPriorityId,
                         EscalationDate = dto.EscalationDate ?? TodoDay.Today.Tomorrow.ToDateTime(),
                         IsApplied = dto.IsApplied,
+                        IsRecurring = dto.IsRecurring && task.IsRecurring && task.RecurrenceType == Core.Enums.RecurrenceType.DayOfYear,
                         LastChangesOn = DateTime.UtcNow
                     };
                     resultEscalations.Add(newEscalation);
@@ -50,6 +52,7 @@ public static class EscalationModule
                     TargetPriorityId = dto.TargetPriorityId,
                     EscalationDate = dto.EscalationDate ?? TodoDay.Today.Tomorrow.ToDateTime(),
                     IsApplied = dto.IsApplied,
+                    IsRecurring = dto.IsRecurring && task.IsRecurring && task.RecurrenceType == Core.Enums.RecurrenceType.DayOfYear,
                     LastChangesOn = DateTime.UtcNow
                 };
                 resultEscalations.Add(newEscalation);

@@ -266,7 +266,7 @@ public class TaskRepositoryTests : IntegrationTestBase
     }
 
     [Fact]
-    public void GetTasksWithPendingEscalations_ReturnsOnlyActiveNonRecurringDueTasks()
+    public void GetTasksWithPendingEscalations_ReturnsOnlyActiveDueTasksIncludingRecurring()
     {
         var today = new DateTime(2026, 11, 30);
         var highPriorityId = PriorityRepo.GetAllOrdered().First().Id;
@@ -295,6 +295,6 @@ public class TaskRepositoryTests : IntegrationTestBase
         TaskRepo.Add(recurringTask);
 
         var candidates = TaskRepo.GetTasksWithPendingEscalations(today);
-        candidates.Select(t => t.Id).Should().Equal(910);
+        candidates.Select(t => t.Id).Should().BeEquivalentTo([910, 914]);
     }
 }

@@ -13,10 +13,34 @@ public class TaskRecurrenceService : ITaskRecurrenceService
 {
     public DateTime? CalculateNextRecurrenceDate(TaskItem task)
     {
-        // Расчёт следующей даты повторения всегда выполняется от фактической даты завершения (или от сегодня).
-        // Досрочное выполнение задач с будущей датой назначения также отсчитывает следующий повтор от сегодня.
-        var completedDate = task.CompletedDate ?? TodoDay.Today.ToDateTime();
-        return CalculateNextRecurrenceDateFromBase(task, completedDate.Date);
+        // Расчёт следующей даты повторения выполняется от фактической даты завершения (или от сегодня).
+        // Для DayOfYear опираемся на календарный якорь (RecurrenceMonth/RecurrenceDay) и текущий цикл задачи.
+        var completedDate = (task.CompletedDate ?? TodoDay.Today.ToDateTime()).Date;
+        if (task.RecurrenceType == RecurrenceType.DayOfYear)
+        {
+            var (month, day) = ResolveDayOfYear(task, task.ScheduledDate ?? completedDate);
+            var anchorYear = task.ScheduledDate.HasValue
+                ? Math.Max(task.ScheduledDate.Value.Year, completedDate.Year)
+                : completedDate.Year;
+
+            var candidate = CalculateDayOfYearDate(anchorYear, month, day);
+            if (candidate <= completedDate || (task.ScheduledDate.HasValue && candidate <= task.ScheduledDate.Value.Date))
+            {
+                candidate = CalculateDayOfYearDate(anchorYear + 1, month, day);
+            }
+
+            return candidate;
+        }
+
+        if (task.RecurrenceType == RecurrenceType.WeekDays)
+        {
+            var baseDate = task.ScheduledDate.HasValue && task.ScheduledDate.Value.Date > completedDate
+                ? task.ScheduledDate.Value.Date
+                : completedDate;
+            return CalculateNextRecurrenceDateFromBase(task, baseDate);
+        }
+
+        return CalculateNextRecurrenceDateFromBase(task, completedDate);
     }
 
     public DateTime? CalculateNextRecurrenceDateFromBase(TaskItem task, DateTime baseDate)
@@ -31,8 +55,32 @@ public class TaskRecurrenceService : ITaskRecurrenceService
                 _ => baseDate.AddDays(task.RecurrenceInterval ?? 1)
             },
             RecurrenceType.WeekDays => CalculateNextWeekDayDate(baseDate, task.RecurrenceWeekDays ?? 0),
+            RecurrenceType.DayOfYear => CalculateNextDayOfYearFromBase(task, baseDate),
             _ => null
         };
+    }
+
+    public static DateTime CalculateDayOfYearDate(int year, int month, int day)
+    {
+        var safeMonth = Math.Clamp(month, 1, 12);
+        var daysInMonth = DateTime.DaysInMonth(year, safeMonth);
+        return new(year, safeMonth, Math.Clamp(day, 1, daysInMonth));
+    }
+
+    private static (int Month, int Day) ResolveDayOfYear(TaskItem task, DateTime fallback)
+    {
+        var month = task.RecurrenceMonth is >= 1 and <= 12 ? task.RecurrenceMonth.Value : fallback.Month;
+        var day = task.RecurrenceDay is >= 1 and <= 31 ? task.RecurrenceDay.Value : fallback.Day;
+        return (month, day);
+    }
+
+    private static DateTime CalculateNextDayOfYearFromBase(TaskItem task, DateTime baseDate)
+    {
+        var (month, day) = ResolveDayOfYear(task, baseDate);
+        var sameYear = CalculateDayOfYearDate(baseDate.Year, month, day);
+        return sameYear > baseDate.Date
+            ? sameYear
+            : CalculateDayOfYearDate(baseDate.Year + 1, month, day);
     }
 
     public void HandleTaskCompletionRecurrence(TaskItem sourceTask, Func<int, DateTime?, DateTime?, bool> existsPredicate, Action<TaskItem> onNewTaskCreated)
@@ -85,12 +133,16 @@ public class TaskRecurrenceService : ITaskRecurrenceService
         DateSource? dateSource = null, 
         int? recurrenceSourceId = null)
     {
+        var hasAppliedEscalation = source.PriorityEscalations?.Any(e => e.IsApplied) == true;
+        var basePriorityId = source.BasePriorityId ?? (hasAppliedEscalation ? (int?)null : source.PriorityId);
+
         var newTask = new TaskItem
         {
             Title = source.Title,
             Description = source.Description,
             Status = TaskStatus.Planned,
-            PriorityId = source.PriorityId,
+            PriorityId = basePriorityId,
+            BasePriorityId = basePriorityId,
             Interest = source.Interest,
             Complexity = source.Complexity,
             EstimatedMinutes = source.EstimatedMinutes,
@@ -103,13 +155,28 @@ public class TaskRecurrenceService : ITaskRecurrenceService
             RecurrenceUnit = source.RecurrenceUnit,
             RecurrenceInterval = source.RecurrenceInterval,
             RecurrenceWeekDays = source.RecurrenceWeekDays,
+            RecurrenceMonth = source.RecurrenceMonth,
+            RecurrenceDay = source.RecurrenceDay,
             RecurrenceSourceId = recurrenceSourceId ?? source.RecurrenceSourceId,
             CreatedDate = DateTime.UtcNow,
             Tags = source.Tags?.Select(t => new TaskTag { TagId = t.TagId }).ToList() ?? [],
             Conditions = source.Conditions?.Select(c => new TaskCondition { ConditionId = c.ConditionId, RequireActive = c.RequireActive }).ToList() ?? [],
-            PriorityEscalations = source.PriorityEscalations?
-                .Select(e => new PriorityEscalation { TargetPriorityId = e.TargetPriorityId, EscalationDate = e.EscalationDate, IsApplied = e.IsApplied })
-                .ToList() ?? []
+            PriorityEscalations = source.RecurrenceType == RecurrenceType.DayOfYear
+                ? source.PriorityEscalations?
+                    .Where(e => e.IsRecurring)
+                    .Select(e =>
+                    {
+                        var (anchorMonth, anchorDay) = ResolveDayOfYear(source, source.ScheduledDate ?? e.EscalationDate);
+                        return new PriorityEscalation
+                        {
+                            TargetPriorityId = e.TargetPriorityId,
+                            EscalationDate = CalculateNextEscalationDate(e.EscalationDate, scheduledDate, anchorMonth, anchorDay),
+                            IsApplied = false,
+                            IsRecurring = true
+                        };
+                    })
+                    .ToList() ?? []
+                : []
         };
 
         if (source.Subtasks is { Count: > 0 })
@@ -133,6 +200,35 @@ public class TaskRecurrenceService : ITaskRecurrenceService
         return newTask;
     }
 
+    private static DateTime CalculateNextEscalationDate(DateTime originalDate, DateTime? targetTaskDate, int anchorMonth, int anchorDay)
+    {
+        var year = originalDate.Year + 1;
+        var next = CalculateDayOfYearDate(year, originalDate.Month, originalDate.Day);
+
+        if (targetTaskDate.HasValue)
+        {
+            var anchorInOriginalYear = CalculateDayOfYearDate(originalDate.Year, anchorMonth, anchorDay);
+            var isAfterAnchor = originalDate.Date > anchorInOriginalYear
+                                && (originalDate.Date - anchorInOriginalYear).TotalDays <= 180;
+
+            if (isAfterAnchor)
+            {
+                year = Math.Max(year, targetTaskDate.Value.Year);
+                next = CalculateDayOfYearDate(year, originalDate.Month, originalDate.Day);
+            }
+            else
+            {
+                while (CalculateDayOfYearDate(year + 1, originalDate.Month, originalDate.Day) <= targetTaskDate.Value.Date)
+                {
+                    year++;
+                    next = CalculateDayOfYearDate(year, originalDate.Month, originalDate.Day);
+                }
+            }
+        }
+
+        return next;
+    }
+
     private static DateTime CalculateNextMonthDate(DateTime baseDate, int monthsInterval)
     {
         var interval = monthsInterval <= 0 ? 1 : monthsInterval;
@@ -143,9 +239,9 @@ public class TaskRecurrenceService : ITaskRecurrenceService
 
     private static DateTime CalculateNextYearDate(DateTime baseDate, int yearsInterval)
     {
-        var interval = yearsInterval <= 0 ? 1 : yearsInterval;
-        var targetYear = baseDate.Year + interval;
-        var daysInTarget = DateTime.DaysInMonth(targetYear, baseDate.Month);
+        int interval = yearsInterval <= 0 ? 1 : yearsInterval;
+        int targetYear = baseDate.Year + interval;
+        int daysInTarget = DateTime.DaysInMonth(targetYear, baseDate.Month);
         return new(targetYear, baseDate.Month, Math.Min(baseDate.Day, daysInTarget));
     }
 

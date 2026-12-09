@@ -19,7 +19,8 @@
                     <MudSelectItem Value="@(RelationType.BlockedBy)">Заблокирована</MudSelectItem>
                 </MudSelect>
 
-                <MudAutocomplete T="TaskItem" @bind-Value="relation.TargetTask"
+                <MudAutocomplete T="TaskItem" Value="relation.TargetTask"
+                                 ValueChanged="@((TaskItem? t) => OnTargetTaskChanged(relation, t))"
                                  Label="Задача"
                                  SearchFunc="@((string v, CancellationToken ct) => SearchTasks(v, ct, relation))"
                                  ToStringFunc="@(t => t?.Title ?? string.Empty)"
@@ -27,6 +28,29 @@
                                  Margin="Margin.Dense"
                                  Dense="true"
                                  Class="flex-grow-1"/>
+                @if (ShowScopeSelector(relation))
+                {
+                    <MudSelect T="RelationScope" @bind-Value="relation.Scope"
+                               Label="Повтор связи"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense"
+                               Dense="true"
+                               Style="width: 190px">
+                        <MudSelectItem Value="@(RelationScope.InstanceOnly)">1:1 (экземпляр)</MudSelectItem>
+                        @if (EditingTask?.IsRecurring == true && relation.TargetTask?.IsRecurring == true)
+                        {
+                            <MudSelectItem Value="@(RelationScope.BothSeries)">M:M (обе серии)</MudSelectItem>
+                        }
+                        else if (EditingTask?.IsRecurring == true)
+                        {
+                            <MudSelectItem Value="@(RelationScope.SourceSeries)">M:1 (эта серия)</MudSelectItem>
+                        }
+                        else if (relation.TargetTask?.IsRecurring == true)
+                        {
+                            <MudSelectItem Value="@(RelationScope.TargetSeries)">1:M (та серия)</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
                 <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                Size="Size.Small"
                                Color="Color.Error"
@@ -73,8 +97,25 @@
         .Where(t => t.Id != (EditingTask?.Id ?? 0)
                     && t.Id != 0
                     && t.Status != TaskStatus.Completed
-                    && t.Status != TaskStatus.Irrelevant
-                    && !t.IsRecurring); // Исключаем повторяющиеся задачи из кандидатов
+                    && t.Status != TaskStatus.Irrelevant);
+
+    private bool ShowScopeSelector(RelationDto relation) =>
+        EditingTask?.IsRecurring == true || relation.TargetTask?.IsRecurring == true;
+
+    private void OnTargetTaskChanged(RelationDto relation, TaskItem? target)
+    {
+        relation.TargetTask = target;
+        var editingRecurring = EditingTask?.IsRecurring == true;
+        var targetRecurring = target?.IsRecurring == true;
+
+        relation.Scope = relation.Scope switch
+        {
+            RelationScope.SourceSeries when editingRecurring && !targetRecurring => RelationScope.SourceSeries,
+            RelationScope.TargetSeries when !editingRecurring && targetRecurring => RelationScope.TargetSeries,
+            RelationScope.BothSeries when editingRecurring && targetRecurring => RelationScope.BothSeries,
+            _ => RelationScope.InstanceOnly
+        };
+    }
 
     // Id целевых задач, которые уже используются в текущих связях (для проверки оставшихся кандидатов)
     private HashSet<int> RelationTargetIds => Relations

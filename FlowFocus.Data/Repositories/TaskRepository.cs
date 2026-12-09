@@ -40,6 +40,7 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         }
 
         entity.LastChangesOn = DateTime.UtcNow;
+        entity.BasePriorityId ??= entity.PriorityId;
 
         TaskGraphSyncHelper.PrepareSubtasksForAdd(Context, entity);
         TaskGraphSyncHelper.PrepareRelationsForAdd(entity);
@@ -62,6 +63,13 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         }
 
         Context.SaveChanges();
+
+        if (entity.Relations.Any(r => r.Scope != RelationScope.InstanceOnly)
+            || entity.InverseRelations.Any(r => r.Scope != RelationScope.InstanceOnly))
+        {
+            RecurringSeriesHelper.SyncRulesForSavedTask(Context, entity);
+        }
+
         NotifyChanged();
     }
 
@@ -82,13 +90,44 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
                                 .FirstOrDefault(e => e.Id == entity.Id)
                             ?? throw new InvalidOperationException($"Entity with ID {entity.Id} not found");
 
+        var wasRecurring = trackedEntity.IsRecurring;
+        var oldSeriesId = trackedEntity.RecurrenceSourceId ?? trackedEntity.Id;
+        var previousPriorityId = trackedEntity.PriorityId;
+        var previousBasePriorityId = trackedEntity.BasePriorityId;
+        var previousRuleIds = trackedEntity.Relations
+            .Concat(trackedEntity.InverseRelations)
+            .Where(r => r.RecurringRuleId.HasValue)
+            .Select(r => r.RecurringRuleId!.Value)
+            .Distinct()
+            .ToList();
+
         Context.Entry(trackedEntity).CurrentValues.SetValues(entity);
+
+        if (entity.PriorityId != previousPriorityId)
+        {
+            // Ручное изменение приоритета обновляет и базовый приоритет серии
+            trackedEntity.BasePriorityId = entity.PriorityId;
+        }
+        else if (previousBasePriorityId.HasValue && entity.BasePriorityId == null)
+        {
+            trackedEntity.BasePriorityId = previousBasePriorityId;
+        }
+        else if (trackedEntity.BasePriorityId == null && trackedEntity.PriorityId.HasValue && !trackedEntity.PriorityEscalations.Any(e => e.IsApplied))
+        {
+            trackedEntity.BasePriorityId = trackedEntity.PriorityId;
+        }
 
         var removedTagIds = TaskGraphSyncHelper.UpdateTags(Context, trackedEntity, entity);
         TaskGraphSyncHelper.UpdateConditions(Context, trackedEntity, entity);
         TaskGraphSyncHelper.UpdateSubtasks(Context, trackedEntity, entity);
         TaskGraphSyncHelper.UpdateRelations(Context, trackedEntity, entity);
         TaskGraphSyncHelper.UpdateEscalations(Context, trackedEntity, entity);
+
+        if (wasRecurring && !trackedEntity.IsRecurring)
+        {
+            trackedEntity.ResetRecurrence();
+            RecurringSeriesHelper.CleanupDetachedRecurrence(Context, trackedEntity, oldSeriesId);
+        }
 
         if (trackedEntity.IsActive)
         {
@@ -101,6 +140,20 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
 
         trackedEntity.LastChangesOn = DateTime.UtcNow;
         Context.SaveChanges();
+
+        RecurringSeriesHelper.SyncRulesForSavedTask(Context, trackedEntity);
+        if (previousRuleIds.Count > 0)
+        {
+            var orphanedRules = Context.RecurringRelationRules
+                .Where(rr => previousRuleIds.Contains(rr.Id)
+                             && !Context.TaskRelations.Any(tr => tr.RecurringRuleId == rr.Id))
+                .ToList();
+            if (orphanedRules.Count > 0)
+            {
+                Context.RecurringRelationRules.RemoveRange(orphanedRules);
+                Context.SaveChanges();
+            }
+        }
 
         CleanupTagsIfAny(removedTagIds);
         NotifyChanged();
@@ -170,9 +223,22 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         var tagIds = task.Tags.Select(tt => tt.TagId).ToList();
 
         var relations = Context.TaskRelations.Where(r => r.SourceTaskId == id || r.TargetTaskId == id).ToList();
+        var ruleIdsFromRelations = relations
+            .Where(r => r.RecurringRuleId.HasValue)
+            .Select(r => r.RecurringRuleId!.Value)
+            .ToHashSet();
+
         if (relations.Count != 0)
         {
             Context.TaskRelations.RemoveRange(relations);
+        }
+
+        var fixedRules = Context.RecurringRelationRules
+            .Where(rr => rr.SourceTaskId == id || rr.TargetTaskId == id || ruleIdsFromRelations.Contains(rr.Id))
+            .ToList();
+        if (fixedRules.Count != 0)
+        {
+            Context.RecurringRelationRules.RemoveRange(fixedRules);
         }
 
         GetDbSet().Remove(task);
@@ -232,10 +298,12 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         var nextDay = upToDate.Date.AddDays(1);
         return GetBaseQuery()
             .WhereActive()
-            .Where(t => !t.IsRecurring)
             .Where(t => t.PriorityEscalations.Any(e => !e.IsApplied && e.EscalationDate < nextDay))
             .ToList();
     }
+
+    public List<RecurringRelationRule> GetRecurringRelationRules() =>
+        Context.RecurringRelationRules.AsNoTracking().ToList();
 
     public List<TaskItem> GetTasksForDistribution(DateTime fromDate, DateTime toDate)
     {
@@ -533,18 +601,32 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
             }
         }
 
-        if (targetStatus == TaskStatus.Completed && task.IsRecurring && task.RecurrenceType != RecurrenceType.None)
+        if (targetStatus is TaskStatus.Completed or TaskStatus.Irrelevant
+            && task.IsRecurring
+            && task.RecurrenceType != RecurrenceType.None)
         {
             task.CompletedDate = completedDate;
+            TaskItem? createdInstance = null;
             _recurrenceService.HandleTaskCompletionRecurrence(
                 task,
                 (sourceId, start, end) => Context.Tasks.AsNoTracking().Any(t =>
                     ((t.RecurrenceSourceId.HasValue && t.RecurrenceSourceId.Value == sourceId) ||
                      (!t.RecurrenceSourceId.HasValue && t.Id == sourceId))
+                    && (t.Status == TaskStatus.Planned || t.Status == TaskStatus.Blocked || t.Status == TaskStatus.NotConfigured)
                     && (start.HasValue && end.HasValue
                         ? t.ScheduledDate.HasValue && t.ScheduledDate.Value >= start && t.ScheduledDate.Value < end
-                        : (t.Status == TaskStatus.Planned || t.Status == TaskStatus.Blocked) && !t.ScheduledDate.HasValue)),
-                Add);
+                        : !t.ScheduledDate.HasValue)),
+                newTask =>
+                {
+                    Add(newTask);
+                    createdInstance = newTask;
+                });
+
+            if (createdInstance != null)
+            {
+                RecurringSeriesHelper.TransferRecurringRelationsOnClone(Context, task, createdInstance);
+                NotifyChanged();
+            }
         }
     }
 
@@ -623,7 +705,22 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         var relation = Context.TaskRelations.Find(relationId);
         if (relation == null) return;
 
+        var ruleId = relation.RecurringRuleId;
         Context.TaskRelations.Remove(relation);
+
+        if (ruleId.HasValue)
+        {
+            var otherUses = Context.TaskRelations.Any(r => r.Id != relationId && r.RecurringRuleId == ruleId.Value);
+            if (!otherUses)
+            {
+                var rule = Context.RecurringRelationRules.Find(ruleId.Value);
+                if (rule != null)
+                {
+                    Context.RecurringRelationRules.Remove(rule);
+                }
+            }
+        }
+
         Context.SaveChanges();
         NotifyChanged();
     }
@@ -654,6 +751,10 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
 
             if (!trackedTask.PriorityId.HasValue || targetPriority.Order < currentOrder)
             {
+                if (trackedTask.BasePriorityId == null && trackedTask.PriorityId.HasValue && !trackedTask.PriorityEscalations.Any(e => e.IsApplied))
+                {
+                    trackedTask.BasePriorityId = trackedTask.PriorityId;
+                }
                 trackedTask.PriorityId = targetPriorityId;
                 trackedTask.LastChangesOn = DateTime.UtcNow;
                 changed = true;

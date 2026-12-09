@@ -1,4 +1,7 @@
+using FlowFocus.Core.Enums;
+using FlowFocus.Core.Exceptions;
 using FlowFocus.Core.Models;
+using FlowFocus.Core.Validation;
 using static FlowFocus.Blazor.EditDialogContents.Validators.TaskEditValidator;
 
 namespace FlowFocus.Blazor.EditDialogContents.Validators;
@@ -6,7 +9,7 @@ namespace FlowFocus.Blazor.EditDialogContents.Validators;
 public static class RelationValidator
 {
     public static ValidationResult ValidateRelations(IEnumerable<RelationDto>? relations, TaskItem task,
-        List<PriorityLevel> priorities)
+        List<PriorityLevel> priorities, IEnumerable<RecurringRelationRule>? existingSeriesRules = null)
     {
         List<string> errors = [];
         var relationList = relations?.Where(r => r.TargetTask != null).ToList() ?? [];
@@ -20,6 +23,45 @@ public static class RelationValidator
             {
                 errors.Add($"Задача \"{task.Title}\" не может создавать связь сама с собой.");
                 continue;
+            }
+
+            if (relation.Scope != RelationScope.InstanceOnly)
+            {
+                var dbSource = relation.Type == RelationType.BlockedBy ? targetTask : task;
+                var dbTarget = relation.Type == RelationType.BlockedBy ? task : targetTask;
+                var dbScope = relation.Type == RelationType.BlockedBy
+                    ? relation.Scope switch
+                    {
+                        RelationScope.SourceSeries => RelationScope.TargetSeries,
+                        RelationScope.TargetSeries => RelationScope.SourceSeries,
+                        _ => relation.Scope
+                    }
+                    : relation.Scope;
+
+                try
+                {
+                    TaskRelationValidator.ValidateScope(dbSource, dbTarget, dbScope);
+
+                    if (relation.Type is RelationType.Blocks or RelationType.BlockedBy && dbScope == RelationScope.BothSeries)
+                    {
+                        var sourceSeriesId = dbSource.RecurrenceSourceId ?? dbSource.Id;
+                        var targetSeriesId = dbTarget.RecurrenceSourceId ?? dbTarget.Id;
+                        if (sourceSeriesId > 0 && targetSeriesId > 0)
+                        {
+                            TaskRelationValidator.CheckCircularSeriesBlocks(sourceSeriesId, targetSeriesId, existingSeriesRules);
+                        }
+                    }
+                }
+                catch (CircularDependencyException ex)
+                {
+                    errors.Add(ex.Message);
+                    continue;
+                }
+                catch (InvalidOperationException ex)
+                {
+                    errors.Add(ex.Message);
+                    continue;
+                }
             }
 
             if (relation.Type is not (Core.Enums.RelationType.Blocks or Core.Enums.RelationType.BlockedBy)) continue;

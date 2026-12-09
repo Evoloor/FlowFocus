@@ -8,7 +8,7 @@
 | date_source | Источник даты (гибкая авто-дата, фиксированная авто-дата, ручная дата) и запланированная дата | `FlowFocus.Core/Enums/DateSource.cs`, `FlowFocus.Core/Models/TaskItem.cs` |
 | recurrence | Повторяемость задачи, расписание повторов и связь с серией | `FlowFocus.Core/Enums/RecurrenceType.cs`, `FlowFocus.Core/Models/TaskItem.cs` |
 | external_conditions | Внешние условия, способные блокировать и разблокировать задачу | `FlowFocus.Core/Models/ExternalCondition.cs`, `FlowFocus.Core/Models/TaskCondition.cs` |
-| relations | Связи между задачами (блокировки и прочие типы отношений) | `FlowFocus.Core/Models/TaskRelation.cs`, `FlowFocus.Core/Enums/RelationType.cs` |
+| relations | Связи между задачами (блокировки и прочие типы отношений, включая область действия серий) | `FlowFocus.Core/Models/TaskRelation.cs`, `FlowFocus.Core/Models/RecurringRelationRule.cs`, `FlowFocus.Core/Enums/RelationType.cs`, `FlowFocus.Core/Enums/RelationScope.cs` |
 | priority | Уровень приоритета задачи | `FlowFocus.Core/Models/PriorityLevel.cs`, `FlowFocus.Core/Models/TaskItem.cs` |
 | escalation | Отложенные правила автоматического повышения приоритета | `FlowFocus.Core/Models/PriorityEscalation.cs` |
 | subtasks | Подзадачи и суммарные оценки времени и сложности | `FlowFocus.Core/Models/SubtaskItem.cs` |

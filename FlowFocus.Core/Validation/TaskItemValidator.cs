@@ -1,3 +1,4 @@
+using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 
 namespace FlowFocus.Core.Validation;
@@ -38,6 +39,17 @@ public static class TaskItemValidator
         if (targetPriority.Order >= currentPriority.Order)
         {
             throw new InvalidOperationException("Правило повышения доступно только для более высоких приоритетов.");
+        }
+    }
+
+    public static void ValidateEscalationRecurrence(TaskItem task, PriorityEscalation escalation)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(escalation);
+
+        if (escalation.IsRecurring && (!task.IsRecurring || task.RecurrenceType != RecurrenceType.DayOfYear))
+        {
+            throw new InvalidOperationException("Ежегодное повышение приоритета доступно только для повторяющихся задач с типом «Ежегодно по дате (DOY)».");
         }
     }
 }

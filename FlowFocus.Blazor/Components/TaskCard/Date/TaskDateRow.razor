@@ -52,7 +52,8 @@
                     .Where(r => r.Type == RelationType.Blocks)
                     .Select(r => r.TargetTask)
                     .Where(t => t is { IsActive: true, ScheduledDate: not null }
-                                && t.DateSource is DateSource.Manual or DateSource.AutoFixed)
+                                && (t.DateSource == DateSource.Manual
+                                    || (t.DateSource == DateSource.AutoFixed && !t.IsRecurring && t.RecurrenceSourceId == null)))
                     .OrderBy(t => t!.ScheduledDate!.Value)
                     .Cast<TaskItem>()
                     .ToList();

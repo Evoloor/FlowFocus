@@ -15,10 +15,12 @@ public static class TaskRelationValidator
     /// Проверка допустимости создания новой связи между задачами
     /// </summary>
     public static void ValidateNewRelation(
-        TaskItem sourceTask, 
-        TaskItem targetTask, 
-        RelationType type, 
-        IEnumerable<TaskRelation>? existingRelationsGraph = null)
+        TaskItem sourceTask,
+        TaskItem targetTask,
+        RelationType type,
+        IEnumerable<TaskRelation>? existingRelationsGraph = null,
+        RelationScope scope = RelationScope.InstanceOnly,
+        IEnumerable<RecurringRelationRule>? existingSeriesRules = null)
     {
         ArgumentNullException.ThrowIfNull(sourceTask);
         ArgumentNullException.ThrowIfNull(targetTask);
@@ -29,11 +31,8 @@ public static class TaskRelationValidator
             throw new InvalidOperationException("Задача не может быть связана сама с собой.");
         }
 
-        // 1.3.3: Запрет связей с повторяющимися задачами
-        if (sourceTask.IsRecurring || targetTask.IsRecurring)
-        {
-            throw new InvalidOperationException("Блокирующие и дочерние связи с повторяющимися задачами запрещены.");
-        }
+        // Проверка области действия связи с повторяющимися задачами
+        ValidateScope(sourceTask, targetTask, scope);
 
         // 1.3.4: Лимит количества связей (15 max)
         if (sourceTask.Relations.Count >= MaxRelationsPerTask)
@@ -65,6 +64,93 @@ public static class TaskRelationValidator
         if (type == RelationType.Blocks)
         {
             CheckCircularBlocks(sourceTask, targetTask, existingRelationsGraph);
+
+            if (scope == RelationScope.BothSeries)
+            {
+                var sourceSeriesId = sourceTask.RecurrenceSourceId ?? sourceTask.Id;
+                var targetSeriesId = targetTask.RecurrenceSourceId ?? targetTask.Id;
+                if (sourceSeriesId > 0 && targetSeriesId > 0)
+                {
+                    CheckCircularSeriesBlocks(sourceSeriesId, targetSeriesId, existingSeriesRules);
+                }
+            }
+        }
+    }
+
+    public static void ValidateScope(TaskItem sourceTask, TaskItem targetTask, RelationScope scope)
+    {
+        switch (scope)
+        {
+            case RelationScope.InstanceOnly:
+                break;
+            case RelationScope.SourceSeries:
+                if (!sourceTask.IsRecurring || targetTask.IsRecurring)
+                {
+                    throw new InvalidOperationException("Связь M:1 (серия-источник) допустима только от повторяющейся задачи к обычной.");
+                }
+                break;
+            case RelationScope.TargetSeries:
+                if (sourceTask.IsRecurring || !targetTask.IsRecurring)
+                {
+                    throw new InvalidOperationException("Связь 1:M (серия-цель) допустима только от обычной задачи к повторяющейся.");
+                }
+                break;
+            case RelationScope.BothSeries:
+                if (!sourceTask.IsRecurring || !targetTask.IsRecurring)
+                {
+                    throw new InvalidOperationException("Связь M:M допустима только между двумя повторяющимися задачами.");
+                }
+
+                var sourceSeriesId = sourceTask.RecurrenceSourceId ?? sourceTask.Id;
+                var targetSeriesId = targetTask.RecurrenceSourceId ?? targetTask.Id;
+                if (sourceSeriesId > 0 && sourceSeriesId == targetSeriesId)
+                {
+                    throw new InvalidOperationException("Нельзя связывать серию повторений саму с собой.");
+                }
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(scope), scope, null);
+        }
+    }
+
+    /// <summary>
+    /// Проверка на циклический граф блокировок на уровне серий (для M:M связей)
+    /// </summary>
+    public static void CheckCircularSeriesBlocks(int sourceSeriesId, int targetSeriesId, IEnumerable<RecurringRelationRule>? seriesRules)
+    {
+        if (sourceSeriesId <= 0 || targetSeriesId <= 0) return;
+
+        if (sourceSeriesId == targetSeriesId)
+        {
+            throw new CircularDependencyException($"Обнаружен циклический граф серий: серия {sourceSeriesId} не может блокировать саму себя.");
+        }
+
+        var rules = seriesRules?.ToList() ?? [];
+        HashSet<int> visited = [];
+        Queue<int> queue = new();
+        queue.Enqueue(targetSeriesId);
+
+        while (queue.Count > 0)
+        {
+            var currentSeriesId = queue.Dequeue();
+            if (currentSeriesId == sourceSeriesId)
+            {
+                throw new CircularDependencyException($"Обнаружен циклический граф серий: связь от серии {sourceSeriesId} к серии {targetSeriesId} приведет к зацикливанию.");
+            }
+
+            if (!visited.Add(currentSeriesId)) continue;
+
+            var nextSeriesIds = rules
+                .Where(r => r.Type == RelationType.Blocks
+                            && r.Scope == RelationScope.BothSeries
+                            && r.SourceSeriesId == currentSeriesId
+                            && r.TargetSeriesId.HasValue)
+                .Select(r => r.TargetSeriesId!.Value);
+
+            foreach (var nextId in nextSeriesIds)
+            {
+                queue.Enqueue(nextId);
+            }
         }
     }
 

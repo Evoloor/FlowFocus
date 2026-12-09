@@ -6,4 +6,5 @@ public class EscalationDto
     public int TargetPriorityId { get; set; }
     public DateTime? EscalationDate { get; set; }
     public bool IsApplied { get; set; }
+    public bool IsRecurring { get; set; }
 }

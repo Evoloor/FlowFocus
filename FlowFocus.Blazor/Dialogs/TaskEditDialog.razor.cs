@@ -179,14 +179,23 @@ public partial class TaskEditDialog
         {
             Id = r.Id,
             Type = r.Type,
-            TargetTask = r.TargetTask
+            TargetTask = r.TargetTask,
+            Scope = r.Scope,
+            RecurringRuleId = r.RecurringRuleId
         });
 
         var incoming = (source?.InverseRelations ?? []).Select(r => new RelationDto
         {
             Id = r.Id,
             Type = r.Type == RelationType.Blocks ? RelationType.BlockedBy : r.Type,
-            TargetTask = r.SourceTask
+            TargetTask = r.SourceTask,
+            Scope = r.Scope switch
+            {
+                RelationScope.SourceSeries => RelationScope.TargetSeries,
+                RelationScope.TargetSeries => RelationScope.SourceSeries,
+                _ => r.Scope
+            },
+            RecurringRuleId = r.RecurringRuleId
         });
 
         _relations = outgoing.Concat(incoming)
@@ -204,7 +213,8 @@ public partial class TaskEditDialog
                 Id = pe.Id,
                 TargetPriorityId = pe.TargetPriorityId,
                 EscalationDate = pe.EscalationDate,
-                IsApplied = pe.IsApplied
+                IsApplied = pe.IsApplied,
+                IsRecurring = pe.IsRecurring
             });
         }
     }
@@ -451,6 +461,11 @@ public partial class TaskEditDialog
                 _task.Status = TaskStatus.Planned;
             }
 
+            if (PriorityChanged())
+            {
+                _task.BasePriorityId = _task.PriorityId;
+            }
+
             _task.Tags = _selectedTags.Select(tag => new TaskTag
             {
                 TagId = tag.Id,
@@ -498,31 +513,6 @@ public partial class TaskEditDialog
 
                     return si;
                 }).ToList();
-
-            if (_task.IsRecurring)
-            {
-                if (ExistingTask is { Id: > 0 })
-                {
-                    var existing = TaskRepo.GetById(ExistingTask.Id);
-                    if (existing?.Relations != null)
-                    {
-                        foreach (var rel in existing.Relations.Where(rel => !_relationsToRemove.Contains(rel.Id)))
-                        {
-                            _relationsToRemove.Add(rel.Id);
-                        }
-                    }
-                }
-                _relations.Clear();
-            }
-
-            var relationsToRecurringTargets = _relations.Where(r => r.TargetTask is { IsRecurring: true }).ToList();
-            if (relationsToRecurringTargets.Any())
-            {
-                var titles = relationsToRecurringTargets.Select(r => r.TargetTask!.Title).Where(t => !string.IsNullOrWhiteSpace(t)).Take(5).ToList();
-                var message = titles.Any() ? $"Связи с повторяющимися задачами удалены: {string.Join(", ", titles)}" : "Некоторые связи с повторяющимися задачами удалены";
-                Snackbar.Add(message, Severity.Warning);
-                _relations.RemoveAll(r => r.TargetTask is { IsRecurring: true });
-            }
 
             var (outgoingRelations, incomingRelations) = RelationModule.SyncRelationsToTask(_relations, _task, existingTracked);
             _task.Relations = outgoingRelations;
@@ -643,6 +633,18 @@ public partial class TaskEditDialog
         {
             var wasManual = _task.DateSource == DateSource.Manual;
             _task.ResetRecurrence();
+            foreach (var rel in _relations)
+            {
+                if (rel.Scope != RelationScope.InstanceOnly)
+                {
+                    rel.Scope = RelationScope.InstanceOnly;
+                    rel.RecurringRuleId = null;
+                }
+            }
+            foreach (var esc in _escalations)
+            {
+                esc.IsRecurring = false;
+            }
             if (!wasManual)
             {
                 _scheduledDate = null;
@@ -665,7 +667,11 @@ public partial class TaskEditDialog
         var escalationValidation = TaskEditValidator.ValidateEscalations(_escalations, _task, _priorities);
         if (!escalationValidation.IsValid) errors.AddRange(escalationValidation.Errors);
 
-        var relationValidation = TaskEditValidator.ValidateRelations(_relations, _task, _priorities);
+        var relationValidation = TaskEditValidator.ValidateRelations(
+            _relations,
+            _task,
+            _priorities,
+            TaskRepo.GetRecurringRelationRules() ?? []);
         if (!relationValidation.IsValid) errors.AddRange(relationValidation.Errors);
 
         var subtaskValidation = TaskEditValidator.ValidateSubtasks(_task, _subtasks, _priorities, TaskRepo);

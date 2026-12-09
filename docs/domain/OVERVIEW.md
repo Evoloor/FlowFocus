@@ -6,7 +6,7 @@
 
 ## Покрытие
 
-- Осей: **10**, движков: **8**, правил (`RULE-*`): **1**
+- Осей: **10**, движков: **8**, правил (`RULE-*`): **6**
 - Пары (`Ось × Ось`): **45/45** разобрано (`0` tbd)
 - Движки (`Движок × Ось`): **80/80** разобрано (`0` tbd)
 
@@ -16,13 +16,13 @@
 
 | Ось | status | date_source | recurrence | external_conditions | relations | priority | escalation | subtasks | daily_limits | todo_day |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **status** | — | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | · |
-| **date_source** | ⚡ | — | ⚡ | ⚡ | ⚡ | ⚡ | · | · | ⚡ | ⚡ |
-| **recurrence** | ⚡ | ⚡ | — | ⚡ | [✗¹](rules/invariants.md#rule-val-rec-rel) | · | ⚡ | ⚡ | · | ⚡ |
+| **status** | — | ⚡ | [⚡¹](rules/invariants.md#rule-rec-irrelevant-skip) | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | ⚡ | · |
+| **date_source** | ⚡ | — | [⚡¹](rules/invariants.md#rule-rec-doy-anchor) | ⚡ | ⚡ | ⚡ | · | · | ⚡ | ⚡ |
+| **recurrence** | [⚡¹](rules/invariants.md#rule-rec-irrelevant-skip) | [⚡¹](rules/invariants.md#rule-rec-doy-anchor) | — | ⚡ | [⚡²](pairs.md) | [·¹](rules/invariants.md#rule-rec-base-priority) | [⚡²](pairs.md) | ⚡ | · | ⚡ |
 | **external_conditions** | ⚡ | ⚡ | ⚡ | — | · | · | · | · | · | · |
-| **relations** | ⚡ | ⚡ | [✗¹](rules/invariants.md#rule-val-rec-rel) | · | — | ⚡ | ⚡ | · | · | · |
-| **priority** | ⚡ | ⚡ | · | · | ⚡ | — | ⚡ | · | ⚡ | · |
-| **escalation** | ⚡ | · | ⚡ | · | ⚡ | ⚡ | — | · | · | ⚡ |
+| **relations** | ⚡ | ⚡ | [⚡²](pairs.md) | · | — | ⚡ | ⚡ | · | · | · |
+| **priority** | ⚡ | ⚡ | [·¹](rules/invariants.md#rule-rec-base-priority) | · | ⚡ | — | ⚡ | · | ⚡ | · |
+| **escalation** | ⚡ | · | [⚡²](pairs.md) | · | ⚡ | ⚡ | — | · | · | ⚡ |
 | **subtasks** | ⚡ | · | ⚡ | · | · | · | · | — | ⚡ | · |
 | **daily_limits** | ⚡ | ⚡ | · | · | · | ⚡ | · | ⚡ | — | ⚡ |
 | **todo_day** | · | ⚡ | ⚡ | · | · | · | ⚡ | · | ⚡ | — |
@@ -35,11 +35,11 @@
 
 | Движок | status | date_source | recurrence | external_conditions | relations | priority | escalation | subtasks | daily_limits | todo_day |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **date_normalizer** | R | M | M | R | · | · | · | · | · | R |
+| **date_normalizer** | R | M | [M²](engines/date_normalizer.md#матрица-осей) | R | [M¹](rules/invariants.md#rule-rec-rel-sync) | · | [M¹](rules/invariants.md#rule-rec-esc-modes) | · | · | R |
 | **distribution** | R | M | R | R | R | R | · | R | R | R |
-| **priority_escalation** | M | · | R | R | R | M | M | · | · | R |
+| **priority_escalation** | M | · | [R¹](rules/invariants.md#rule-rec-esc-modes) | R | R | [M¹](rules/invariants.md#rule-rec-base-priority) | M | · | · | R |
 | **procrastination** | · | · | · | · | · | R | · | · | R | · |
-| **recurrence_service** | M | M | R | R | · | R | R | M | · | R |
-| **relation_normalizer** | M | · | · | R | M | · | M | M | · | · |
+| **recurrence_service** | [M¹](rules/invariants.md#rule-rec-irrelevant-skip) | [M¹](rules/invariants.md#rule-rec-doy-anchor) | [R¹](rules/invariants.md#rule-rec-doy-anchor) | R | [M¹](rules/invariants.md#rule-rec-rel-sync) | [R¹](rules/invariants.md#rule-rec-base-priority) | [M¹](rules/invariants.md#rule-rec-esc-modes) | M | · | R |
+| **relation_normalizer** | M | · | [M¹](rules/invariants.md#rule-rec-rel-sync) | R | [M¹](rules/invariants.md#rule-rec-rel-sync) | · | M | M | · | · |
 | **status_calculator** | R | · | · | R | R | · | · | · | · | · |
-| **validation** | R | R | [R¹](rules/invariants.md#rule-val-rec-rel) | · | [R¹](rules/invariants.md#rule-val-rec-rel) | R | R | R | R | · |
+| **validation** | R | R | [R²](engines/validation.md#матрица-осей) | · | [R¹](rules/invariants.md#rule-rec-rel-scopes) | R | [R¹](rules/invariants.md#rule-rec-esc-modes) | R | R | · |

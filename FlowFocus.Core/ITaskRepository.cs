@@ -85,8 +85,11 @@ public interface ITaskRepository : IRepository<TaskItem>
     /// <summary>Получить все активные задачи (Planned, Blocked) с загруженными связями</summary>
     List<TaskItem> GetActiveTasks();
 
-    /// <summary>Получить активные не-повторяющиеся задачи с неприменёнными эскалациями до указанной даты включительно</summary>
+    /// <summary>Получить активные задачи с неприменёнными эскалациями до указанной даты включительно</summary>
     List<TaskItem> GetTasksWithPendingEscalations(DateTime upToDate);
+
+    /// <summary>Получить все правила серийных связей (M:1, 1:M, M:M)</summary>
+    List<RecurringRelationRule> GetRecurringRelationRules();
 
     /// <summary>Получить задачи для алгоритма распределения (активные + завершённые за окно дней)</summary>
     List<TaskItem> GetTasksForDistribution(DateTime fromDate, DateTime toDate);

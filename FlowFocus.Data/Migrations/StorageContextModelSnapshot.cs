@@ -65,6 +65,11 @@ namespace FlowFocus.Data.Migrations
                     b.Property<bool>("IsApplied")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsRecurring")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime>("LastChangesOn")
                         .HasColumnType("TEXT");
 
@@ -150,6 +155,52 @@ namespace FlowFocus.Data.Migrations
                             Name = "Фоновый",
                             Order = 5
                         });
+                });
+
+            modelBuilder.Entity("FlowFocus.Core.Models.RecurringRelationRule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastChangesOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("LastLinkedSourceTaskId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("LastLinkedTargetTaskId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Scope")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SourceSeriesId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SourceTaskId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TargetSeriesId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TargetTaskId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceSeriesId");
+
+                    b.HasIndex("SourceTaskId");
+
+                    b.HasIndex("TargetSeriesId");
+
+                    b.HasIndex("TargetTaskId");
+
+                    b.ToTable("RecurringRelationRules");
                 });
 
             modelBuilder.Entity("FlowFocus.Core.Models.SubtaskItem", b =>
@@ -272,6 +323,9 @@ namespace FlowFocus.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("BasePriorityId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("CompletedDate")
                         .HasColumnType("TEXT");
 
@@ -309,7 +363,13 @@ namespace FlowFocus.Data.Migrations
                     b.Property<int?>("PriorityId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("RecurrenceDay")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("RecurrenceInterval")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("RecurrenceMonth")
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("RecurrenceSourceId")
@@ -359,6 +419,14 @@ namespace FlowFocus.Data.Migrations
                     b.Property<DateTime>("LastChangesOn")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("RecurringRuleId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Scope")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("SourceTaskId")
                         .HasColumnType("INTEGER");
 
@@ -369,6 +437,8 @@ namespace FlowFocus.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RecurringRuleId");
 
                     b.HasIndex("SourceTaskId");
 
@@ -468,6 +538,23 @@ namespace FlowFocus.Data.Migrations
                     b.Navigation("TargetPriority");
 
                     b.Navigation("Task");
+                });
+
+            modelBuilder.Entity("FlowFocus.Core.Models.RecurringRelationRule", b =>
+                {
+                    b.HasOne("FlowFocus.Core.Models.TaskItem", "SourceTask")
+                        .WithMany()
+                        .HasForeignKey("SourceTaskId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("FlowFocus.Core.Models.TaskItem", "TargetTask")
+                        .WithMany()
+                        .HasForeignKey("TargetTaskId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("SourceTask");
+
+                    b.Navigation("TargetTask");
                 });
 
             modelBuilder.Entity("FlowFocus.Core.Models.SubtaskItem", b =>

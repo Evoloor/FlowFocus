@@ -61,21 +61,38 @@ public class ValidationTests : IntegrationTestBase
     }
 
     /// <summary>
-    /// Verifies that linking relations to a recurring task throws a validation exception.
+    /// Verifies that InstanceOnly relations are allowed on recurring tasks while mismatched series scopes throw validation exceptions.
     /// </summary>
     [Fact]
-    public void SelectRecurringTaskAsRelation_ThrowsValidationError()
+    public void SelectRecurringTaskAsRelation_ValidatesByRelationScope()
     {
         // Arrange
-        var taskA = new TaskItemBuilder().WithId(1).WithTitle("Regular Task").Build();
-        var taskB = new TaskItemBuilder().WithId(2).WithTitle("Recurring Task").WithRecurrence(type: RecurrenceType.EveryN).Build();
+        var regularTask = new TaskItemBuilder().WithId(1).WithTitle("Regular Task").Build();
+        var recurringTask = new TaskItemBuilder().WithId(2).WithTitle("Recurring Task").WithRecurrence(type: RecurrenceType.EveryN).Build();
 
-        // Act
-        var act = () => TaskRelationValidator.ValidateNewRelation(sourceTask: taskA, targetTask: taskB, type: RelationType.Blocks);
+        // Act & Assert: 1:1 (InstanceOnly) разрешено
+        var actInstanceOnly = () => TaskRelationValidator.ValidateNewRelation(
+            sourceTask: regularTask,
+            targetTask: recurringTask,
+            type: RelationType.Blocks,
+            scope: RelationScope.InstanceOnly);
+        actInstanceOnly.Should().NotThrow();
 
-        // Assert
-        act.Should().Throw<InvalidOperationException>()
-           .WithMessage(expectedWildcardPattern: "*повторяющимися задачами запрещены*");
+        // Act & Assert: SourceSeries (M:1) запрещено, если источник не является повтором
+        var actInvalidSourceSeries = () => TaskRelationValidator.ValidateNewRelation(
+            sourceTask: regularTask,
+            targetTask: recurringTask,
+            type: RelationType.Blocks,
+            scope: RelationScope.SourceSeries);
+        actInvalidSourceSeries.Should().Throw<InvalidOperationException>();
+
+        // Act & Assert: BothSeries (M:M) запрещено, если одна из задач не повторяющаяся
+        var actInvalidBothSeries = () => TaskRelationValidator.ValidateNewRelation(
+            sourceTask: regularTask,
+            targetTask: recurringTask,
+            type: RelationType.Blocks,
+            scope: RelationScope.BothSeries);
+        actInvalidBothSeries.Should().Throw<InvalidOperationException>();
     }
 
     /// <summary>

@@ -25,4 +25,7 @@ public class PriorityEscalation : IAuditEntity
 
     /// <summary>Применено ли уже повышение</summary>
     public bool IsApplied { get; set; }
+
+    /// <summary>Календарное (ежегодное) повышение для повторяющихся задач типа DayOfYear</summary>
+    public bool IsRecurring { get; set; }
 }

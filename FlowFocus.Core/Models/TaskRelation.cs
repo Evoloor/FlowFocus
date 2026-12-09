@@ -25,4 +25,10 @@ public class TaskRelation : IAuditEntity
 
     /// <summary>Тип связи</summary>
     public RelationType Type { get; set; }
+
+    /// <summary>Область действия связи (1:1, M:1, 1:M, M:M)</summary>
+    public RelationScope Scope { get; set; } = RelationScope.InstanceOnly;
+
+    /// <summary>ID правила серийной связи, если связь поддерживается между повторами</summary>
+    public int? RecurringRuleId { get; set; }
 }

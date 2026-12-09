@@ -47,7 +47,9 @@ public static class TaskDateNormalizer
         {
             foreach (var task in recurrenceDetachedTasks)
             {
+                var oldSeriesId = task.RecurrenceSourceId ?? task.Id;
                 task.ResetRecurrence();
+                RecurringSeriesHelper.CleanupDetachedRecurrence(context, task, oldSeriesId);
                 task.LastChangesOn = DateTime.UtcNow;
             }
             hasChanges = true;
@@ -120,13 +122,20 @@ public static class TaskDateNormalizer
             hasChanges = true;
         }
 
-        // Собираем из базы завершённые задачи для анализа серии повторений без N+1 запросов
+        // Собираем из базы завершённые и пропущенные (Irrelevant) задачи для анализа серии повторений без N+1 запросов
         var lastCompletedDates = context.Tasks
             .AsNoTracking()
             .Where(t => t.Status == TaskStatus.Completed && t.CompletedDate != null)
             .ToList()
             .GroupBy(t => t.RecurrenceSourceId ?? t.Id)
             .ToDictionary(g => g.Key, g => g.Max(t => t.CompletedDate!.Value));
+
+        var skippedSeriesIds = context.Tasks
+            .AsNoTracking()
+            .Where(t => t.Status == TaskStatus.Irrelevant)
+            .ToList()
+            .GroupBy(t => t.RecurrenceSourceId ?? t.Id)
+            .ToDictionary(g => g.Key, g => g.Max(t => t.LastChangesOn));
 
         var activeRecurringTasks = activeTasks
             .Where(t => t.IsRecurring)
@@ -137,17 +146,51 @@ public static class TaskDateNormalizer
         foreach (var task in activeRecurringTasks)
         {
             var sourceId = task.RecurrenceSourceId ?? task.Id;
-            DateTime? nextDate = null;
+            DateTime targetDate;
 
-            if (lastCompletedDates.TryGetValue(sourceId, out var lastCompleted))
+            if (task.RecurrenceType is RecurrenceType.DayOfYear or RecurrenceType.WeekDays)
             {
-                nextDate = recurrenceService.CalculateNextRecurrenceDateFromBase(task, lastCompleted);
+                if (task.ScheduledDate.HasValue)
+                {
+                    targetDate = task.ScheduledDate.Value.Date < todayDt.Date
+                        ? todayDt
+                        : task.ScheduledDate.Value.Date;
+                }
+                else if (lastCompletedDates.TryGetValue(sourceId, out var lastCompleted))
+                {
+                    var nextDate = recurrenceService.CalculateNextRecurrenceDateFromBase(task, lastCompleted);
+                    targetDate = (nextDate == null || nextDate.Value.Date <= todayDt.Date)
+                        ? todayDt
+                        : nextDate.Value.Date;
+                }
+                else
+                {
+                    var nextDate = recurrenceService.CalculateNextRecurrenceDateFromBase(task, todayDt.AddDays(-1));
+                    targetDate = nextDate?.Date ?? todayDt;
+                }
             }
+            else if (task.ScheduledDate.HasValue
+                     && task.ScheduledDate.Value.Date > todayDt.Date
+                     && skippedSeriesIds.TryGetValue(sourceId, out var lastSkippedAt)
+                     && (!lastCompletedDates.TryGetValue(sourceId, out var lastComp) || lastSkippedAt >= lastComp))
+            {
+                // Предыдущий экземпляр был пропущен (Irrelevant): сохраняем уже назначенную будущую дату повтора
+                targetDate = task.ScheduledDate.Value.Date;
+            }
+            else
+            {
+                DateTime? nextDate = null;
 
-            // Если задача не выполнялась вовсе или рассчитанный очередной срок <= today, значит просрочена/должна выполняться сегодня
-            var targetDate = (nextDate == null || nextDate.Value.Date <= todayDt.Date)
-                ? todayDt
-                : nextDate.Value.Date;
+                if (lastCompletedDates.TryGetValue(sourceId, out var lastCompleted))
+                {
+                    nextDate = recurrenceService.CalculateNextRecurrenceDateFromBase(task, lastCompleted);
+                }
+
+                // Если задача не выполнялась вовсе или рассчитанный очередной срок <= today, значит просрочена/должна выполняться сегодня
+                targetDate = (nextDate == null || nextDate.Value.Date <= todayDt.Date)
+                    ? todayDt
+                    : nextDate.Value.Date;
+            }
 
             if (task.ScheduledDate != targetDate || task.DateSource != DateSource.AutoFixed)
             {

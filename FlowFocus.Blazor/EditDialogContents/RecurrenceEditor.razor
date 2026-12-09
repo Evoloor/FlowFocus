@@ -13,6 +13,7 @@
                     <MudSelect T="RecurrenceChoice" Value="_choice" Label="Тип" Dense="true" ValueChanged="OnChoiceChanged">
                         <MudSelectItem Value="RecurrenceChoice.EveryN">Каждые N</MudSelectItem>
                         <MudSelectItem Value="RecurrenceChoice.Weekly">По дням недели</MudSelectItem>
+                        <MudSelectItem Value="RecurrenceChoice.DayOfYear">Ежегодная дата (DOY)</MudSelectItem>
                     </MudSelect>
                 </MudItem>
 
@@ -32,6 +33,25 @@
                                 <MudSelectItem Value="RecurrenceUnit.Days">дней</MudSelectItem>
                                 <MudSelectItem Value="RecurrenceUnit.Months">месяцев</MudSelectItem>
                                 <MudSelectItem Value="RecurrenceUnit.Years">лет</MudSelectItem>
+                            </MudSelect>
+                        </div>
+                    }
+                    else if (_choice == RecurrenceChoice.DayOfYear)
+                    {
+                        <div class="d-flex align-center gap-2">
+                            <MudNumericField T="int" Value="_doyDay"
+                                             Min="1" Max="@MaxDaysInSelectedMonth"
+                                             Variant="Variant.Outlined"
+                                             Margin="Margin.Dense"
+                                             Label="День"
+                                             Style="width: 100px"
+                                             ValueChanged="OnDoyDayChanged" />
+
+                            <MudSelect T="int" Value="_doyMonth" Label="Месяц" Dense="true" ValueChanged="OnDoyMonthChanged" Style="width: 160px">
+                                @foreach (var m in Months)
+                                {
+                                    <MudSelectItem Value="@m.Number">@m.Name</MudSelectItem>
+                                }
                             </MudSelect>
                         </div>
                     }
@@ -66,11 +86,13 @@
     [Parameter]
     public EventCallback<bool> OnRecurringChanged { get; set; }
 
-    public enum RecurrenceChoice { EveryN, Weekly }
+    public enum RecurrenceChoice { EveryN, Weekly, DayOfYear }
 
     private RecurrenceChoice _choice = RecurrenceChoice.EveryN;
     private RecurrenceUnit _unit = RecurrenceUnit.Days;
     private int? _interval = 1;
+    private int _doyMonth = DateTime.Today.Month;
+    private int _doyDay = DateTime.Today.Day;
 
     // Локальная переменная для привязки чекбокса.
     private bool _isRecurringLocal;
@@ -79,6 +101,15 @@
     [
         ("Пн", 1), ("Вт", 2), ("Ср", 4), ("Чт", 8), ("Пт", 16), ("Сб", 32), ("Вс", 64)
     ];
+
+    private static readonly (int Number, string Name)[] Months =
+    [
+        (1, "Январь"), (2, "Февраль"), (3, "Март"), (4, "Апрель"),
+        (5, "Май"), (6, "Июнь"), (7, "Июль"), (8, "Август"),
+        (9, "Сентябрь"), (10, "Октябрь"), (11, "Ноябрь"), (12, "Декабрь")
+    ];
+
+    private int MaxDaysInSelectedMonth => DateTime.DaysInMonth(2024, Math.Clamp(_doyMonth, 1, 12));
 
     protected override void OnParametersSet()
     {
@@ -95,6 +126,14 @@
             {
                 _choice = RecurrenceChoice.Weekly;
                 _interval = null;
+            }
+            else if (Task.RecurrenceType == RecurrenceType.DayOfYear)
+            {
+                _choice = RecurrenceChoice.DayOfYear;
+                _interval = null;
+                var fallback = Task.ScheduledDate ?? DateTime.Today;
+                _doyMonth = Task.RecurrenceMonth is >= 1 and <= 12 ? Task.RecurrenceMonth.Value : fallback.Month;
+                _doyDay = Task.RecurrenceDay is >= 1 and <= 31 ? Math.Min(Task.RecurrenceDay.Value, MaxDaysInSelectedMonth) : fallback.Day;
             }
             else
             {
@@ -138,6 +177,8 @@
         {
             Task.RecurrenceType = RecurrenceType.WeekDays;
             Task.RecurrenceInterval = null;
+            Task.RecurrenceMonth = null;
+            Task.RecurrenceDay = null;
             if ((Task.RecurrenceWeekDays ?? 0) == 0)
             {
                 var dow = (Task.ScheduledDate ?? DateTime.Today).DayOfWeek;
@@ -145,10 +186,45 @@
                 Task.RecurrenceWeekDays = mask;
             }
         }
+        else if (_choice == RecurrenceChoice.DayOfYear)
+        {
+            var fallback = Task.ScheduledDate ?? DateTime.Today;
+            _doyMonth = Task.RecurrenceMonth is >= 1 and <= 12 ? Task.RecurrenceMonth.Value : fallback.Month;
+            _doyDay = Task.RecurrenceDay is >= 1 and <= 31 ? Math.Min(Task.RecurrenceDay.Value, MaxDaysInSelectedMonth) : fallback.Day;
+            ApplyDayOfYearToTask();
+        }
         else
         {
             ApplyEveryNToTask();
         }
+    }
+
+    private void OnDoyDayChanged(int day)
+    {
+        _doyDay = Math.Clamp(day, 1, MaxDaysInSelectedMonth);
+        if (_choice == RecurrenceChoice.DayOfYear)
+        {
+            ApplyDayOfYearToTask();
+        }
+    }
+
+    private void OnDoyMonthChanged(int month)
+    {
+        _doyMonth = Math.Clamp(month, 1, 12);
+        _doyDay = Math.Clamp(_doyDay, 1, MaxDaysInSelectedMonth);
+        if (_choice == RecurrenceChoice.DayOfYear)
+        {
+            ApplyDayOfYearToTask();
+        }
+    }
+
+    private void ApplyDayOfYearToTask()
+    {
+        Task.RecurrenceType = RecurrenceType.DayOfYear;
+        Task.RecurrenceInterval = null;
+        Task.RecurrenceWeekDays = null;
+        Task.RecurrenceMonth = _doyMonth;
+        Task.RecurrenceDay = _doyDay;
     }
 
     private void OnIntervalChanged(int? value)
@@ -174,6 +250,8 @@
         Task.RecurrenceType = RecurrenceType.EveryN;
         Task.RecurrenceUnit = _unit;
         Task.RecurrenceInterval = (_interval == null || _interval <= 0) ? 1 : _interval;
+        Task.RecurrenceMonth = null;
+        Task.RecurrenceDay = null;
     }
 
     private bool IsWeekDaySelected(int dayValue)
@@ -200,6 +278,11 @@
         if (_choice == RecurrenceChoice.Weekly)
         {
             return RecurrenceFormatHelper.FormatWeekDays(Task.RecurrenceWeekDays ?? 0);
+        }
+
+        if (_choice == RecurrenceChoice.DayOfYear)
+        {
+            return RecurrenceFormatHelper.FormatDayOfYear(_doyMonth, _doyDay);
         }
 
         return RecurrenceFormatHelper.FormatEveryN(_unit, _interval ?? 1);

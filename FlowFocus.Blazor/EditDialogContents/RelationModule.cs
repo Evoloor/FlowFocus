@@ -7,8 +7,7 @@ public static class RelationModule
 {
     public static (List<TaskRelation> Outgoing, List<TaskRelation> Incoming) SyncRelationsToTask(List<RelationDto> dtos, TaskItem task, TaskItem? existingTask)
     {
-        // Отбрасываем невалидные записи: нет цели или цель является повторяющейся задачей (нельзя ссылаться на recurring)
-        var validRelations = dtos.Where(r => r.TargetTask is not null && !r.TargetTask.IsRecurring).ToList();
+        var validRelations = dtos.Where(r => r.TargetTask is not null).ToList();
         var existingRelationsSource = existingTask?.Relations ?? [];
         var existingRelationsInverse = existingTask?.InverseRelations ?? [];
 
@@ -73,6 +72,8 @@ public static class RelationModule
                     int finalSourceId;
                     int finalTargetId;
                     RelationType finalType;
+                    var effectiveIsIncoming = existingInInverse != null || isIncoming;
+                    var mappedScope = MapScopeForDb(dto.Scope, effectiveIsIncoming);
 
                     if (existingInInverse != null)
                     {
@@ -92,12 +93,18 @@ public static class RelationModule
                         continue;
                     }
 
+                    var finalSourceRecurring = effectiveIsIncoming ? dto.TargetTask!.IsRecurring : task.IsRecurring;
+                    var finalTargetRecurring = effectiveIsIncoming ? task.IsRecurring : dto.TargetTask!.IsRecurring;
+                    mappedScope = NormalizeScope(mappedScope, finalSourceRecurring, finalTargetRecurring);
+
                     TaskRelation updatedRelation = new()
                     {
                         Id = existing.Id,
                         SourceTaskId = finalSourceId,
                         TargetTaskId = finalTargetId,
                         Type = finalType,
+                        Scope = mappedScope,
+                        RecurringRuleId = mappedScope == RelationScope.InstanceOnly ? null : (dto.RecurringRuleId ?? existing.RecurringRuleId),
                         LastChangesOn = DateTime.UtcNow
                     };
 
@@ -110,12 +117,19 @@ public static class RelationModule
                 }
             }
 
+            var newScope = MapScopeForDb(dto.Scope, isIncoming);
+            var newSourceRecurring = isIncoming ? dto.TargetTask!.IsRecurring : task.IsRecurring;
+            var newTargetRecurring = isIncoming ? task.IsRecurring : dto.TargetTask!.IsRecurring;
+            newScope = NormalizeScope(newScope, newSourceRecurring, newTargetRecurring);
+
             // Добавляем новую запись
             TaskRelation newRelation = new()
             {
                 SourceTaskId = dbSourceId,
                 TargetTaskId = dbTargetId,
                 Type = dbType,
+                Scope = newScope,
+                RecurringRuleId = newScope == RelationScope.InstanceOnly ? null : dto.RecurringRuleId,
                 LastChangesOn = DateTime.UtcNow
             };
 
@@ -127,4 +141,22 @@ public static class RelationModule
 
         return (outgoingRelations, incomingRelations);
     }
+
+    private static RelationScope MapScopeForDb(RelationScope uiScope, bool isIncoming) =>
+        !isIncoming
+            ? uiScope
+            : uiScope switch
+            {
+                RelationScope.SourceSeries => RelationScope.TargetSeries,
+                RelationScope.TargetSeries => RelationScope.SourceSeries,
+                _ => uiScope
+            };
+
+    private static RelationScope NormalizeScope(RelationScope scope, bool sourceIsRecurring, bool targetIsRecurring) => scope switch
+    {
+        RelationScope.SourceSeries when sourceIsRecurring && !targetIsRecurring => RelationScope.SourceSeries,
+        RelationScope.TargetSeries when !sourceIsRecurring && targetIsRecurring => RelationScope.TargetSeries,
+        RelationScope.BothSeries when sourceIsRecurring && targetIsRecurring => RelationScope.BothSeries,
+        _ => RelationScope.InstanceOnly
+    };
 }

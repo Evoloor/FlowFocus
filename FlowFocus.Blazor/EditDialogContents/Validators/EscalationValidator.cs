@@ -17,6 +17,11 @@ public static class EscalationValidator
             errors.Add("Укажите дату повышения приоритета.");
         }
 
+        if (allEscalations.Any(e => e.IsRecurring && (!task.IsRecurring || task.RecurrenceType != Core.Enums.RecurrenceType.DayOfYear)))
+        {
+            errors.Add("Ежегодное повышение приоритета доступно только для повторяющихся задач с типом «Ежегодно по дате (DOY)».");
+        }
+
         var activeEscalations = allEscalations
             .Where(e => !e.IsApplied && e.EscalationDate != null)
             .OrderBy(e => e.EscalationDate)

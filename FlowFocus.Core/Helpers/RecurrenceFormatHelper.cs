@@ -28,6 +28,7 @@ public static class RecurrenceFormatHelper
         {
             RecurrenceType.EveryN => FormatEveryN(task.RecurrenceUnit, task.RecurrenceInterval ?? 1),
             RecurrenceType.WeekDays => FormatWeekDays(task.RecurrenceWeekDays ?? 0),
+            RecurrenceType.DayOfYear => FormatDayOfYear(task.RecurrenceMonth, task.RecurrenceDay),
             _ => string.Empty
         };
     }
@@ -82,5 +83,13 @@ public static class RecurrenceFormatHelper
         }
 
         return string.Join(", ", selected.Select(d => d.ShortName));
+    }
+
+    public static string FormatDayOfYear(int? month, int? day)
+    {
+        if (month is not int m || m is < 1 or > 12 || day is not int d || d is < 1 or > 31)
+            return "Ежегодно по дате";
+
+        return $"Ежегодно {d:00}.{m:00}";
     }
 }

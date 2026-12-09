@@ -12,8 +12,8 @@ public static class TaskEditValidator
         EscalationValidator.ValidateEscalations(escalations, task, priorities);
 
     public static ValidationResult ValidateRelations(IEnumerable<RelationDto>? relations, TaskItem task,
-        List<PriorityLevel> priorities) =>
-        RelationValidator.ValidateRelations(relations, task, priorities);
+        List<PriorityLevel> priorities, IEnumerable<RecurringRelationRule>? existingSeriesRules = null) =>
+        RelationValidator.ValidateRelations(relations, task, priorities, existingSeriesRules);
 
     public static ValidationResult ValidateSubtasks(
         TaskItem task,

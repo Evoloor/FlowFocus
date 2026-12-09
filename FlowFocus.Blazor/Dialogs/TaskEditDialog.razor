@@ -139,16 +139,8 @@
 
                             @* Связи *@
                             <MudItem xs="12">
-                                <fieldset disabled="@_task.IsRecurring" style="border:none;padding:0">
-                                    <RelationsEditor Relations="_relations" AvailableTasks="_availableTasks" EditingTask="_task"
-                                                     OnRemoveRequested="@OnRelationRemoveRequested"/>
-                                    @if (_task.IsRecurring)
-                                    {
-                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                            Связи недоступны для повторяющихся задач — они будут удалены при сохранении.
-                                        </MudText>
-                                    }
-                                </fieldset>
+                                <RelationsEditor Relations="_relations" AvailableTasks="_availableTasks" EditingTask="_task"
+                                                 OnRemoveRequested="@OnRelationRemoveRequested"/>
                             </MudItem>
 
                             @* Повторение *@

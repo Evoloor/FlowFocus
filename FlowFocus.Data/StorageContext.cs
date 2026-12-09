@@ -13,6 +13,7 @@ public class StorageContext : DbContext
     public DbSet<ExternalCondition> ExternalConditions { get; set; } = null!;
     public DbSet<TaskCondition> TaskConditions { get; set; } = null!;
     public DbSet<TaskRelation> TaskRelations { get; set; } = null!;
+    public DbSet<RecurringRelationRule> RecurringRelationRules { get; set; } = null!;
     public DbSet<PriorityEscalation> PriorityEscalations { get; set; } = null!;
     public DbSet<UserSettings> Settings { get; set; } = null!;
 
@@ -138,6 +139,26 @@ public class StorageContext : DbContext
         modelBuilder.Entity<TaskRelation>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.Scope).HasDefaultValue(Core.Enums.RelationScope.InstanceOnly);
+            entity.HasIndex(e => e.RecurringRuleId);
+        });
+
+        // RecurringRelationRule
+        modelBuilder.Entity<RecurringRelationRule>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.SourceSeriesId);
+            entity.HasIndex(e => e.TargetSeriesId);
+
+            entity.HasOne(e => e.SourceTask)
+                .WithMany()
+                .HasForeignKey(e => e.SourceTaskId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.TargetTask)
+                .WithMany()
+                .HasForeignKey(e => e.TargetTaskId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         // TaskTag
@@ -187,6 +208,7 @@ public class StorageContext : DbContext
         modelBuilder.Entity<PriorityEscalation>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.IsRecurring).HasDefaultValue(false);
 
             entity.HasOne(e => e.TargetPriority)
                 .WithMany()

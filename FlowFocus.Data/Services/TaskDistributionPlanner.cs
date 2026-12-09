@@ -62,7 +62,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
                         continue;
 
                     DateTime? targetDeadline = null;
-                    if (target.DateSource is DateSource.Manual or DateSource.AutoFixed && target.ScheduledDate.HasValue)
+                    if (target.DateSource == DateSource.Manual && target.ScheduledDate.HasValue)
                     {
                         targetDeadline = target.ScheduledDate.Value.Date;
                     }

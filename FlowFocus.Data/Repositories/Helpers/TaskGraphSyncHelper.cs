@@ -247,7 +247,13 @@ public static class TaskGraphSyncHelper
 
             if (existing != null)
             {
+                var existingRuleId = existing.RecurringRuleId;
+                var sameScope = existing.Scope == desiredRel.Scope;
                 context.Entry(existing).CurrentValues.SetValues(desiredRel);
+                if (existingRuleId != null && sameScope && desiredRel.RecurringRuleId == null)
+                {
+                    existing.RecurringRuleId = existingRuleId;
+                }
             }
             else
             {

@@ -10,5 +10,7 @@ public enum RecurrenceType
     /// <summary>Периодически каждые N (дней/месяцев/лет)</summary>
     EveryN = 1,
     /// <summary>По дням недели</summary>
-    WeekDays = 3
+    WeekDays = 3,
+    /// <summary>Ежегодно по фиксированной календарной дате (день и месяц года)</summary>
+    DayOfYear = 6
 }

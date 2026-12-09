@@ -40,6 +40,10 @@
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            MinDate="@TodoDay.Today.Tomorrow.ToDateTime()"/>
+            @if (CanUseRecurringEscalation)
+            {
+                <MudCheckBox T="bool" @bind-Value="escalation.IsRecurring" Label="Ежегодно" Dense="true" />
+            }
             <MudIconButton Icon="@Icons.Material.Filled.Delete"
                            Size="Size.Small"
                            Color="Color.Error"
@@ -51,8 +55,7 @@
                Variant="Variant.Text"
                Color="Color.Primary"
                OnClick="@AddEscalation"
-               Disabled="@(IsTaskRecurring || !CanAddEscalation)"
-               Class="@(IsTaskRecurring ? "disabled-like" : null)">
+               Disabled="@(!CanAddEscalation)">
         Добавить повышение приоритета
     </MudButton>
 }
@@ -80,6 +83,9 @@
 
     [Parameter] public bool IsTaskRecurring { get; set; }
 
+    private bool CanUseRecurringEscalation =>
+        Task.IsRecurring && Task.RecurrenceType == FlowFocus.Core.Enums.RecurrenceType.DayOfYear;
+
     private bool CanAddEscalation => GetAvailablePrioritiesForEscalation().Any(p => Escalations.Where(e => !e.IsApplied).All(e => e.TargetPriorityId != p.Id));
 
     private List<PriorityLevel> GetAvailablePrioritiesForEscalation(EscalationDto? current = null)
@@ -104,11 +110,15 @@
 
     private void AddEscalation()
     {
-        if (IsTaskRecurring) return;
-
         var available = GetAvailablePrioritiesForEscalation().FirstOrDefault(p => Escalations.Where(e => !e.IsApplied).All(e => e.TargetPriorityId != p.Id));
         if (available == null) return;
-        Escalations.Add(new() { TargetPriorityId = available.Id, EscalationDate = TodoDay.Today.AddDays(7).ToDateTime(), IsApplied = false });
+        Escalations.Add(new()
+        {
+            TargetPriorityId = available.Id,
+            EscalationDate = TodoDay.Today.AddDays(7).ToDateTime(),
+            IsApplied = false,
+            IsRecurring = CanUseRecurringEscalation
+        });
     }
 
     private void RemoveEscalation(EscalationDto escalation)
