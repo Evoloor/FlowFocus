@@ -22,7 +22,10 @@ public static class TaskDateNormalizer
         var activeTasks = context.Tasks
             .WhereActive()
             .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
+            .Include(t => t.InverseRelations)
             .ToList();
+
+        var activeTaskIds = activeTasks.Select(t => t.Id).ToHashSet();
 
         var activeConditionIds = context.ExternalConditions
             .AsNoTracking()
@@ -34,6 +37,15 @@ public static class TaskDateNormalizer
             t.Conditions.Any(c => c.Condition != null
                 ? c.Condition.IsActive != c.RequireActive
                 : activeConditionIds.Contains(c.ConditionId) != c.RequireActive);
+
+        bool HasActiveBlockerTask(TaskItem t) =>
+            t.InverseRelations.Any(r =>
+                r.Type == RelationType.Blocks
+                && activeTaskIds.Contains(r.SourceTaskId));
+
+        bool ShouldClearOrSkipAutoDate(TaskItem t) =>
+            HasUnsatisfiedCondition(t)
+            || (!t.RecurrenceType.IsCalendarAnchored() && HasActiveBlockerTask(t));
 
         // 0. Нормализация задач, у которых было отключено повторение:
         // Если у активной задачи отключено повторение (!IsRecurring), но сохранились признаки серии повторений (RecurrenceSourceId != null или RecurrenceType != None):
@@ -104,11 +116,13 @@ public static class TaskDateNormalizer
             hasChanges = true;
         }
 
-        // 1.3. Сброс дат для заблокированных неактивным условием повторяющихся задач ("улетают" из расписания)
+        // 1.3. Сброс дат для заблокированных повторов:
+        // - выключенное внешнее условие обнуляет дату у любого авто-повтора;
+        // - активная задача-блокер обнуляет дату у интервальных повторов (не календарно-привязанных).
         var blockedRecurringTasks = activeTasks
             .Where(t => t.IsRecurring)
             .Where(t => t.DateSource != DateSource.Manual)
-            .Where(HasUnsatisfiedCondition)
+            .Where(ShouldClearOrSkipAutoDate)
             .Where(t => t.ScheduledDate != null)
             .ToList();
 
@@ -140,7 +154,7 @@ public static class TaskDateNormalizer
         var activeRecurringTasks = activeTasks
             .Where(t => t.IsRecurring)
             .Where(t => t.DateSource != DateSource.Manual)
-            .Where(t => !HasUnsatisfiedCondition(t))
+            .Where(t => !ShouldClearOrSkipAutoDate(t))
             .ToList();
 
         foreach (var task in activeRecurringTasks)
@@ -148,7 +162,7 @@ public static class TaskDateNormalizer
             var sourceId = task.RecurrenceSourceId ?? task.Id;
             DateTime targetDate;
 
-            if (task.RecurrenceType is RecurrenceType.DayOfYear or RecurrenceType.WeekDays)
+            if (task.RecurrenceType.IsCalendarAnchored())
             {
                 if (task.ScheduledDate.HasValue)
                 {
@@ -201,11 +215,11 @@ public static class TaskDateNormalizer
             }
         }
 
-        // 2.1. Гарантия инварианта: если активная задача не заблокирована неактивным условием и имеет статус AutoFixed,
+        // 2.1. Гарантия инварианта: если активная задача не подлежит сбросу авто-даты и имеет статус AutoFixed,
         // то её ScheduledDate после нормализации должен быть непустым.
         var unassignedAutoFixed = activeTasks
             .Where(t => t.DateSource == DateSource.AutoFixed && t.ScheduledDate == null)
-            .Where(t => !HasUnsatisfiedCondition(t))
+            .Where(t => !ShouldClearOrSkipAutoDate(t))
             .ToList();
 
         if (unassignedAutoFixed.Count > 0)

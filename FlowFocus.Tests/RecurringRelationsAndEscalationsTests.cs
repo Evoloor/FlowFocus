@@ -329,19 +329,19 @@ public class RecurringRelationsAndEscalationsTests : IntegrationTestBase
     }
 
     [Fact]
-    public void Relation_TargetSeries_BlocksRecurringTask_PreservesScheduledDateUnlikeExternalCondition()
+    public void Relation_TargetSeries_BlocksCalendarRecurringTask_PreservesScheduledDateUnlikeExternalCondition()
     {
         SetToday(2026, 12, 8);
         var blocker = new TaskItemBuilder()
             .WithId(2040)
-            .WithTitle("Buy Watering Can")
+            .WithTitle("Buy New Year Gift")
             .WithScheduledDate(new DateTime(2026, 12, 8), DateSource.Manual)
             .Build();
         var r1 = new TaskItemBuilder()
             .WithId(2041)
-            .WithTitle("Water Plants")
-            .WithScheduledDate(new DateTime(2026, 12, 8), DateSource.AutoFixed)
-            .WithRecurrence(RecurrenceType.EveryN, interval: 3)
+            .WithTitle("Celebrate Holiday")
+            .WithScheduledDate(new DateTime(2026, 12, 11), DateSource.AutoFixed)
+            .WithDayOfYearRecurrence(12, 11)
             .Build();
         blocker.Relations.Add(new()
         {
@@ -354,13 +354,13 @@ public class RecurringRelationsAndEscalationsTests : IntegrationTestBase
         TaskRepo.Add(r1);
         TaskRepo.Add(blocker);
 
-        // Пропускаем/завершаем r1, пока блокер активен -> r2 рождается Blocked, но ScheduledDate НЕ стирается
+        // Пропускаем r1, пока блокер активен -> календарный r2 рождается Blocked, но ScheduledDate сохраняется
         TaskRepo.MarkIrrelevant(2041);
         TaskRepo.NormalizeTaskDateSources();
 
         var r2 = TaskRepo.GetAll().FirstOrDefault(t => t.RecurrenceSourceId == 2041)!;
         r2.Status.Should().Be(TaskStatus.Blocked);
-        r2.ScheduledDate.Should().Be(new DateTime(2026, 12, 11));
+        r2.ScheduledDate.Should().Be(new DateTime(2027, 12, 11));
 
         // Контрастный тест: выключенное внешнее условие по-прежнему обнуляет авто-дату
         var condition = ConditionRepo.GetOrCreate("Офис открыт");
@@ -369,6 +369,49 @@ public class RecurringRelationsAndEscalationsTests : IntegrationTestBase
         TaskRepo.NormalizeTaskDateSources();
 
         TaskRepo.GetById(r2.Id)!.ScheduledDate.Should().BeNull();
+    }
+
+    [Fact]
+    public void Relation_TargetSeries_BlocksEveryNRecurringTask_ClearsDateUntilBlockerCompleted()
+    {
+        SetToday(2026, 12, 8);
+        var blocker = new TaskItemBuilder()
+            .WithId(2045)
+            .WithTitle("Buy Watering Can")
+            .WithScheduledDate(new DateTime(2026, 12, 8), DateSource.Manual)
+            .Build();
+        var r1 = new TaskItemBuilder()
+            .WithId(2046)
+            .WithTitle("Water Plants")
+            .WithScheduledDate(new DateTime(2026, 12, 8), DateSource.AutoFixed)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 3)
+            .Build();
+        blocker.Relations.Add(new()
+        {
+            SourceTaskId = 2045,
+            TargetTaskId = 2046,
+            Type = RelationType.Blocks,
+            Scope = RelationScope.TargetSeries
+        });
+
+        TaskRepo.Add(r1);
+        TaskRepo.Add(blocker);
+
+        // Пропускаем r1, пока блокер активен -> интервальный r2 рождается Blocked и не получает дату до завершения блокера
+        TaskRepo.MarkIrrelevant(2046);
+        TaskRepo.NormalizeTaskDateSources();
+
+        var r2 = TaskRepo.GetAll().FirstOrDefault(t => t.RecurrenceSourceId == 2046)!;
+        r2.Status.Should().Be(TaskStatus.Blocked);
+        r2.ScheduledDate.Should().BeNull();
+
+        // После завершения блокера пересчёт снимает блокировку и назначает дату по обычному флоу повторов
+        TaskRepo.CompleteTask(2045);
+        PlannerService.RecalculateAll(new UserSettingsBuilder().Build());
+
+        var unblockedR2 = TaskRepo.GetById(r2.Id)!;
+        unblockedR2.Status.Should().Be(TaskStatus.Planned);
+        unblockedR2.ScheduledDate.Should().Be(new DateTime(2026, 12, 8));
     }
 
     [Fact]
@@ -545,7 +588,7 @@ public class RecurringRelationsAndEscalationsTests : IntegrationTestBase
     }
 
     [Fact]
-    public void DistributionPlanner_FlexibleNonRecurringBlockerOfAutoFixedRecurringTarget_DoesNotPullDate()
+    public void DistributionPlanner_FlexibleNonRecurringBlockerOfRecurringTarget_GetsUpperDeadlineBound()
     {
         SetToday(2026, 12, 8);
         var priorities = PriorityRepo.GetAllOrdered();
@@ -563,8 +606,8 @@ public class RecurringRelationsAndEscalationsTests : IntegrationTestBase
             .WithScheduledDate(new DateTime(2026, 12, 8), DateSource.Manual)
             .Build();
 
-        // Повтор на сегодня со статусом AutoFixed: дата блокера подтягивается только от Manual-задач,
-        // поэтому гибкий блокер распределяется по обычному флоу на завтра (09.12) как AutoFlexible.
+        // Календарный повтор на сегодня: гибкий блокер не помещается сегодня, поэтому при дефиците времени
+        // должен прижаться к дате цели (сегодня 08.12) как AutoFixed
         var recurringTarget = new TaskItemBuilder()
             .WithId(2091)
             .WithPriorityId(medium.Id)
@@ -592,8 +635,8 @@ public class RecurringRelationsAndEscalationsTests : IntegrationTestBase
         PlannerService.RecalculateAll(settings);
 
         var distributedBlocker = TaskRepo.GetById(2092)!;
-        distributedBlocker.ScheduledDate.Should().Be(new DateTime(2026, 12, 9));
-        distributedBlocker.DateSource.Should().Be(DateSource.AutoFlexible);
+        distributedBlocker.ScheduledDate.Should().Be(new DateTime(2026, 12, 8));
+        distributedBlocker.DateSource.Should().Be(DateSource.AutoFixed);
     }
 
     #endregion

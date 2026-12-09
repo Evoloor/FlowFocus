@@ -834,9 +834,11 @@ public class RelationsEngineTests : IntegrationTestBase
         // Act
         PlannerService.DistributeTasks(settings);
 
-        // Assert: AutoFixed target must not pull blocker's date
+        // Assert: Interval EveryN blocked target clears its AutoFixed date and does not pull blocker's date
         var savedBlocker = TaskRepo.GetById(blocker.Id)!;
+        var savedTarget = TaskRepo.GetById(recurringTarget.Id)!;
         savedBlocker.DateSource.Should().Be(DateSource.AutoFlexible);
         savedBlocker.ScheduledDate.Should().BeNull();
+        savedTarget.ScheduledDate.Should().BeNull();
     }
 }

@@ -53,11 +53,13 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
             EnsureBlockerSourcesLoaded(entity);
             EnsureConditionsLoaded(entity);
             var hasUnsatisfiedCondition = HasUnsatisfiedCondition(entity);
-            if (entity.IsRecurring && entity.DateSource != DateSource.Manual && hasUnsatisfiedCondition)
+            var isBlocked = hasUnsatisfiedCondition || entity.IsBlocked;
+            if (entity.IsRecurring && entity.DateSource != DateSource.Manual
+                && (hasUnsatisfiedCondition || (!entity.RecurrenceType.IsCalendarAnchored() && entity.IsBlocked)))
             {
                 entity.ScheduledDate = null;
             }
-            entity.Status = hasUnsatisfiedCondition
+            entity.Status = isBlocked
                 ? TaskStatus.Blocked
                 : FlowFocus.Core.Helpers.TaskStatusCalculator.DetermineActiveStatus(entity);
         }
@@ -133,7 +135,14 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
         {
             EnsureBlockerSourcesLoaded(trackedEntity);
             EnsureConditionsLoaded(trackedEntity);
-            trackedEntity.Status = HasUnsatisfiedCondition(trackedEntity)
+            var hasUnsatisfiedCondition = HasUnsatisfiedCondition(trackedEntity);
+            var isBlocked = hasUnsatisfiedCondition || trackedEntity.IsBlocked;
+            if (trackedEntity.IsRecurring && trackedEntity.DateSource != DateSource.Manual
+                && (hasUnsatisfiedCondition || (!trackedEntity.RecurrenceType.IsCalendarAnchored() && trackedEntity.IsBlocked)))
+            {
+                trackedEntity.ScheduledDate = null;
+            }
+            trackedEntity.Status = isBlocked
                 ? TaskStatus.Blocked
                 : FlowFocus.Core.Helpers.TaskStatusCalculator.DetermineActiveStatus(trackedEntity);
         }

@@ -13,4 +13,13 @@ public enum RecurrenceType
     WeekDays = 3,
     /// <summary>Ежегодно по фиксированной календарной дате (день и месяц года)</summary>
     DayOfYear = 6
+}
+
+public static class RecurrenceTypeExtensions
+{
+    /// <summary>
+    /// Признак календарно-привязанного повтора (дата привязана к календарю, а не к прошлому выполнению).
+    /// </summary>
+    public static bool IsCalendarAnchored(this RecurrenceType recurrenceType) =>
+        recurrenceType is RecurrenceType.DayOfYear or RecurrenceType.WeekDays;
 }
