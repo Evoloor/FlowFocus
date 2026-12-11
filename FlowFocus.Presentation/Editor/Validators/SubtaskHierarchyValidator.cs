@@ -1,8 +1,9 @@
 using FlowFocus.Core;
 using FlowFocus.Core.Models;
-using static FlowFocus.Blazor.EditDialogContents.Validators.TaskEditValidator;
+using FlowFocus.Presentation.Models;
+using static FlowFocus.Presentation.Editor.Validators.TaskEditValidator;
 
-namespace FlowFocus.Blazor.EditDialogContents.Validators;
+namespace FlowFocus.Presentation.Editor.Validators;
 
 public static class SubtaskHierarchyValidator
 {

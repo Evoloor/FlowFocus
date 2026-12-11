@@ -67,12 +67,13 @@ public class SettingsUseCaseTests : IntegrationTestBase
     }
 
     [Fact]
-    public void DeletePriority_RejectsLastItem_AndResetsDefaultPriorityIdWhenDeletingExisting()
+    public void DeletePriority_RejectsLastItem_AndResetsDefaultPriorityIdWithoutImmediateDbDelete()
     {
         var snapshot = _sut.Load();
         var items = snapshot.Priorities;
         var target = items.First();
         snapshot.Settings.DefaultPriorityId = target.Id;
+        SettingsRepo.UpdateSettings(snapshot.Settings);
 
         while (items.Count > 1)
         {
@@ -82,11 +83,34 @@ public class SettingsUseCaseTests : IntegrationTestBase
         }
 
         snapshot.Settings.DefaultPriorityId.Should().BeNull();
-        PriorityRepo.GetById(target.Id).Should().BeNull();
+        PriorityRepo.GetById(target.Id).Should().NotBeNull();
+        SettingsRepo.GetUserSettings().DefaultPriorityId.Should().Be(target.Id);
 
         var lastResult = _sut.DeletePriority(snapshot.Settings, items, items.Single());
         lastResult.Deleted.Should().BeFalse();
         lastResult.BlockReason.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void Save_DeletesRemovedPersistedPriorities_AndPersistsResetDefaultPriorityId()
+    {
+        var snapshot = _sut.Load();
+        var removed = snapshot.Priorities.First();
+        snapshot.Settings.DefaultPriorityId = removed.Id;
+        SettingsRepo.UpdateSettings(snapshot.Settings);
+
+        var unsaved = _sut.AddPriority(snapshot.Priorities, TestPalette);
+        unsaved.Name = "Временный";
+
+        _sut.DeletePriority(snapshot.Settings, snapshot.Priorities, unsaved).Deleted.Should().BeTrue();
+        _sut.DeletePriority(snapshot.Settings, snapshot.Priorities, removed).Deleted.Should().BeTrue();
+
+        var saveResult = _sut.Save(snapshot.Settings, dailyTimeHours: 8, snapshot.Priorities);
+
+        saveResult.Success.Should().BeTrue();
+        PriorityRepo.GetById(removed.Id).Should().BeNull();
+        SettingsRepo.GetUserSettings().DefaultPriorityId.Should().BeNull();
+        PriorityRepo.GetAllOrdered().Should().HaveCount(snapshot.Priorities.Count);
     }
 
     [Fact]

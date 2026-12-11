@@ -1,7 +1,8 @@
 using FlowFocus.Core;
 using FlowFocus.Core.Models;
+using FlowFocus.Presentation.Models;
 
-namespace FlowFocus.Blazor.EditDialogContents.Validators;
+namespace FlowFocus.Presentation.Editor.Validators;
 
 public static class TaskEditValidator
 {

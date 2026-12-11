@@ -1,78 +1,42 @@
-using System.Reflection;
-using Bunit;
-using FlowFocus.Blazor.Dialogs;
-using FlowFocus.Blazor.EditDialogContents;
-using FlowFocus.Blazor.EditDialogContents.Validators;
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Core.Services;
+using FlowFocus.Presentation.Editor;
+using FlowFocus.Presentation.Editor.Validators;
+using FlowFocus.Presentation.Models;
 using FlowFocus.Tests.Builders;
 using FluentAssertions;
-using Microsoft.Extensions.DependencyInjection;
-using MudBlazor;
-using MudBlazor.Services;
 using NSubstitute;
 
 namespace FlowFocus.Tests;
 
 public class TaskEditDialogEscalationTests : IntegrationTestBase
 {
-    private readonly ISettingsRepository _settingsRepo;
     private readonly ITagSessionService _tagSessionService;
-    private readonly ISnackbar _snackbar;
-    private readonly IMudDialogInstance _mudDialog;
-    private readonly IDialogService _dialogService;
-    private readonly BunitContext _ctx;
 
     public TaskEditDialogEscalationTests()
     {
-        _ctx = new();
-        _ctx.Services.AddMudServices();
-
-        _settingsRepo = Substitute.For<ISettingsRepository>();
-        _settingsRepo.GetUserSettings().Returns(new UserSettings());
-
         _tagSessionService = Substitute.For<ITagSessionService>();
         _tagSessionService.GetSuggestedTags(Arg.Any<int>()).Returns([]);
-        _snackbar = Substitute.For<ISnackbar>();
-        _mudDialog = Substitute.For<IMudDialogInstance>();
-        _dialogService = Substitute.For<IDialogService>();
-
-        _ctx.Services.AddSingleton<ITaskRepository>(TaskRepo);
-        _ctx.Services.AddSingleton<IPriorityRepository>(PriorityRepo);
-        _ctx.Services.AddSingleton<ITagRepository>(TagRepo);
-        _ctx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
-        _ctx.Services.AddSingleton<ISettingsRepository>(_settingsRepo);
-        _ctx.Services.AddSingleton<ITagSessionService>(_tagSessionService);
-        _ctx.Services.AddSingleton<IPlannerService>(PlannerService);
-        _ctx.Services.AddSingleton<INotificationService>(NotificationService);
-        _ctx.Services.AddSingleton<ISnackbar>(_snackbar);
-        _ctx.Services.AddSingleton<IDialogService>(_dialogService);
-        _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        _tagSessionService.GetSuggestedConditions(Arg.Any<int>()).Returns([]);
     }
 
-    private IRenderedComponent<TaskEditDialog> RenderTaskEditDialog(TaskItem? existingTask = null, string? initialTitle = null)
+    private TaskEditorState CreateEditorState()
     {
-        return _ctx.Render<TaskEditDialog>(parameters => parameters
-            .Add(p => p.ExistingTask, existingTask)
-            .Add(p => p.InitialTitle, initialTitle)
-            .AddCascadingValue(_mudDialog)
-        );
-    }
-
-    private static async Task InvokeSaveTaskAsync(TaskEditDialog dialog)
-    {
-        var method = typeof(TaskEditDialog).GetMethod("SaveTask", BindingFlags.Instance | BindingFlags.NonPublic);
-        if (method != null)
-        {
-            var task = (Task)method.Invoke(dialog, null)!;
-            await task;
-        }
+        return new TaskEditorState(
+            TaskRepo,
+            SettingsRepo,
+            PriorityRepo,
+            TagRepo,
+            ConditionRepo,
+            _tagSessionService,
+            PlannerService,
+            NotificationService);
     }
 
     [Fact]
-    public async Task TaskEditDialog_WhenTaskHasAppliedPriorityEscalation_SavesSuccessfullyWithoutValidationErrors()
+    public void TaskEditorState_WhenTaskHasAppliedPriorityEscalation_SavesSuccessfullyWithoutValidationErrors()
     {
         // Arrange: Задача, у которой приоритет уже повысился до High (Order 1), и есть сработавшая эскалация
         var priorities = PriorityRepo.GetAllOrdered();
@@ -96,19 +60,20 @@ public class TaskEditDialogEscalationTests : IntegrationTestBase
 
         TaskRepo.Add(task);
 
-        var cut = RenderTaskEditDialog(existingTask: task);
-        var dialog = cut.Instance;
+        var editor = CreateEditorState();
+        editor.Initialize(task);
 
-        // Act: Пользователь редактирует только описание задачи и нажимает Сохранить
-        var taskField = typeof(TaskEditDialog).GetField("_task", BindingFlags.Instance | BindingFlags.NonPublic);
-        var editedTask = (TaskItem)taskField!.GetValue(dialog)!;
-        editedTask.Description = "Обновлённое описание";
+        // Act: Пользователь редактирует только описание задачи и сохраняет
+        editor.Task.Description = "Обновлённое описание";
+        var analysis = editor.AnalyzeBeforeSave();
+        analysis.IsValid.Should().BeTrue();
+        analysis.Confirmations.Should().BeEmpty();
 
-        await cut.InvokeAsync(() => InvokeSaveTaskAsync(dialog));
+        var result = editor.Save();
 
         // Assert: Сохранение успешно, нет предупреждений валидации
-        _snackbar.DidNotReceive().Add(Arg.Any<string>(), Severity.Warning);
-        _snackbar.DidNotReceive().Add(Arg.Any<string>(), Severity.Error);
+        result.Success.Should().BeTrue();
+        result.ValidationErrors.Should().BeNullOrEmpty();
 
         var savedTask = TaskRepo.GetById(801);
         savedTask.Should().NotBeNull();
@@ -117,7 +82,7 @@ public class TaskEditDialogEscalationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task TaskEditDialog_WhenManuallyElevatingPriorityAboveUnappliedEscalation_ShowsConfirmationAndRemovesRedundantEscalation()
+    public void TaskEditorState_WhenManuallyElevatingPriorityAboveUnappliedEscalation_RequestsConfirmationAndRemovesRedundantEscalation()
     {
         // Arrange: Задача с низким приоритетом и неприменённым повышением до Medium
         var priorities = PriorityRepo.GetAllOrdered();
@@ -143,37 +108,26 @@ public class TaskEditDialogEscalationTests : IntegrationTestBase
 
         TaskRepo.Add(task);
 
-        // Пользователь подтверждает удаление в диалоге
-        _dialogService.ShowMessageBox(
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            Arg.Any<string?>(),
-            Arg.Any<string?>(),
-            Arg.Any<DialogOptions?>()
-        ).Returns(Task.FromResult<bool?>(true));
-
-        var cut = RenderTaskEditDialog(existingTask: task);
-        var dialog = cut.Instance;
+        var editor = CreateEditorState();
+        editor.Initialize(task);
 
         // Act: Пользователь вручную повышает приоритет задачи до High (Order 0, выше чем Medium Order 1)
-        var taskField = typeof(TaskEditDialog).GetField("_task", BindingFlags.Instance | BindingFlags.NonPublic);
-        var editedTask = (TaskItem)taskField!.GetValue(dialog)!;
-        editedTask.PriorityId = highPriority.Id;
+        editor.Task.PriorityId = highPriority.Id;
 
-        await cut.InvokeAsync(() => InvokeSaveTaskAsync(dialog));
+        var analysis = editor.AnalyzeBeforeSave();
+        analysis.IsValid.Should().BeTrue();
+        analysis.Confirmations.Should().ContainSingle(c =>
+            c.Kind == TaskSaveConfirmationKind.RemoveRedundantUnappliedEscalations &&
+            c.Title.Contains("Удаление неактуальных повышений") &&
+            c.Message.Contains(mediumPriority.Name) &&
+            c.ConfirmText == "Продолжить" &&
+            c.CancelText == "Отмена");
 
-        // Assert: Был показан диалог подтверждения, и неактуальное правило удалено
-        await _dialogService.Received(1).ShowMessageBox(
-            Arg.Is<string>(s => s.Contains("Удаление неактуальных повышений")),
-            Arg.Is<string>(s => s.Contains(mediumPriority.Name)),
-            Arg.Is<string>(s => s == "Продолжить"),
-            Arg.Any<string?>(),
-            Arg.Is<string?>(s => s == "Отмена"),
-            Arg.Any<DialogOptions?>()
-        );
+        var result = editor.Save(new TaskSaveConfirmations(RemoveRedundantUnappliedEscalations: true));
 
-        _snackbar.DidNotReceive().Add(Arg.Any<string>(), Severity.Warning);
+        // Assert: Неактуальное правило удалено, сохранение успешно
+        result.Success.Should().BeTrue();
+        result.ValidationErrors.Should().BeNullOrEmpty();
 
         var savedTask = TaskRepo.GetById(802);
         savedTask.Should().NotBeNull();
@@ -182,7 +136,7 @@ public class TaskEditDialogEscalationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task TaskEditDialog_WhenManuallyElevatingPriorityAboveUnappliedEscalation_WhenUserCancels_DoesNotSaveAndRetainsEscalation()
+    public void TaskEditorState_WhenManuallyElevatingPriorityAboveUnappliedEscalation_WithoutConfirmation_DoesNotSaveAndRetainsEscalation()
     {
         // Arrange
         var priorities = PriorityRepo.GetAllOrdered();
@@ -208,28 +162,20 @@ public class TaskEditDialogEscalationTests : IntegrationTestBase
 
         TaskRepo.Add(task);
 
-        // Пользователь нажимает "Отмена"
-        _dialogService.ShowMessageBox(
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            Arg.Any<string?>(),
-            Arg.Any<string?>(),
-            Arg.Any<DialogOptions?>()
-        ).Returns(Task.FromResult<bool?>(false));
+        var editor = CreateEditorState();
+        editor.Initialize(task);
 
-        var cut = RenderTaskEditDialog(existingTask: task);
-        var dialog = cut.Instance;
+        // Act: Меняем приоритет на High, подтверждение не дано
+        editor.Task.PriorityId = highPriority.Id;
 
-        // Act: Меняем приоритет на High и нажимаем Сохранить
-        var taskField = typeof(TaskEditDialog).GetField("_task", BindingFlags.Instance | BindingFlags.NonPublic);
-        var editedTask = (TaskItem)taskField!.GetValue(dialog)!;
-        editedTask.PriorityId = highPriority.Id;
+        var analysis = editor.AnalyzeBeforeSave();
+        analysis.Confirmations.Should().ContainSingle(c =>
+            c.Kind == TaskSaveConfirmationKind.RemoveRedundantUnappliedEscalations);
 
-        await cut.InvokeAsync(() => InvokeSaveTaskAsync(dialog));
+        var result = editor.Save(TaskSaveConfirmations.None);
 
-        // Assert: Диалог не закрывался, в базе приоритет не поменялся, правило сохранено
-        _mudDialog.DidNotReceive().Close(Arg.Any<DialogResult>());
+        // Assert: В базе приоритет не поменялся, правило сохранено
+        result.Success.Should().BeFalse();
 
         var savedTask = TaskRepo.GetById(803);
         savedTask!.PriorityId.Should().Be(lowPriority.Id);
@@ -237,7 +183,7 @@ public class TaskEditDialogEscalationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task TaskEditDialog_WhenBlockerCascadeEscalatedPriority_SavesWithoutErrors()
+    public void TaskEditorState_WhenBlockerCascadeEscalatedPriority_SavesWithoutErrors()
     {
         // Arrange: Блокирующая задача B и блокируемая задача A
         var priorities = PriorityRepo.GetAllOrdered();
@@ -279,15 +225,18 @@ public class TaskEditDialogEscalationTests : IntegrationTestBase
         // Неприменённое правило до Medium должно быть помечено IsApplied = true
         updatedBlocker.PriorityEscalations.Should().ContainSingle(e => e.IsApplied && e.TargetPriorityId == medium.Id);
 
-        // Act 2: Открываем блокер в TaskEditDialog и сохраняем
-        var cut = RenderTaskEditDialog(existingTask: updatedBlocker);
-        var dialog = cut.Instance;
+        // Act 2: Открываем блокер в TaskEditorState и сохраняем
+        var editor = CreateEditorState();
+        editor.Initialize(updatedBlocker);
 
-        await cut.InvokeAsync(() => InvokeSaveTaskAsync(dialog));
+        var analysis = editor.AnalyzeBeforeSave();
+        analysis.IsValid.Should().BeTrue();
+
+        var result = editor.Save();
 
         // Assert: Сохранение прошло без ошибок валидации
-        _snackbar.DidNotReceive().Add(Arg.Any<string>(), Severity.Warning);
-        _snackbar.DidNotReceive().Add(Arg.Any<string>(), Severity.Error);
+        result.Success.Should().BeTrue();
+        result.ValidationErrors.Should().BeNullOrEmpty();
     }
 
     [Fact]
@@ -296,7 +245,6 @@ public class TaskEditDialogEscalationTests : IntegrationTestBase
         // Arrange
         var priorities = PriorityRepo.GetAllOrdered();
         var high = priorities[0];
-        var low = priorities[1];
 
         var task = new TaskItem { PriorityId = high.Id };
 
@@ -325,7 +273,6 @@ public class TaskEditDialogEscalationTests : IntegrationTestBase
         // Arrange
         var priorities = PriorityRepo.GetAllOrdered();
         var high = priorities[0];
-        var low = priorities[1];
 
         var task = new TaskItem { PriorityId = high.Id };
 

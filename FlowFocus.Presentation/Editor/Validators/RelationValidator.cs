@@ -2,9 +2,11 @@ using FlowFocus.Core.Enums;
 using FlowFocus.Core.Exceptions;
 using FlowFocus.Core.Models;
 using FlowFocus.Core.Validation;
-using static FlowFocus.Blazor.EditDialogContents.Validators.TaskEditValidator;
+using FlowFocus.Presentation.Models;
+using static FlowFocus.Presentation.Editor.Validators.TaskEditValidator;
+using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
-namespace FlowFocus.Blazor.EditDialogContents.Validators;
+namespace FlowFocus.Presentation.Editor.Validators;
 
 public static class RelationValidator
 {
@@ -64,13 +66,13 @@ public static class RelationValidator
                 }
             }
 
-            if (relation.Type is not (Core.Enums.RelationType.Blocks or Core.Enums.RelationType.BlockedBy)) continue;
+            if (relation.Type is not (RelationType.Blocks or RelationType.BlockedBy)) continue;
 
-            if (task.Status is Core.Enums.TaskStatus.Completed or Core.Enums.TaskStatus.Irrelevant) continue;
+            if (task.Status is TaskStatus.Completed or TaskStatus.Irrelevant) continue;
             if (targetTask.IsInactive) continue;
 
             TaskItem blocker, blocked;
-            if (relation.Type == Core.Enums.RelationType.Blocks)
+            if (relation.Type == RelationType.Blocks)
             {
                 blocker = task;
                 blocked = targetTask;
@@ -96,7 +98,7 @@ public static class RelationValidator
             // При редактировании самой заблокированной задачи (BlockedBy) разрешаем повышение приоритета:
             // после сохранения планировщик автоматически поднимет приоритеты активных блокеров.
             // При редактировании блокера (Blocks) сохраняем валидацию приоритета.
-            if (relation.Type != Core.Enums.RelationType.Blocks) continue;
+            if (relation.Type != RelationType.Blocks) continue;
 
             var blockerPriorityOrder = blocker.PriorityId.HasValue
                 ? priorities.FirstOrDefault(p => p.Id == blocker.PriorityId)?.Order ?? 99

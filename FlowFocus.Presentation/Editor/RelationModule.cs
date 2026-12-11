@@ -1,7 +1,8 @@
-using FlowFocus.Core.Models;
 using FlowFocus.Core.Enums;
+using FlowFocus.Core.Models;
+using FlowFocus.Presentation.Models;
 
-namespace FlowFocus.Blazor.EditDialogContents;
+namespace FlowFocus.Presentation.Editor;
 
 public static class RelationModule
 {

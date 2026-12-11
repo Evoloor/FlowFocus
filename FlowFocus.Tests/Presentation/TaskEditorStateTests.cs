@@ -1,0 +1,383 @@
+using FlowFocus.Core;
+using FlowFocus.Core.Enums;
+using FlowFocus.Core.Models;
+using FlowFocus.Core.Services;
+using FlowFocus.Presentation.Editor;
+using FlowFocus.Presentation.Models;
+using FlowFocus.Tests.Builders;
+using FluentAssertions;
+using NSubstitute;
+using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
+
+namespace FlowFocus.Tests.Presentation;
+
+public class TaskEditorStateTests : IntegrationTestBase
+{
+    private readonly ITagSessionService _tagSessionService;
+
+    public TaskEditorStateTests()
+    {
+        _tagSessionService = Substitute.For<ITagSessionService>();
+        _tagSessionService.GetSuggestedTags(Arg.Any<int>()).Returns([]);
+        _tagSessionService.GetSuggestedConditions(Arg.Any<int>()).Returns([]);
+    }
+
+    private TaskEditorState CreateState(IPlannerService? plannerService = null)
+    {
+        return new TaskEditorState(
+            TaskRepo,
+            SettingsRepo,
+            PriorityRepo,
+            TagRepo,
+            ConditionRepo,
+            _tagSessionService,
+            plannerService ?? PlannerService,
+            NotificationService);
+    }
+
+    [Fact]
+    public void Initialize_NewTask_AppliesDefaultPriorityAndInitialTitle()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var defaultPriority = priorities[1];
+        var settings = SettingsRepo.GetUserSettings();
+        settings.DefaultPriorityId = defaultPriority.Id;
+        SettingsRepo.UpdateSettings(settings);
+
+        var sut = CreateState();
+        sut.Initialize(initialTitle: "Новая задача");
+
+        sut.IsEdit.Should().BeFalse();
+        sut.Task.Title.Should().Be("Новая задача");
+        sut.Task.PriorityId.Should().Be(defaultPriority.Id);
+        sut.Task.Status.Should().Be(TaskStatus.Planned);
+        sut.ScheduledDate.Should().BeNull();
+    }
+
+    [Fact]
+    public void Initialize_ExistingTask_MapsScheduledDateByDateSource_AndLoadsRelationsAndTime()
+    {
+        var other = new TaskItemBuilder().WithId(101).WithTitle("Связанная").Build();
+        TaskRepo.Add(other);
+
+        var task = new TaskItemBuilder()
+            .WithId(102)
+            .WithTitle("Редактируемая")
+            .WithScheduledDate(new DateTime(2026, 9, 20), DateSource.AutoFixed)
+            .WithEstimatedMinutes(120)
+            .Build();
+        TaskRepo.Add(task);
+
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            SourceTaskId = other.Id,
+            TargetTaskId = task.Id,
+            Type = RelationType.Blocks
+        });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var sut = CreateState();
+        sut.Initialize(TaskRepo.GetById(102)!);
+
+        sut.IsEdit.Should().BeTrue();
+        sut.ScheduledDate.Should().BeNull();
+        sut.EstimatedValue.Should().Be(2);
+        sut.TimeFormat.Should().Be(TimeFormat.Hours);
+        sut.Relations.Should().ContainSingle(r => r.Type == RelationType.BlockedBy && r.TargetTask!.Id == other.Id);
+    }
+
+    [Fact]
+    public void ShouldShowEscalationTable_ReflectsHighestPriorityAndExistingEscalations()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var highest = priorities[0];
+        var low = priorities[^1];
+
+        var sut = CreateState();
+        sut.Initialize();
+
+        sut.Task.PriorityId = highest.Id;
+        sut.ShouldShowEscalationTable.Should().BeFalse();
+
+        sut.Escalations.Add(new EscalationDto
+        {
+            TargetPriorityId = highest.Id,
+            EscalationDate = TodoDay.Today.AddDays(2).ToDateTime()
+        });
+        sut.ShouldShowEscalationTable.Should().BeTrue();
+
+        sut.Escalations.Clear();
+        sut.Task.PriorityId = low.Id;
+        sut.ShouldShowEscalationTable.Should().BeTrue();
+    }
+
+    [Fact]
+    public void SetRecurring_FalseToTrue_ClearsRelationsAndDeletesPersistedOnesOnSave()
+    {
+        var other = new TaskItemBuilder().WithId(110).WithTitle("Другая").Build();
+        var task = new TaskItemBuilder().WithId(111).WithTitle("Обычная").Build();
+        TaskRepo.Add(other);
+        TaskRepo.Add(task);
+
+        var rel = new TaskRelation
+        {
+            SourceTaskId = task.Id,
+            TargetTaskId = other.Id,
+            Type = RelationType.RelatedTo
+        };
+        Context.TaskRelations.Add(rel);
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var sut = CreateState();
+        sut.Initialize(TaskRepo.GetById(task.Id)!);
+        sut.Relations.Should().ContainSingle();
+
+        // Имитация поведения RecurrenceEditor: Task.IsRecurring ставится до вызова SetRecurring(true)
+        sut.Task.IsRecurring = true;
+        sut.SetRecurring(true);
+
+        sut.Relations.Should().BeEmpty();
+        sut.Task.DateSource.Should().Be(DateSource.AutoFixed);
+        sut.ScheduledDate.Should().BeNull();
+
+        var saveResult = sut.Save();
+        saveResult.Success.Should().BeTrue();
+        Context.TaskRelations.Where(r => r.SourceTaskId == task.Id || r.TargetTaskId == task.Id).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void SetRecurring_TrueToTrue_DoesNotClearNewlyAddedRelations_AndFalseResetsScopesAndEscalations()
+    {
+        var other = new TaskItemBuilder().WithId(115).WithTitle("Цель").Build();
+        var recurring = new TaskItemBuilder()
+            .WithId(116)
+            .WithTitle("Повторная")
+            .WithDayOfYearRecurrence(5, 10)
+            .WithScheduledDate(new DateTime(2026, 5, 10), DateSource.Manual)
+            .Build();
+        TaskRepo.Add(other);
+        TaskRepo.Add(recurring);
+
+        var sut = CreateState();
+        sut.Initialize(TaskRepo.GetById(recurring.Id)!);
+
+        sut.Relations.Add(new RelationDto
+        {
+            Type = RelationType.RelatedTo,
+            TargetTask = other,
+            Scope = RelationScope.SourceSeries,
+            RecurringRuleId = 99
+        });
+        sut.Escalations.Add(new EscalationDto
+        {
+            TargetPriorityId = PriorityRepo.GetAllOrdered()[0].Id,
+            EscalationDate = TodoDay.Today.AddDays(5).ToDateTime(),
+            IsRecurring = true
+        });
+
+        sut.SetRecurring(true);
+        sut.Relations.Should().ContainSingle();
+
+        sut.SetRecurring(false);
+
+        sut.Task.IsRecurring.Should().BeFalse();
+        sut.Task.DateSource.Should().Be(DateSource.Manual);
+        sut.ScheduledDate.Should().Be(new DateTime(2026, 5, 10));
+        sut.Relations.Single().Scope.Should().Be(RelationScope.InstanceOnly);
+        sut.Relations.Single().RecurringRuleId.Should().BeNull();
+        sut.Escalations.Single().IsRecurring.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AnalyzeBeforeSave_AndSave_RecurringWithUnappliedEscalations_HandlesConfirmAndUnconfirmed()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var high = priorities[0];
+        var low = priorities[^1];
+
+        var sut = CreateState();
+        sut.Initialize(initialTitle: "Повторная с эскалациями");
+        sut.Task.PriorityId = low.Id;
+        sut.SetRecurring(true);
+        sut.Escalations.Add(new EscalationDto
+        {
+            TargetPriorityId = high.Id,
+            EscalationDate = TodoDay.Today.AddDays(3).ToDateTime(),
+            IsApplied = false
+        });
+        sut.Escalations.Add(new EscalationDto
+        {
+            TargetPriorityId = high.Id,
+            EscalationDate = TodoDay.Today.AddDays(-1).ToDateTime(),
+            IsApplied = true
+        });
+
+        var analysis = sut.AnalyzeBeforeSave();
+
+        analysis.Confirmations.Should().ContainSingle(c =>
+            c.Kind == TaskSaveConfirmationKind.RemoveRecurringUnappliedEscalations);
+        sut.Escalations.Should().HaveCount(2);
+
+        var blockedSave = sut.Save(TaskSaveConfirmations.None);
+        blockedSave.Success.Should().BeFalse();
+        TaskRepo.GetAll().Should().NotContain(t => t.Title == "Повторная с эскалациями");
+
+        var confirmedSave = sut.Save(new TaskSaveConfirmations(RemoveRecurringUnappliedEscalations: true));
+        confirmedSave.Success.Should().BeTrue();
+        confirmedSave.SavedTask!.PriorityEscalations.Should().ContainSingle(e => e.IsApplied);
+    }
+
+    [Fact]
+    public void AnalyzeBeforeSave_WithBlankTitle_ReturnsValidationError_AndSaveDoesNotPersist()
+    {
+        var sut = CreateState();
+        sut.Initialize(initialTitle: "   ");
+
+        var analysis = sut.AnalyzeBeforeSave();
+        analysis.IsValid.Should().BeFalse();
+        analysis.ValidationErrors.Should().Contain("Название обязательно");
+
+        var saveResult = sut.Save();
+        saveResult.Success.Should().BeFalse();
+        saveResult.ValidationErrors.Should().Contain("Название обязательно");
+    }
+
+    [Fact]
+    public void Save_Subtasks_CreateUpdatePreserveStatusAndSoftDelete()
+    {
+        var (parent, subtasks) = TaskItemBuilder.CreateParentWithSubtasks(2, parentId: 130);
+        subtasks[0].Status = TaskStatus.Completed;
+        subtasks[0].CompletedDate = new DateTime(2026, 6, 1);
+        TaskRepo.Add(parent);
+        Context.ChangeTracker.Clear();
+
+        var sut = CreateState();
+        sut.Initialize(TaskRepo.GetById(parent.Id)!);
+
+        sut.Subtasks[0].Title = "Обновлённая первая";
+        sut.Subtasks[1].IsDeleted = true;
+        sut.Subtasks.Add(new SubtaskDto { Title = "Новая третья", Complexity = 5 });
+
+        var result = sut.Save();
+
+        result.Success.Should().BeTrue();
+        var reloaded = TaskRepo.GetById(parent.Id)!;
+        reloaded.Subtasks.Should().HaveCount(2);
+        reloaded.Subtasks.Should().ContainSingle(s =>
+            s.Title == "Обновлённая первая" &&
+            s.Status == TaskStatus.Completed &&
+            s.CompletedDate == new DateTime(2026, 6, 1));
+        reloaded.Subtasks.Should().ContainSingle(s => s.Title == "Новая третья" && s.Complexity == 5);
+    }
+
+    [Fact]
+    public void RemoveRelation_RemovesUnsavedAndPersistedRelations()
+    {
+        var target1 = new TaskItemBuilder().WithId(140).WithTitle("Цель 1").Build();
+        var target2 = new TaskItemBuilder().WithId(141).WithTitle("Цель 2").Build();
+        var task = new TaskItemBuilder().WithId(142).WithTitle("Основная").Build();
+        TaskRepo.Add(target1);
+        TaskRepo.Add(target2);
+        TaskRepo.Add(task);
+
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            SourceTaskId = task.Id,
+            TargetTaskId = target1.Id,
+            Type = RelationType.RelatedTo
+        });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var sut = CreateState();
+        sut.Initialize(TaskRepo.GetById(task.Id)!);
+
+        var persisted = sut.Relations.Single();
+        RelationDto unsaved = new() { Type = RelationType.RelatedTo, TargetTask = target2 };
+        sut.Relations.Add(unsaved);
+
+        sut.RemoveRelation(unsaved);
+        sut.Relations.Should().ContainSingle(r => r.Id == persisted.Id);
+
+        sut.RemoveRelation(persisted);
+        sut.Relations.Should().BeEmpty();
+        Context.TaskRelations.Where(r => r.Id == persisted.Id).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Save_PlannerBranching_CallsRecalculateOrActualizeAndUpdateBlockedAsExpected()
+    {
+        var plannerMock = Substitute.For<IPlannerService>();
+        var settings = SettingsRepo.GetUserSettings();
+        settings.AutoDistributeEnabled = true;
+        SettingsRepo.UpdateSettings(settings);
+
+        // 1. AutoDistributeEnabled = true и новая задача -> RecalculateAll
+        var sutAuto = CreateState(plannerMock);
+        sutAuto.Initialize(initialTitle: "Автораспределяемая");
+        sutAuto.Save().Success.Should().BeTrue();
+
+        plannerMock.Received(1).RecalculateAll(Arg.Any<UserSettings>());
+        plannerMock.DidNotReceive().ActualizePriorities();
+        plannerMock.DidNotReceive().UpdateBlockedStatuses();
+
+        // 2. AutoDistributeEnabled = false + смена приоритета -> ActualizePriorities (без UpdateBlockedStatuses)
+        plannerMock.ClearReceivedCalls();
+        settings.AutoDistributeEnabled = false;
+        SettingsRepo.UpdateSettings(settings);
+
+        var existing = TaskRepo.GetAll().Single(t => t.Title == "Автораспределяемая");
+        var priorities = PriorityRepo.GetAllOrdered();
+        var sutManual = CreateState(plannerMock);
+        sutManual.Initialize(existing);
+        sutManual.Task.PriorityId = priorities[0].Id;
+        sutManual.Save().Success.Should().BeTrue();
+
+        plannerMock.DidNotReceive().RecalculateAll(Arg.Any<UserSettings>());
+        plannerMock.Received(1).ActualizePriorities();
+        plannerMock.DidNotReceive().UpdateBlockedStatuses();
+
+        // 3. AutoDistributeEnabled = false + изменение только описания -> ничего из ветки пересчёта не вызывается
+        plannerMock.ClearReceivedCalls();
+        var sutTitleOnly = CreateState(plannerMock);
+        sutTitleOnly.Initialize(TaskRepo.GetById(existing.Id)!);
+        sutTitleOnly.Task.Description = "Только описание";
+        sutTitleOnly.Save().Success.Should().BeTrue();
+
+        plannerMock.DidNotReceive().RecalculateAll(Arg.Any<UserSettings>());
+        plannerMock.DidNotReceive().ActualizePriorities();
+        plannerMock.DidNotReceive().UpdateBlockedStatuses();
+    }
+
+    [Fact]
+    public void Suggestions_MergeSessionAndPopularUpToFiveWithoutDuplicatesOrSelected()
+    {
+        var t1 = TagRepo.GetOrCreate("T1");
+        var t2 = TagRepo.GetOrCreate("T2");
+        var t3 = TagRepo.GetOrCreate("T3");
+        var t4 = TagRepo.GetOrCreate("T4");
+        var t5 = TagRepo.GetOrCreate("T5");
+        var t6 = TagRepo.GetOrCreate("T6");
+        var t7 = TagRepo.GetOrCreate("T7");
+
+        // Делаем теги популярными через сохранение задачи
+        var popularTask = new TaskItemBuilder().WithId(160).WithTitle("Популярные").Build();
+        popularTask.Tags = new[] { t1, t2, t3, t4, t5, t6, t7 }.Select(t => new TaskTag { TagId = t.Id }).ToList();
+        TaskRepo.Add(popularTask);
+
+        _tagSessionService.GetSuggestedTags(Arg.Any<int>()).Returns([t1, t2, t3]);
+
+        var sut = CreateState();
+        sut.Initialize();
+        sut.AddTag(t1);
+
+        sut.SuggestedTags.Should().HaveCount(5);
+        sut.SuggestedTags.Should().NotContain(t => t.Id == t1.Id);
+        sut.SuggestedTags.Select(t => t.Id).Should().OnlyHaveUniqueItems();
+
+        sut.RemoveTag(t1);
+        sut.SuggestedTags.Should().Contain(t => t.Id == t1.Id);
+    }
+}

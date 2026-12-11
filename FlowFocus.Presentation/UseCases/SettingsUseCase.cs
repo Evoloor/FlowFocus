@@ -111,11 +111,6 @@ public sealed class SettingsUseCase(
             items[i].Order = i + 1;
         }
 
-        if (item.Id > 0)
-        {
-            priorityRepo.Delete(item.Id);
-        }
-
         return new PriorityDeleteResult(true);
     }
 
@@ -147,10 +142,26 @@ public sealed class SettingsUseCase(
 
     public SettingsOperationResult Save(UserSettings settings, int dailyTimeHours, List<PriorityDraft> priorityItems)
     {
+        if (priorityItems.Count == 0)
+        {
+            return new SettingsOperationResult(false, "Нельзя сохранить пустой список приоритетов");
+        }
+
         try
         {
             settings.DailyTimeLimit = dailyTimeHours * 60;
             settingsRepo.UpdateSettings(settings);
+
+            var keptIds = priorityItems.Where(p => p.Id > 0).Select(p => p.Id).ToHashSet();
+            var removedIds = priorityRepo.GetAllOrdered()
+                .Where(p => !keptIds.Contains(p.Id))
+                .Select(p => p.Id)
+                .ToList();
+
+            foreach (var removedId in removedIds)
+            {
+                priorityRepo.Delete(removedId);
+            }
 
             for (var i = 0; i < priorityItems.Count; i++)
             {

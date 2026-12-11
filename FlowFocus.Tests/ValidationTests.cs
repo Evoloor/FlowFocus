@@ -198,13 +198,13 @@ public class ValidationTests : IntegrationTestBase
             .WithScheduledDate(DateTime.Today)
             .Build();
 
-        var relations = new List<FlowFocus.Blazor.EditDialogContents.RelationDto>
+        var relations = new List<FlowFocus.Presentation.Models.RelationDto>
         {
             new() { Id = 1, Type = RelationType.BlockedBy, TargetTask = blocker }
         };
 
         // Act
-        var result = FlowFocus.Blazor.EditDialogContents.Validators.RelationValidator.ValidateRelations(relations, task, priorities);
+        var result = FlowFocus.Presentation.Editor.Validators.RelationValidator.ValidateRelations(relations, task, priorities);
 
         // Assert
         result.IsValid.Should().BeTrue();
@@ -233,13 +233,13 @@ public class ValidationTests : IntegrationTestBase
             .WithPriorityId(critical.Id)
             .Build();
 
-        var relations = new List<FlowFocus.Blazor.EditDialogContents.RelationDto>
+        var relations = new List<FlowFocus.Presentation.Models.RelationDto>
         {
             new() { Id = 1, Type = RelationType.BlockedBy, TargetTask = blocker }
         };
 
         // Act
-        var result = FlowFocus.Blazor.EditDialogContents.Validators.RelationValidator.ValidateRelations(relations, blockedTask, priorities);
+        var result = FlowFocus.Presentation.Editor.Validators.RelationValidator.ValidateRelations(relations, blockedTask, priorities);
 
         // Assert
         result.IsValid.Should().BeTrue();
@@ -268,13 +268,13 @@ public class ValidationTests : IntegrationTestBase
             .WithPriorityId(critical.Id)
             .Build();
 
-        var relations = new List<FlowFocus.Blazor.EditDialogContents.RelationDto>
+        var relations = new List<FlowFocus.Presentation.Models.RelationDto>
         {
             new() { Id = 1, Type = RelationType.Blocks, TargetTask = blockedTask }
         };
 
         // Act
-        var result = FlowFocus.Blazor.EditDialogContents.Validators.RelationValidator.ValidateRelations(relations, blocker, priorities);
+        var result = FlowFocus.Presentation.Editor.Validators.RelationValidator.ValidateRelations(relations, blocker, priorities);
 
         // Assert
         result.IsValid.Should().BeFalse();
@@ -308,13 +308,13 @@ public class ValidationTests : IntegrationTestBase
             .WithScheduledDate(DateTime.Today)
             .Build();
 
-        var relations = new List<FlowFocus.Blazor.EditDialogContents.RelationDto>
+        var relations = new List<FlowFocus.Presentation.Models.RelationDto>
         {
             new() { Id = 1, Type = RelationType.Blocks, TargetTask = inactiveTarget }
         };
 
         // Act
-        var result = FlowFocus.Blazor.EditDialogContents.Validators.RelationValidator.ValidateRelations(relations, blocker, priorities);
+        var result = FlowFocus.Presentation.Editor.Validators.RelationValidator.ValidateRelations(relations, blocker, priorities);
 
         // Assert
         result.IsValid.Should().BeTrue();

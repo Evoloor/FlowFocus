@@ -1,6 +1,6 @@
 using FluentAssertions;
-using FlowFocus.Blazor.EditDialogContents;
-using FlowFocus.Blazor.EditDialogContents.Validators;
+using FlowFocus.Presentation.Editor.Validators;
+using FlowFocus.Presentation.Models;
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Exceptions;

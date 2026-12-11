@@ -1,4 +1,4 @@
-@using SubtaskDto = FlowFocus.Blazor.EditDialogContents.SubtaskDto
+@inject SubtaskEditorState Editor
 @inject ISnackbar Snackbar
 
 <MudDialog>
@@ -10,7 +10,7 @@
             <MudGrid Spacing="2">
                 @* Название *@
                 <MudItem xs="12">
-                    <MudTextField T="string" @bind-Value="_subtask.Title"
+                    <MudTextField T="string" @bind-Value="Editor.Subtask.Title"
                                   Label="Название *"
                                   Required="true"
                                   RequiredError="Название обязательно"
@@ -20,7 +20,7 @@
 
                 @* Описание *@
                 <MudItem xs="12">
-                    <MudTextField T="string?" @bind-Value="_subtask.Description"
+                    <MudTextField T="string?" @bind-Value="Editor.Subtask.Description"
                                   Label="Описание"
                                   Lines="2"
                                   Variant="Variant.Outlined" />
@@ -28,13 +28,13 @@
 
                 @* Скрывать под спойлер *@
                 <MudItem xs="12" sm="6">
-                    <MudCheckBox T="bool" @bind-Value="_subtask.HideUnderSpoiler"
+                    <MudCheckBox T="bool" @bind-Value="Editor.Subtask.HideUnderSpoiler"
                                  Label="Скрывать под спойлер" />
                 </MudItem>
 
                 @* Избранное *@
                 <MudItem xs="12" sm="6">
-                    <MudCheckBox T="bool" @bind-Value="_subtask.IsFavorite"
+                    <MudCheckBox T="bool" @bind-Value="Editor.Subtask.IsFavorite"
                                  Label="Избранное"
                                  Color="Color.Warning"
                                  CheckedIcon="@Icons.Material.Filled.Star"
@@ -43,7 +43,7 @@
 
                 @* Интересность *@
                 <MudItem xs="12" sm="4">
-                    <MudNumericField T="int?" @bind-Value="_subtask.Interest"
+                    <MudNumericField T="int?" @bind-Value="Editor.Subtask.Interest"
                                      Label="Интересность"
                                      Min="1" Max="10"
                                      Variant="Variant.Outlined" />
@@ -51,7 +51,7 @@
 
                 @* Сложность *@
                 <MudItem xs="12" sm="4">
-                    <MudNumericField T="int?" @bind-Value="_subtask.Complexity"
+                    <MudNumericField T="int?" @bind-Value="Editor.Subtask.Complexity"
                                      Label="Сложность"
                                      Min="1" Max="100"
                                      Variant="Variant.Outlined" />
@@ -60,12 +60,12 @@
                 @* Время выполнения *@
                 <MudItem xs="12" sm="4">
                     <div class="d-flex gap-2">
-                        <MudNumericField T="int?" @bind-Value="_estimatedValue"
+                        <MudNumericField T="int?" @bind-Value="Editor.EstimatedValue"
                                          Label="Время"
                                          Min="1"
                                          Variant="Variant.Outlined"
                                          Class="flex-grow-1" />
-                        <MudSelect T="TimeFormat" @bind-Value="_timeFormat"
+                        <MudSelect T="TimeFormat" @bind-Value="Editor.TimeFormat"
                                    Label="Формат"
                                    Variant="Variant.Outlined"
                                    Style="width: 100px">
@@ -101,62 +101,25 @@
 
     private MudForm _form = null!;
     private bool _isFormValid;
-    private SubtaskDto _subtask = new();
-    private int? _estimatedValue;
-    private TimeFormat _timeFormat = TimeFormat.Minutes;
 
     protected override void OnInitialized()
     {
-        if (ExistingSubtask != null)
-        {
-            _subtask = new()
-            {
-                Id = ExistingSubtask.Id,
-                Title = ExistingSubtask.Title,
-                Description = ExistingSubtask.Description,
-                HideUnderSpoiler = ExistingSubtask.HideUnderSpoiler,
-                IsFavorite = ExistingSubtask.IsFavorite,
-                Interest = ExistingSubtask.Interest,
-                Complexity = ExistingSubtask.Complexity,
-                EstimatedMinutes = ExistingSubtask.EstimatedMinutes,
-                Status = ExistingSubtask.Status,
-                CompletedDate = ExistingSubtask.CompletedDate
-            };
-        }
-        else
-        {
-            _subtask = new()
-            {
-                Title = InitialTitle ?? string.Empty
-            };
-        }
-
-        // Конвертируем время
-        if (_subtask.EstimatedMinutes != null)
-        {
-            if (_subtask.EstimatedMinutes >= 60 && _subtask.EstimatedMinutes % 60 == 0)
-            {
-                _estimatedValue = _subtask.EstimatedMinutes / 60;
-                _timeFormat = TimeFormat.Hours;
-            }
-            else
-            {
-                _estimatedValue = _subtask.EstimatedMinutes;
-                _timeFormat = TimeFormat.Minutes;
-            }
-        }
+        Editor.Initialize(ExistingSubtask, InitialTitle);
     }
 
     private void SaveSubtask()
     {
-        // Конвертируем время
-        _subtask.EstimatedMinutes = _timeFormat switch
+        var result = Editor.BuildResult();
+        if (!result.Success)
         {
-            TimeFormat.Hours => _estimatedValue * 60,
-            _ => _estimatedValue
-        };
+            foreach (var error in result.ValidationErrors)
+            {
+                Snackbar.Add(error, Severity.Warning);
+            }
+            return;
+        }
 
-        MudDialog.Close(DialogResult.Ok(_subtask));
+        MudDialog.Close(DialogResult.Ok(result.Subtask));
     }
 
     private void Cancel()
@@ -164,4 +127,3 @@
         MudDialog.Cancel();
     }
 }
-

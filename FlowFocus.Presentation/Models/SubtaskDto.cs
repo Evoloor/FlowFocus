@@ -1,10 +1,9 @@
-using FlowFocus.Core.Enums;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
-namespace FlowFocus.Blazor.EditDialogContents;
+namespace FlowFocus.Presentation.Models;
 
 /// <summary>
-/// DTO для подзадачи в диалоге редактирования
+/// DTO для подзадачи в редакторе задачи и подзадачи.
 /// </summary>
 public class SubtaskDto
 {
@@ -20,7 +19,3 @@ public class SubtaskDto
     public DateTime? CompletedDate { get; set; }
     public bool IsDeleted { get; set; }
 }
-
-
-
-

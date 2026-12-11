@@ -69,6 +69,7 @@
         <ProjectReference Include="..\FlowFocus.Blazor\FlowFocus.Blazor.csproj" />
         <ProjectReference Include="..\FlowFocus.Core\FlowFocus.Core.csproj" />
         <ProjectReference Include="..\FlowFocus.Data\FlowFocus.Data.csproj" />
+        <ProjectReference Include="..\FlowFocus.Presentation\FlowFocus.Presentation.csproj" />
     </ItemGroup>
 
 </Project>

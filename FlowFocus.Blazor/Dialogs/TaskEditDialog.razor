@@ -2,14 +2,14 @@
 
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">@(IsEdit ? "Редактировать задачу" : "Новая задача")</MudText>
+        <MudText Typo="Typo.h6">@(Editor.IsEdit ? "Редактировать задачу" : "Новая задача")</MudText>
     </TitleContent>
     <DialogContent>
         <MudForm @bind-IsValid="_isFormValid">
             <MudGrid Spacing="2">
                 @* === НАЗВАНИЕ === *@
                 <MudItem xs="12">
-                    <MudTextField T="string" @bind-Value="_task.Title"
+                    <MudTextField T="string" @bind-Value="Editor.Task.Title"
                                   Label="Название"
                                   Required="true"
                                   RequiredError="Название обязательно"
@@ -18,13 +18,13 @@
                 </MudItem>
 
                 <MudItem xs="12" sm="6">
-                    <MudCheckBox T="bool" @bind-Value="_task.HideUnderSpoiler"
+                    <MudCheckBox T="bool" @bind-Value="Editor.Task.HideUnderSpoiler"
                                  Label="Скрывать под спойлер"/>
                 </MudItem>
 
                 @* === ДАТА НАЗНАЧЕНИЯ === *@
                 <MudItem xs="12" sm="6">
-                    <MudDatePicker T="DateTime?" Date="_scheduledDate"
+                    <MudDatePicker T="DateTime?" Date="Editor.ScheduledDate"
                                    DateChanged="OnScheduledDateChanged"
                                    Label="Дата назначения"
                                    Placeholder="Автоматически"
@@ -34,7 +34,7 @@
 
                 @* === ИЗБРАННОЕ === *@
                 <MudItem xs="12" sm="6">
-                    <MudCheckBox T="bool" @bind-Value="_task.IsFavorite"
+                    <MudCheckBox T="bool" @bind-Value="Editor.Task.IsFavorite"
                                  Label="Избранное"
                                  Color="Color.Warning"
                                  CheckedIcon="@Icons.Material.Filled.Star"
@@ -43,12 +43,12 @@
 
                 @* === ПРИОРИТЕТ === *@
                 <MudItem xs="12" sm="6">
-                    <MudSelect T="int?" @bind-Value="_task.PriorityId"
+                    <MudSelect T="int?" @bind-Value="Editor.Task.PriorityId"
                                Label="Приоритет"
                                Variant="Variant.Outlined"
                                Clearable="true"
                                AnchorOrigin="Origin.BottomCenter">
-                        @foreach (var priority in _priorities)
+                        @foreach (var priority in Editor.Priorities)
                         {
                             <MudSelectItem T="int?" Value="priority.Id">
                                 <div class="priority-option">
@@ -62,7 +62,7 @@
 
                 @* === ИНТЕРЕСНОСТЬ === *@
                 <MudItem xs="12" sm="4">
-                    <MudNumericField T="int?" @bind-Value="_task.Interest"
+                    <MudNumericField T="int?" @bind-Value="Editor.Task.Interest"
                                      Label="Интересность"
                                      Min="1" Max="10"
                                      Variant="Variant.Outlined"/>
@@ -70,7 +70,7 @@
 
                 @* === СЛОЖНОСТЬ === *@
                 <MudItem xs="12" sm="4">
-                    <MudNumericField T="int?" @bind-Value="_task.Complexity"
+                    <MudNumericField T="int?" @bind-Value="Editor.Task.Complexity"
                                      Label="Сложность"
                                      Min="1" Max="100"
                                      Variant="Variant.Outlined"/>
@@ -79,12 +79,12 @@
                 @* === ВРЕМЯ ВЫПОЛНЕНИЯ === *@
                 <MudItem xs="12" sm="4">
                     <div class="d-flex gap-2">
-                        <MudNumericField T="int?" @bind-Value="_estimatedValue"
+                        <MudNumericField T="int?" @bind-Value="Editor.EstimatedValue"
                                          Label="Время"
                                          Min="1"
                                          Variant="Variant.Outlined"
                                          Class="flex-grow-1"/>
-                        <MudSelect T="TimeFormat" @bind-Value="_timeFormat"
+                        <MudSelect T="TimeFormat" @bind-Value="Editor.TimeFormat"
                                    Label="Формат"
                                    Variant="Variant.Outlined"
                                    Style="width: 100px">
@@ -96,16 +96,11 @@
 
                 @* === ТЕГИ === *@
                 <MudItem xs="12">
-                    <TagInput SuggestedLabels="_suggestedTags"
-                              SelectedLabels="_selectedTags"
-                              SelectedLabelIds="_selectedTagIds"
-                              OnLabelAdded="@(async (Tag t) => await AddTag(t))"
-                              OnLabelRemoved="@(async (Tag t) =>
-                                            {
-                                                RemoveTag(t);
-                                                await RefreshSuggestedTags();
-                                                await InvokeAsync(StateHasChanged);
-                                            })"/>
+                    <TagInput SuggestedLabels="Editor.SuggestedTags"
+                              SelectedLabels="Editor.SelectedTags"
+                              SelectedLabelIds="Editor.SelectedTagIds"
+                              OnLabelAdded="OnTagAdded"
+                              OnLabelRemoved="OnTagRemoved"/>
                 </MudItem>
 
                 @* === РАСШИРЕННЫЕ НАСТРОЙКИ === *@
@@ -113,7 +108,7 @@
                     <MudExpansionPanels>
                         <MudExpansionPanel Text="Расширенные настройки">
                             @* Описание *@
-                            <MudTextField T="string?" @bind-Value="_task.Description"
+                            <MudTextField T="string?" @bind-Value="Editor.Task.Description"
                                           Label="Описание"
                                           Lines="3"
                                           Variant="Variant.Outlined"
@@ -121,30 +116,30 @@
 
                             @* Внешние условия *@
                             <div class="mb-4">
-                                <ConditionInput SuggestedLabels="_suggestedConditions"
-                                                SelectedLabels="_selectedConditions"
-                                                SelectedLabelIds="_selectedConditionIds"
-                                                ConditionRequirements="_conditionRequirements"
-                                                OnLabelAdded="@(async (ExternalCondition c) => await AddCondition(c))"
-                                                OnLabelRemoved="@(async (ExternalCondition c) => await RemoveCondition(c))"
-                                                OnRequirementChanged="@OnConditionRequirementChanged" />
+                                <ConditionInput SuggestedLabels="Editor.SuggestedConditions"
+                                                SelectedLabels="Editor.SelectedConditions"
+                                                SelectedLabelIds="Editor.SelectedConditionIds"
+                                                ConditionRequirements="Editor.ConditionRequirements"
+                                                OnLabelAdded="OnConditionAdded"
+                                                OnLabelRemoved="OnConditionRemoved"
+                                                OnRequirementChanged="OnConditionRequirementChanged" />
                             </div>
 
                             @* Подзадачи *@
-                            <SubtasksEditor Subtasks="_subtasks" SubtasksChanged="@OnSubtasksChanged"/>
+                            <SubtasksEditor Subtasks="Editor.Subtasks" SubtasksChanged="OnSubtasksChanged"/>
 
                             @* Повышение приоритета *@
-                            <EscalationsEditor Escalations="_escalations" Task="_task" Priorities="_priorities"
-                                               ShouldShow="ShouldShowEscalationTable" IsTaskRecurring="_task.IsRecurring"/>
+                            <EscalationsEditor Escalations="Editor.Escalations" Task="Editor.Task" Priorities="Editor.Priorities"
+                                               ShouldShow="Editor.ShouldShowEscalationTable" IsTaskRecurring="Editor.Task.IsRecurring"/>
 
                             @* Связи *@
                             <MudItem xs="12">
-                                <RelationsEditor Relations="_relations" AvailableTasks="_availableTasks" EditingTask="_task"
-                                                 OnRemoveRequested="@OnRelationRemoveRequested"/>
+                                <RelationsEditor Relations="Editor.Relations" AvailableTasks="Editor.AvailableTasks" EditingTask="Editor.Task"
+                                                 OnRemoveRequested="OnRelationRemoveRequested"/>
                             </MudItem>
 
                             @* Повторение *@
-                            <RecurrenceEditor Task="_task" OnRecurringChanged="OnRecurringChanged"/>
+                            <RecurrenceEditor Task="Editor.Task" OnRecurringChanged="OnRecurringChanged"/>
                         </MudExpansionPanel>
                     </MudExpansionPanels>
                 </MudItem>
@@ -157,7 +152,7 @@
         </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    OnClick="@SaveTask">
-            @(IsEdit ? "Сохранить" : "Создать")
+            @(Editor.IsEdit ? "Сохранить" : "Создать")
         </MudButton>
     </DialogActions>
 </MudDialog>

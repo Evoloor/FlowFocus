@@ -1,7 +1,8 @@
+using FlowFocus.Presentation.Editor;
 using FlowFocus.Presentation.UseCases;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace FlowFocus.Blazor;
+namespace FlowFocus.Presentation;
 
 public static class ServiceCollectionExtensions
 {
@@ -13,6 +14,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<OverdueTasksUseCase>();
         services.AddScoped<SettingsUseCase>();
         services.AddScoped<PlannerActionsUseCase>();
+
+        services.AddTransient<TaskEditorState>();
+        services.AddTransient<SubtaskEditorState>();
 
         return services;
     }

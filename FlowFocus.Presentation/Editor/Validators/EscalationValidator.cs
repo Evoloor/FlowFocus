@@ -1,8 +1,10 @@
 using FlowFocus.Core;
+using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
-using static FlowFocus.Blazor.EditDialogContents.Validators.TaskEditValidator;
+using FlowFocus.Presentation.Models;
+using static FlowFocus.Presentation.Editor.Validators.TaskEditValidator;
 
-namespace FlowFocus.Blazor.EditDialogContents.Validators;
+namespace FlowFocus.Presentation.Editor.Validators;
 
 public static class EscalationValidator
 {
@@ -17,7 +19,7 @@ public static class EscalationValidator
             errors.Add("Укажите дату повышения приоритета.");
         }
 
-        if (allEscalations.Any(e => e.IsRecurring && (!task.IsRecurring || task.RecurrenceType != Core.Enums.RecurrenceType.DayOfYear)))
+        if (allEscalations.Any(e => e.IsRecurring && (!task.IsRecurring || task.RecurrenceType != RecurrenceType.DayOfYear)))
         {
             errors.Add("Ежегодное повышение приоритета доступно только для повторяющихся задач с типом «Ежегодно по дате (DOY)».");
         }

@@ -1,11 +1,12 @@
 using FlowFocus.Core;
+using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
+using FlowFocus.Presentation.Models;
 
-namespace FlowFocus.Blazor.EditDialogContents;
+namespace FlowFocus.Presentation.Editor;
 
 public static class EscalationModule
 {
-    // Move SyncEscalationsToTask logic here so TaskEditDialog can call it
     public static List<PriorityEscalation> SyncEscalationsToTask(List<EscalationDto> dtos, TaskItem task, TaskItem? existingTask, List<PriorityLevel> priorities)
     {
         var existingEscalationsSource = existingTask?.PriorityEscalations ?? [];
@@ -25,7 +26,7 @@ public static class EscalationModule
                         TargetPriorityId = dto.TargetPriorityId,
                         EscalationDate = dto.EscalationDate ?? TodoDay.Today.Tomorrow.ToDateTime(),
                         IsApplied = dto.IsApplied || existing.IsApplied,
-                        IsRecurring = dto.IsRecurring && task.IsRecurring && task.RecurrenceType == Core.Enums.RecurrenceType.DayOfYear,
+                        IsRecurring = dto.IsRecurring && task.IsRecurring && task.RecurrenceType == RecurrenceType.DayOfYear,
                         LastChangesOn = DateTime.UtcNow
                     };
                     resultEscalations.Add(updatedEscalation);
@@ -38,7 +39,7 @@ public static class EscalationModule
                         TargetPriorityId = dto.TargetPriorityId,
                         EscalationDate = dto.EscalationDate ?? TodoDay.Today.Tomorrow.ToDateTime(),
                         IsApplied = dto.IsApplied,
-                        IsRecurring = dto.IsRecurring && task.IsRecurring && task.RecurrenceType == Core.Enums.RecurrenceType.DayOfYear,
+                        IsRecurring = dto.IsRecurring && task.IsRecurring && task.RecurrenceType == RecurrenceType.DayOfYear,
                         LastChangesOn = DateTime.UtcNow
                     };
                     resultEscalations.Add(newEscalation);
@@ -52,7 +53,7 @@ public static class EscalationModule
                     TargetPriorityId = dto.TargetPriorityId,
                     EscalationDate = dto.EscalationDate ?? TodoDay.Today.Tomorrow.ToDateTime(),
                     IsApplied = dto.IsApplied,
-                    IsRecurring = dto.IsRecurring && task.IsRecurring && task.RecurrenceType == Core.Enums.RecurrenceType.DayOfYear,
+                    IsRecurring = dto.IsRecurring && task.IsRecurring && task.RecurrenceType == RecurrenceType.DayOfYear,
                     LastChangesOn = DateTime.UtcNow
                 };
                 resultEscalations.Add(newEscalation);

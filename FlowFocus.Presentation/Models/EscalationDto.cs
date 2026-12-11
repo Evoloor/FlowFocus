@@ -1,4 +1,4 @@
-namespace FlowFocus.Blazor.EditDialogContents;
+namespace FlowFocus.Presentation.Models;
 
 public class EscalationDto
 {
