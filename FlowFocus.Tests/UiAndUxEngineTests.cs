@@ -1,10 +1,10 @@
 using FluentAssertions;
-using FlowFocus.Blazor.Components;
 using FlowFocus.Blazor.Helpers;
+using FlowFocus.Presentation.Models;
+using FlowFocus.Presentation.State;
 using FlowFocus.Core;
 using FlowFocus.Core.Helpers;
 using FlowFocus.Core.Models;
-using FlowFocus.Presentation.Models;
 using FlowFocus.Core.Services;
 using FlowFocus.Data.Repositories;
 using FlowFocus.Tests.Builders;

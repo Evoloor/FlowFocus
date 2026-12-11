@@ -1,5 +1,5 @@
 @inherits LabelInputBase<ExternalCondition>
-@inject IExternalConditionRepository ConditionRepo
+@inject LabelInputUseCase LabelUseCase
 
 <div class="condition-input-container">
     <MudText Typo="Typo.subtitle2" Class="mb-2">Внешние условия</MudText>
@@ -103,7 +103,9 @@
         await OnRequirementChanged.InvokeAsync((conditionId, requireActive));
     }
 
-    protected override List<ExternalCondition> SearchLabels(string query) => ConditionRepo.SearchByName(query);
-    protected override ExternalCondition? GetByName(string name) => ConditionRepo.GetByName(name);
-    protected override ExternalCondition GetOrCreate(string name) => ConditionRepo.GetOrCreate(name);
+    protected override List<ExternalCondition> SearchAvailableLabels(string? query, IReadOnlySet<int> selectedIds) =>
+        LabelUseCase.SearchAvailableConditions(query, selectedIds);
+
+    protected override ExternalCondition? ResolveOrCreateLabel(string? rawName) =>
+        LabelUseCase.ResolveOrCreateCondition(rawName);
 }

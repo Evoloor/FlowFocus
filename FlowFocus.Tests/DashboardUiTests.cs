@@ -5,6 +5,7 @@ using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Core.Services;
+using FlowFocus.Presentation;
 using FlowFocus.Tests.Builders;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +24,7 @@ public class DashboardUiTests : IntegrationTestBase
     {
         _ctx = new();
         _ctx.Services.AddMudServices();
+        _ctx.Services.AddPresentationLayer();
 
         _analyticsService = new DashboardAnalyticsService();
 

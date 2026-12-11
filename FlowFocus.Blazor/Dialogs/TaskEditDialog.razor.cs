@@ -80,6 +80,11 @@ public partial class TaskEditDialog
     private async Task SaveTask()
     {
         var analysis = Editor.AnalyzeBeforeSave();
+        if (!analysis.IsValid)
+        {
+            ShowValidationErrors(analysis.ValidationErrors);
+            return;
+        }
 
         var confirmRecurring = false;
         var confirmRedundant = false;
@@ -87,12 +92,6 @@ public partial class TaskEditDialog
 
         foreach (var confirmation in analysis.Confirmations)
         {
-            if (confirmation.Kind == TaskSaveConfirmationKind.CompleteRetroactively && !analysis.IsValid)
-            {
-                ShowValidationErrors(analysis.ValidationErrors);
-                return;
-            }
-
             var confirmed = await DialogService.ShowMessageBox(
                 confirmation.Title,
                 confirmation.Message,
@@ -116,12 +115,6 @@ public partial class TaskEditDialog
                     confirmRetroactive = true;
                     break;
             }
-        }
-
-        if (!analysis.IsValid)
-        {
-            ShowValidationErrors(analysis.ValidationErrors);
-            return;
         }
 
         var result = Editor.Save(new TaskSaveConfirmations(

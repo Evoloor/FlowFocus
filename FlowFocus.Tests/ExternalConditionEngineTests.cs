@@ -303,7 +303,7 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         List<TaskItem> allTasks = [taskWithCond1, taskWithCond2, taskWithoutCond];
 
         // Act 1: Фильтрация по конкретному условию (cond1)
-        var filteredByCond1 = FlowFocus.Blazor.Helpers.TaskFilterEvaluator.ApplySearchAndFilters(
+        var filteredByCond1 = FlowFocus.Presentation.State.TaskFilterEvaluator.ApplySearchAndFilters(
             allTasks, searchQuery: "", dateRange: null, selectedStatuses: null, durationFilter: DurationFilter.All,
             selectedTagIds: [], hideWithDates: false, selectedConditionIds: [10]).ToList();
 
@@ -312,7 +312,7 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         filteredByCond1.Single().Id.Should().Be(401);
 
         // Act 2: Фильтрация по опции "Без условий" (id = 0 или null)
-        var filteredWithoutCond = FlowFocus.Blazor.Helpers.TaskFilterEvaluator.ApplySearchAndFilters(
+        var filteredWithoutCond = FlowFocus.Presentation.State.TaskFilterEvaluator.ApplySearchAndFilters(
             allTasks, searchQuery: "", dateRange: null, selectedStatuses: null, durationFilter: DurationFilter.All,
             selectedTagIds: [], hideWithDates: false, selectedConditionIds: [0]).ToList();
 
@@ -321,7 +321,7 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         filteredWithoutCond.Single().Id.Should().Be(403);
 
         // Act 3: Фильтрация комбинацией: cond2 И "Без условий" (id = 20 и 0)
-        var filteredComb = FlowFocus.Blazor.Helpers.TaskFilterEvaluator.ApplySearchAndFilters(
+        var filteredComb = FlowFocus.Presentation.State.TaskFilterEvaluator.ApplySearchAndFilters(
             allTasks, searchQuery: "", dateRange: null, selectedStatuses: null, durationFilter: DurationFilter.All,
             selectedTagIds: [], hideWithDates: false, selectedConditionIds: [20, 0]).ToList();
 

@@ -1,11 +1,10 @@
-using FlowFocus.Blazor.Components;
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Presentation.Models;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
-namespace FlowFocus.Blazor.Helpers;
+namespace FlowFocus.Presentation.State;
 
 public static class TaskFilterEvaluator
 {

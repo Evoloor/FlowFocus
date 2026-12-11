@@ -1,7 +1,7 @@
-namespace FlowFocus.Blazor.Components;
+namespace FlowFocus.Presentation.Models;
 
 /// <summary>
-/// Фильтр для списка задач
+/// Фильтр для списка задач.
 /// </summary>
 public class TaskListFilter
 {
@@ -9,7 +9,7 @@ public class TaskListFilter
 }
 
 /// <summary>
-/// Тип фильтра для списка задач
+/// Тип фильтра для списка задач.
 /// </summary>
 public enum TaskListFilterType
 {
@@ -20,7 +20,3 @@ public enum TaskListFilterType
     Overdue,
     All
 }
-
-
-
-

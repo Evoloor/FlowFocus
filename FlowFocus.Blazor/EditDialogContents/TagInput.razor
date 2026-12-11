@@ -1,6 +1,5 @@
 @inherits LabelInputBase<Tag>
-@inject ITagRepository TagRepo
-@inject ITagSessionService TagSessionService
+@inject LabelInputUseCase LabelUseCase
 
 <div class="tag-input-container">
     <MudText Typo="Typo.subtitle2" Class="mb-2">Теги</MudText>
@@ -58,7 +57,9 @@
 </div>
 
 @code {
-    protected override List<Tag> SearchLabels(string query) => TagRepo.SearchByName(query);
-    protected override Tag? GetByName(string name) => TagRepo.GetByName(name);
-    protected override Tag GetOrCreate(string name) => TagRepo.GetOrCreate(name);
+    protected override List<Tag> SearchAvailableLabels(string? query, IReadOnlySet<int> selectedIds) =>
+        LabelUseCase.SearchAvailableTags(query, selectedIds);
+
+    protected override Tag? ResolveOrCreateLabel(string? rawName) =>
+        LabelUseCase.ResolveOrCreateTag(rawName);
 }

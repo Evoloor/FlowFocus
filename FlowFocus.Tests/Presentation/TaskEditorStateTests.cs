@@ -273,20 +273,20 @@ public class TaskEditorStateTests : IntegrationTestBase
     }
 
     [Fact]
-    public void RemoveRelation_RemovesUnsavedAndPersistedRelations()
+    public void RemoveRelation_DefersPersistedDeletionUntilSave_AndUpdatesBlockedStatuses()
     {
-        var target1 = new TaskItemBuilder().WithId(140).WithTitle("Цель 1").Build();
+        var blocker = new TaskItemBuilder().WithId(140).WithTitle("Блокер").WithStatus(TaskStatus.Planned).Build();
         var target2 = new TaskItemBuilder().WithId(141).WithTitle("Цель 2").Build();
-        var task = new TaskItemBuilder().WithId(142).WithTitle("Основная").Build();
-        TaskRepo.Add(target1);
+        var task = new TaskItemBuilder().WithId(142).WithTitle("Основная").WithStatus(TaskStatus.Blocked).Build();
+        TaskRepo.Add(blocker);
         TaskRepo.Add(target2);
         TaskRepo.Add(task);
 
         Context.TaskRelations.Add(new TaskRelation
         {
-            SourceTaskId = task.Id,
-            TargetTaskId = target1.Id,
-            Type = RelationType.RelatedTo
+            SourceTaskId = blocker.Id,
+            TargetTaskId = task.Id,
+            Type = RelationType.Blocks
         });
         Context.SaveChanges();
         Context.ChangeTracker.Clear();
@@ -303,7 +303,12 @@ public class TaskEditorStateTests : IntegrationTestBase
 
         sut.RemoveRelation(persisted);
         sut.Relations.Should().BeEmpty();
+        Context.TaskRelations.Where(r => r.Id == persisted.Id).Should().ContainSingle();
+
+        var saveResult = sut.Save();
+        saveResult.Success.Should().BeTrue();
         Context.TaskRelations.Where(r => r.Id == persisted.Id).Should().BeEmpty();
+        TaskRepo.GetById(task.Id)!.Status.Should().Be(TaskStatus.Planned);
     }
 
     [Fact]

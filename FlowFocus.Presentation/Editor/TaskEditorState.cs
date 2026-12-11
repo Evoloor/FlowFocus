@@ -274,16 +274,6 @@ public sealed class TaskEditorState(
                 _relationsToRemove.Add(relationId);
             }
             Relations.RemoveAll(r => r.Id == relationId);
-
-            try
-            {
-                taskRepo.DeleteRelation(relationId);
-                plannerService.UpdateBlockedStatuses();
-                notificationService.NotifyTasksChanged();
-            }
-            catch
-            {
-            }
         }
         else
         {

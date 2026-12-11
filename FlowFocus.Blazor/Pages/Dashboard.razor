@@ -1,9 +1,6 @@
 @page "/dashboard"
-@inject Microsoft.Extensions.DependencyInjection.IServiceScopeFactory ScopeFactory
-@inject IDashboardAnalyticsService AnalyticsService
-@inject INotificationService NotificationService
+@inject DashboardState State
 @using FlowFocus.Blazor.Components.Dashboard
-@using Microsoft.Extensions.DependencyInjection
 @implements IDisposable
 
 <PageTitle>Дашборд — FlowFocus</PageTitle>
@@ -21,20 +18,20 @@
             </div>
 
             <div class="d-flex align-center flex-wrap gap-4">
-                <AggregationModeSelect Value="@_filter.AggregationMode" ValueChanged="OnAggregationModeChanged" />
-                <DateRangeSelect Value="@_filter.DateRange" ValueChanged="OnDateRangeChanged" />
-                <EntityScopeSelect Filter="@_filter"
-                                   Tags="@_tags"
-                                   TagTaskCounts="@_tagTaskCounts"
-                                   UntaggedTaskCount="@_untaggedTaskCount"
-                                   Conditions="@_conditions"
-                                   ConditionTaskCounts="@_conditionTaskCounts"
+                <AggregationModeSelect Value="@State.Filter.AggregationMode" ValueChanged="OnAggregationModeChanged" />
+                <DateRangeSelect Value="@State.Filter.DateRange" ValueChanged="OnDateRangeChanged" />
+                <EntityScopeSelect Filter="@State.Filter"
+                                   Tags="@State.Tags"
+                                   TagTaskCounts="@State.TagTaskCounts"
+                                   UntaggedTaskCount="@State.UntaggedTaskCount"
+                                   Conditions="@State.Conditions"
+                                   ConditionTaskCounts="@State.ConditionTaskCounts"
                                    FilterChanged="OnScopeChanged" />
             </div>
         </div>
     </div>
 
-    @if (_isLoading)
+    @if (State.IsLoading)
     {
         <div class="glass-panel d-flex flex-column align-center justify-center py-8 gap-3">
             <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Medium" />
@@ -48,7 +45,7 @@
             <MudIcon Icon="@Icons.Material.Filled.Insights" Size="Size.Small" />
             <span>Общие метрики и активность</span>
         </div>
-        <ProgressTimelineCard Metrics="@_metrics" Filter="@_filter" />
+        <ProgressTimelineCard Metrics="@State.Metrics" Filter="@State.Filter" />
 
         <!-- 3. Аналитические гистограммы (Histograms Panel) -->
         <div class="section-title mt-6">
@@ -56,12 +53,12 @@
             <span>Аналитические гистограммы</span>
         </div>
         <div class="histograms-grid">
-            <MetricHistogramCard Metrics="@_metrics" />
-            <PriorityHistogramCard Metrics="@_metrics" />
-            @if (_filter.Scope != EntityScopeType.Active)
+            <MetricHistogramCard Metrics="@State.Metrics" />
+            <PriorityHistogramCard Metrics="@State.Metrics" />
+            @if (State.Filter.Scope != EntityScopeType.Active)
             {
-                <WeekdayDistributionBarChart Data="@_metrics.WeekdayAverages"
-                                             AggregationMode="@_metrics.AggregationMode" />
+                <WeekdayDistributionBarChart Data="@State.Metrics.WeekdayAverages"
+                                             AggregationMode="@State.Metrics.AggregationMode" />
             }
         </div>
 
@@ -71,25 +68,25 @@
             <span>Структура задач и типы</span>
         </div>
         <div class="structure-grid">
-            @if (_filter.Scope != EntityScopeType.Active && _filter.Scope != EntityScopeType.Completed)
+            @if (State.Filter.Scope != EntityScopeType.Active && State.Filter.Scope != EntityScopeType.Completed)
             {
-                <StatusDistributionCard Data="@_metrics.StatusDistribution"
-                                        AggregationMode="@_metrics.AggregationMode" />
+                <StatusDistributionCard Data="@State.Metrics.StatusDistribution"
+                                        AggregationMode="@State.Metrics.AggregationMode" />
             }
-            <DateTypeDistributionCard Data="@_metrics.DateSourceDistribution"
-                                      AggregationMode="@_metrics.AggregationMode" />
-            @if (_filter.Scope != EntityScopeType.Tag)
+            <DateTypeDistributionCard Data="@State.Metrics.DateSourceDistribution"
+                                      AggregationMode="@State.Metrics.AggregationMode" />
+            @if (State.Filter.Scope != EntityScopeType.Tag)
             {
-                <TagsPieChart Data="@_metrics.TagsDistribution"
-                              AggregationMode="@_metrics.AggregationMode"
-                              UntaggedTasksCount="@_metrics.UntaggedTasksCount"
-                              UntaggedTasksValue="@_metrics.UntaggedTasksValue"
-                              UntaggedTasksPercentage="@_metrics.UntaggedTasksPercentage" />
+                <TagsPieChart Data="@State.Metrics.TagsDistribution"
+                              AggregationMode="@State.Metrics.AggregationMode"
+                              UntaggedTasksCount="@State.Metrics.UntaggedTasksCount"
+                              UntaggedTasksValue="@State.Metrics.UntaggedTasksValue"
+                              UntaggedTasksPercentage="@State.Metrics.UntaggedTasksPercentage" />
             }
-            @if (_filter.Scope != EntityScopeType.Condition)
+            @if (State.Filter.Scope != EntityScopeType.Condition)
             {
-                <ConditionsPieChart Data="@_metrics.ConditionsDistribution"
-                                    AggregationMode="@_metrics.AggregationMode" />
+                <ConditionsPieChart Data="@State.Metrics.ConditionsDistribution"
+                                    AggregationMode="@State.Metrics.AggregationMode" />
             }
         </div>
 
@@ -99,8 +96,8 @@
             <span>Глубокая статистика и рекорды</span>
         </div>
         <div class="deep-stats-records-grid">
-            <FilteredStatsGrid Metrics="@_metrics" />
-            <DashboardRecordsCard Records="@_metrics.Records" />
+            <FilteredStatsGrid Metrics="@State.Metrics" />
+            <DashboardRecordsCard Records="@State.Metrics.Records" />
         </div>
     }
 </div>
@@ -181,132 +178,45 @@
 </style>
 
 @code {
-    private DashboardFilter _filter = new();
-    private List<TaskItem> _allTasks = [];
-    private List<Tag> _tags = [];
-    private Dictionary<int, int> _tagTaskCounts = new();
-    private int _untaggedTaskCount;
-    private List<ExternalCondition> _conditions = [];
-    private Dictionary<int, int> _conditionTaskCounts = new();
-    private DashboardMetricsDto _metrics = new();
-    private bool _isLoading = true;
     private bool _disposed;
-    private bool _isLoadingInProgress;
-    private bool _reloadPending;
 
     protected override async Task OnInitializedAsync()
     {
-        NotificationService.OnTasksChanged += OnTasksChanged;
         await Task.Yield();
-        await LoadDataAsync();
-    }
-
-    private async Task LoadDataAsync()
-    {
-        if (_isLoadingInProgress)
+        await State.LoadAsync();
+        if (!_disposed)
         {
-            _reloadPending = true;
-            return;
+            State.StateChanged += OnStateChanged;
         }
-
-        _isLoadingInProgress = true;
-        try
-        {
-            do
-            {
-                _reloadPending = false;
-                var currentFilter = _filter;
-                var loaded = await Task.Run(async () =>
-                {
-                    using var scope = ScopeFactory.CreateScope();
-                    var taskRepo = scope.ServiceProvider.GetRequiredService<ITaskRepository>();
-                    var tagRepo = scope.ServiceProvider.GetRequiredService<ITagRepository>();
-                    var conditionRepo = scope.ServiceProvider.GetRequiredService<IExternalConditionRepository>();
-
-                    var tasks = await taskRepo.GetAllForDashboardAsync();
-                    var tags = tagRepo.GetAll();
-                    var conditions = conditionRepo.GetAll();
-
-                    // Подсчёт задач для сортировки в выпадающих списках тегов и условий
-                    var tagCounts = tasks
-                        .SelectMany(t => t.Tags ?? [])
-                        .GroupBy(tt => tt.TagId)
-                        .ToDictionary(g => g.Key, g => g.Count());
-                    var untaggedCount = tasks.Count(t => t.Tags == null || t.Tags.Count == 0);
-
-                    var conditionCounts = tasks
-                        .SelectMany(t => t.Conditions ?? [])
-                        .GroupBy(tc => tc.ConditionId)
-                        .ToDictionary(g => g.Key, g => g.Count());
-
-                    var metrics = AnalyticsService.CalculateMetrics(tasks, currentFilter);
-                    return (tasks, tags, tagCounts, untaggedCount, conditions, conditionCounts, metrics);
-                });
-
-                if (_disposed) return;
-
-                _allTasks = loaded.tasks;
-                _tags = loaded.tags;
-                _tagTaskCounts = loaded.tagCounts;
-                _untaggedTaskCount = loaded.untaggedCount;
-                _conditions = loaded.conditions;
-                _conditionTaskCounts = loaded.conditionCounts;
-                _metrics = loaded.metrics;
-                _isLoading = false;
-            } while (_reloadPending && !_disposed);
-        }
-        catch
-        {
-            _isLoading = false;
-        }
-        finally
-        {
-            _isLoadingInProgress = false;
-        }
-    }
-
-    private void RecalculateMetrics()
-    {
-        _metrics = AnalyticsService.CalculateMetrics(_allTasks, _filter);
     }
 
     private void OnAggregationModeChanged(DashboardAggregationMode mode)
     {
-        _filter.AggregationMode = mode;
-        RecalculateMetrics();
+        State.SetAggregationMode(mode);
         StateHasChanged();
     }
 
     private void OnDateRangeChanged(DateRangeMode mode)
     {
-        _filter.DateRange = mode;
-        RecalculateMetrics();
+        State.SetDateRange(mode);
         StateHasChanged();
     }
 
     private void OnScopeChanged(DashboardFilter updatedFilter)
     {
-        _filter = updatedFilter;
-        RecalculateMetrics();
+        State.SetFilter(updatedFilter);
         StateHasChanged();
     }
 
-    private void OnTasksChanged()
+    private void OnStateChanged()
     {
-        _ = InvokeAsync(async () =>
-        {
-            if (_disposed) return;
-            await LoadDataAsync();
-            if (!_disposed)
-            {
-                StateHasChanged();
-            }
-        });
+        _ = InvokeAsync(StateHasChanged);
     }
 
     public void Dispose()
     {
         _disposed = true;
-        NotificationService.OnTasksChanged -= OnTasksChanged;
+        State.StateChanged -= OnStateChanged;
+        State.Dispose();
     }
 }

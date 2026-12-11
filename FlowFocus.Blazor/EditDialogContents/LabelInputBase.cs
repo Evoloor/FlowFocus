@@ -1,4 +1,5 @@
 using FlowFocus.Core.Models;
+using FlowFocus.Presentation.UseCases;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
@@ -20,20 +21,12 @@ public abstract class LabelInputBase<TLabel> : ComponentBase where TLabel : Task
 
     protected bool IsAddButtonDisabled => string.IsNullOrWhiteSpace(NewInput);
 
-    protected abstract List<TLabel> SearchLabels(string query);
-    protected abstract TLabel? GetByName(string name);
-    protected abstract TLabel GetOrCreate(string name);
+    protected abstract List<TLabel> SearchAvailableLabels(string? query, IReadOnlySet<int> selectedIds);
+    protected abstract TLabel? ResolveOrCreateLabel(string? rawName);
 
     protected async Task OnInputChanged()
     {
-        if (string.IsNullOrWhiteSpace(NewInput))
-        {
-            SearchResults = [];
-            await InvokeAsync(StateHasChanged);
-            return;
-        }
-
-        SearchResults = SearchLabels(NewInput);
+        SearchResults = SearchAvailableLabels(NewInput, SelectedLabelIds);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -51,27 +44,23 @@ public abstract class LabelInputBase<TLabel> : ComponentBase where TLabel : Task
 
     protected async Task AddNew()
     {
-        if (string.IsNullOrWhiteSpace(NewInput)) return;
+        var label = ResolveOrCreateLabel(NewInput);
+        if (label == null) return;
 
-        var name = NewInput.Trim();
-        var existing = GetByName(name);
-        var label = existing ?? GetOrCreate(name);
         await AddLabel(label);
     }
 
     protected async Task AddLabel(TLabel label)
     {
-        if (SelectedLabelIds.Contains(label.Id)) return;
-        SelectedLabels.Add(label);
-        SelectedLabelIds.Add(label.Id);
+        if (!LabelInputUseCase.TryAddLabel(label, SelectedLabels, SelectedLabelIds)) return;
+
         await OnLabelAdded.InvokeAsync(label);
         await ResetInputFocus();
     }
 
     protected async Task RemoveLabel(TLabel label)
     {
-        SelectedLabels.RemoveAll(x => x.Id == label.Id);
-        SelectedLabelIds.Remove(label.Id);
+        LabelInputUseCase.RemoveLabel(label, SelectedLabels, SelectedLabelIds);
         await OnLabelRemoved.InvokeAsync(label);
     }
 

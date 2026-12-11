@@ -1,4 +1,3 @@
-using System.Reflection;
 using Bunit;
 using FlowFocus.Blazor.Components;
 using FlowFocus.Blazor.EditDialogContents;
@@ -179,10 +178,6 @@ public class TaskEditDialogTests : IntegrationTestBase
         };
         Context.TaskRelations.Add(relation);
         Context.SaveChanges();
-
-        // Refresh repository cache so TaskRepo reads the inverse relation from DB
-        var refreshMethod = typeof(TaskRepository).GetMethod("RefreshCache", BindingFlags.Instance | BindingFlags.NonPublic);
-        refreshMethod?.Invoke(TaskRepo, null);
 
         // Detach all entities to simulate detached AsNoTracking entities in real app
         Context.ChangeTracker.Clear();
@@ -828,6 +823,8 @@ public class TaskEditDialogTests : IntegrationTestBase
         // Проверяем UI самого ConditionInput: чекбокс "Когда вкл." отмечен по умолчанию и переключает на "НЕ:"
         await using BunitContext inputCtx = new();
         inputCtx.Services.AddMudServices();
+        inputCtx.Services.AddPresentationLayer();
+        inputCtx.Services.AddSingleton<ITagRepository>(TagRepo);
         inputCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
         inputCtx.JSInterop.Mode = JSRuntimeMode.Loose;
 
