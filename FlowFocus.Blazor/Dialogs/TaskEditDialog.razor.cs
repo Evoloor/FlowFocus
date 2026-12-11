@@ -77,85 +77,97 @@ public partial class TaskEditDialog
         return InvokeAsync(StateHasChanged);
     }
 
+    private bool _isSaving;
+
     private async Task SaveTask()
     {
-        var analysis = Editor.AnalyzeBeforeSave();
-        if (!analysis.IsValid)
+        if (_isSaving) return;
+        _isSaving = true;
+
+        try
         {
-            ShowValidationErrors(analysis.ValidationErrors);
-            return;
-        }
-
-        var confirmRecurring = false;
-        var confirmRedundant = false;
-        var confirmRetroactive = false;
-
-        foreach (var confirmation in analysis.Confirmations)
-        {
-            var confirmed = await DialogService.ShowMessageBox(
-                confirmation.Title,
-                confirmation.Message,
-                yesText: confirmation.ConfirmText,
-                cancelText: confirmation.CancelText);
-
-            if (confirmed != true)
+            var analysis = Editor.AnalyzeBeforeSave();
+            if (!analysis.IsValid)
             {
+                ShowValidationErrors(analysis.ValidationErrors);
                 return;
             }
 
-            switch (confirmation.Kind)
+            var confirmRecurring = false;
+            var confirmRedundant = false;
+            var confirmRetroactive = false;
+
+            foreach (var confirmation in analysis.Confirmations)
             {
-                case TaskSaveConfirmationKind.RemoveRecurringUnappliedEscalations:
-                    confirmRecurring = true;
-                    break;
-                case TaskSaveConfirmationKind.RemoveRedundantUnappliedEscalations:
-                    confirmRedundant = true;
-                    break;
-                case TaskSaveConfirmationKind.CompleteRetroactively:
-                    confirmRetroactive = true;
-                    break;
+                var confirmed = await DialogService.ShowMessageBox(
+                    confirmation.Title,
+                    confirmation.Message,
+                    yesText: confirmation.ConfirmText,
+                    cancelText: confirmation.CancelText);
+
+                if (confirmed != true)
+                {
+                    return;
+                }
+
+                switch (confirmation.Kind)
+                {
+                    case TaskSaveConfirmationKind.RemoveRecurringUnappliedEscalations:
+                        confirmRecurring = true;
+                        break;
+                    case TaskSaveConfirmationKind.RemoveRedundantUnappliedEscalations:
+                        confirmRedundant = true;
+                        break;
+                    case TaskSaveConfirmationKind.CompleteRetroactively:
+                        confirmRetroactive = true;
+                        break;
+                }
             }
-        }
 
-        var result = Editor.Save(new TaskSaveConfirmations(
-            RemoveRecurringUnappliedEscalations: confirmRecurring,
-            RemoveRedundantUnappliedEscalations: confirmRedundant,
-            CompleteRetroactively: confirmRetroactive));
+            var result = Editor.Save(new TaskSaveConfirmations(
+                RemoveRecurringUnappliedEscalations: confirmRecurring,
+                RemoveRedundantUnappliedEscalations: confirmRedundant,
+                CompleteRetroactively: confirmRetroactive));
 
-        if (result.Warnings != null)
-        {
-            foreach (var warning in result.Warnings)
+            if (result.Warnings != null)
             {
-                Snackbar.Add(warning, Severity.Error);
+                foreach (var warning in result.Warnings)
+                {
+                    Snackbar.Add(warning, Severity.Error);
+                }
             }
+
+            if (result.ValidationErrors is { Count: > 0 })
+            {
+                ShowValidationErrors(result.ValidationErrors);
+                return;
+            }
+
+            if (!result.Success)
+            {
+                Snackbar.Add(result.ErrorMessage ?? "Ошибка сохранения задачи", Severity.Error);
+                return;
+            }
+
+            var successMessage = (result.IsEdit, result.CompletedRetroactively) switch
+            {
+                (true, true) => "Задача обновлена и завершена",
+                (false, true) => "Задача создана и завершена",
+                (true, false) => "Задача обновлена",
+                (false, false) => "Задача создана"
+            };
+
+            Snackbar.Add(successMessage, Severity.Success);
+            await InvokeAsync(() =>
+            {
+                MudDialog.Close(DialogResult.Ok(result.SavedTask));
+                return Task.CompletedTask;
+            });
         }
-
-        if (result.ValidationErrors is { Count: > 0 })
+        finally
         {
-            ShowValidationErrors(result.ValidationErrors);
-            return;
+            _isSaving = false;
         }
-
-        if (!result.Success)
-        {
-            Snackbar.Add(result.ErrorMessage ?? "Ошибка сохранения задачи", Severity.Error);
-            return;
-        }
-
-        var successMessage = (result.IsEdit, result.CompletedRetroactively) switch
-        {
-            (true, true) => "Задача обновлена и завершена",
-            (false, true) => "Задача создана и завершена",
-            (true, false) => "Задача обновлена",
-            (false, false) => "Задача создана"
-        };
-
-        Snackbar.Add(successMessage, Severity.Success);
-        await InvokeAsync(() =>
-        {
-            MudDialog.Close(DialogResult.Ok(result.SavedTask));
-            return Task.CompletedTask;
-        });
     }
 
     private void ShowValidationErrors(IReadOnlyList<string> errors)

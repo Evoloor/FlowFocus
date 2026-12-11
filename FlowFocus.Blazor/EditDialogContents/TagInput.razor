@@ -61,5 +61,5 @@
         LabelUseCase.SearchAvailableTags(query, selectedIds);
 
     protected override Tag? ResolveOrCreateLabel(string? rawName) =>
-        LabelUseCase.ResolveOrCreateTag(rawName);
+        LabelUseCase.ResolveOrDraftTag(rawName, SelectedLabels);
 }

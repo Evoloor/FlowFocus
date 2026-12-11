@@ -55,6 +55,11 @@ public sealed class TaskEditorState(
     private TaskItem? _existingSource;
     private UserSettings? _settings;
     private readonly List<int> _relationsToRemove = [];
+    private readonly List<Tag> _pendingUsedTags = [];
+    private readonly List<ExternalCondition> _pendingUsedConditions = [];
+    private List<RelationDto>? _relationsBackupBeforeRecurring;
+    private List<int>? _removedRelationIdsByRecurring;
+    private List<(int? Id, RelationType Type, int TargetTaskId, RelationScope Scope)> _initialRelationSnapshot = [];
     private bool _wasRecurring;
 
     public void Initialize(TaskItem? existingTask = null, string? initialTitle = null)
@@ -63,6 +68,11 @@ public sealed class TaskEditorState(
         Priorities = priorityRepo.GetAllOrdered();
         AvailableTasks = taskRepo.GetTasksForAutocomplete();
         _relationsToRemove.Clear();
+        _pendingUsedTags.Clear();
+        _pendingUsedConditions.Clear();
+        _relationsBackupBeforeRecurring = null;
+        _removedRelationIdsByRecurring = null;
+        _initialRelationSnapshot = [];
 
         if (existingTask != null)
         {
@@ -132,13 +142,13 @@ public sealed class TaskEditorState(
         {
             if (becameRecurring)
             {
-                foreach (var relId in Relations
-                             .Where(r => r.Id is > 0)
-                             .Select(r => r.Id!.Value)
-                             .Where(id => !_relationsToRemove.Contains(id)))
-                {
-                    _relationsToRemove.Add(relId);
-                }
+                _relationsBackupBeforeRecurring = Relations.ToList();
+                _removedRelationIdsByRecurring = Relations
+                    .Where(r => r.Id is > 0)
+                    .Select(r => r.Id!.Value)
+                    .Where(id => !_relationsToRemove.Contains(id))
+                    .ToList();
+                _relationsToRemove.AddRange(_removedRelationIdsByRecurring);
                 Relations.Clear();
             }
 
@@ -153,6 +163,21 @@ public sealed class TaskEditorState(
         {
             var wasManual = Task.DateSource == DateSource.Manual;
             Task.ResetRecurrence();
+
+            if (_relationsBackupBeforeRecurring != null && Relations.Count == 0)
+            {
+                Relations.AddRange(_relationsBackupBeforeRecurring);
+                if (_removedRelationIdsByRecurring != null)
+                {
+                    foreach (var relId in _removedRelationIdsByRecurring)
+                    {
+                        _relationsToRemove.Remove(relId);
+                    }
+                }
+            }
+
+            _relationsBackupBeforeRecurring = null;
+            _removedRelationIdsByRecurring = null;
 
             foreach (var rel in Relations)
             {
@@ -184,7 +209,11 @@ public sealed class TaskEditorState(
             SelectedTagIds.Add(tag.Id);
         }
 
-        tagSessionService.MarkTagUsed(tag);
+        if (_pendingUsedTags.All(t => t.Id != tag.Id))
+        {
+            _pendingUsedTags.Add(tag);
+        }
+
         RefreshSuggestedTags();
     }
 
@@ -194,6 +223,7 @@ public sealed class TaskEditorState(
 
         SelectedTags.RemoveAll(t => t.Id == tag.Id);
         SelectedTagIds.Remove(tag.Id);
+        _pendingUsedTags.RemoveAll(t => t.Id == tag.Id);
         RefreshSuggestedTags();
     }
 
@@ -206,7 +236,11 @@ public sealed class TaskEditorState(
         }
 
         ConditionRequirements.TryAdd(condition.Id, true);
-        tagSessionService.MarkConditionUsed(condition);
+        if (_pendingUsedConditions.All(c => c.Id != condition.Id))
+        {
+            _pendingUsedConditions.Add(condition);
+        }
+
         RefreshSuggestedConditions();
     }
 
@@ -217,6 +251,7 @@ public sealed class TaskEditorState(
         SelectedConditions.RemoveAll(c => c.Id == condition.Id);
         SelectedConditionIds.Remove(condition.Id);
         ConditionRequirements.Remove(condition.Id);
+        _pendingUsedConditions.RemoveAll(c => c.Id == condition.Id);
         RefreshSuggestedConditions();
     }
 
@@ -362,17 +397,18 @@ public sealed class TaskEditorState(
                 ErrorMessage: "Требуется подтверждение завершения задачи датой в прошлом");
         }
 
+        var effectiveEscalations = Escalations.ToList();
         if (hasRecurringUnapplied)
         {
-            Escalations.RemoveAll(e => !e.IsApplied);
+            effectiveEscalations.RemoveAll(e => !e.IsApplied);
         }
 
         if (redundantEscalations.Count > 0)
         {
-            Escalations.RemoveAll(e => redundantEscalations.Contains(e));
+            effectiveEscalations.RemoveAll(e => redundantEscalations.Contains(e));
         }
 
-        var validationErrors = Validate(Escalations);
+        var validationErrors = Validate(effectiveEscalations);
         if (validationErrors.Count > 0)
         {
             return new TaskSaveResult(
@@ -380,8 +416,45 @@ public sealed class TaskEditorState(
                 ValidationErrors: validationErrors);
         }
 
+        Escalations = effectiveEscalations;
+
         try
         {
+            for (var i = 0; i < SelectedTags.Count; i++)
+            {
+                var tag = SelectedTags[i];
+                if (tag.Id > 0) continue;
+
+                var oldId = tag.Id;
+                var persisted = tagRepo.GetOrCreate(tag.Name);
+                SelectedTags[i] = persisted;
+                SelectedTagIds.Remove(oldId);
+                SelectedTagIds.Add(persisted.Id);
+
+                var pendingIdx = _pendingUsedTags.FindIndex(t => t.Id == oldId);
+                if (pendingIdx >= 0) _pendingUsedTags[pendingIdx] = persisted;
+            }
+
+            for (var i = 0; i < SelectedConditions.Count; i++)
+            {
+                var cond = SelectedConditions[i];
+                if (cond.Id > 0) continue;
+
+                var oldId = cond.Id;
+                var persisted = conditionRepo.GetOrCreate(cond.Name);
+                SelectedConditions[i] = persisted;
+                SelectedConditionIds.Remove(oldId);
+                SelectedConditionIds.Add(persisted.Id);
+
+                if (ConditionRequirements.Remove(oldId, out var requireActive))
+                {
+                    ConditionRequirements.TryAdd(persisted.Id, requireActive);
+                }
+
+                var pendingIdx = _pendingUsedConditions.FindIndex(c => c.Id == oldId);
+                if (pendingIdx >= 0) _pendingUsedConditions[pendingIdx] = persisted;
+            }
+
             Task.EstimatedMinutes = EstimatedTimeConverter.ToMinutes(EstimatedValue, TimeFormat);
 
             if (Task.IsRecurring)
@@ -414,16 +487,20 @@ public sealed class TaskEditorState(
                 Task.BasePriorityId = Task.PriorityId;
             }
 
-            Task.Tags = SelectedTags.Select(tag => new TaskTag
-            {
-                TagId = tag.Id
-            }).ToList();
+            Task.Tags = SelectedTags
+                .DistinctBy(t => t.Id)
+                .Select(tag => new TaskTag
+                {
+                    TagId = tag.Id
+                }).ToList();
 
-            Task.Conditions = SelectedConditions.Select(cond => new TaskCondition
-            {
-                ConditionId = cond.Id,
-                RequireActive = ConditionRequirements.GetValueOrDefault(cond.Id, true)
-            }).ToList();
+            Task.Conditions = SelectedConditions
+                .DistinctBy(c => c.Id)
+                .Select(cond => new TaskCondition
+                {
+                    ConditionId = cond.Id,
+                    RequireActive = ConditionRequirements.GetValueOrDefault(cond.Id, true)
+                }).ToList();
 
             var existingTracked = IsEdit && _existingSource is { Id: > 0 }
                 ? taskRepo.GetById(_existingSource.Id)
@@ -468,24 +545,6 @@ public sealed class TaskEditorState(
             Task.Relations = outgoingRelations;
             Task.InverseRelations = incomingRelations;
 
-            List<string> warnings = [];
-            var hadRemovedRelations = _relationsToRemove.Count > 0;
-            if (hadRemovedRelations)
-            {
-                foreach (var relId in _relationsToRemove.ToList())
-                {
-                    try
-                    {
-                        taskRepo.DeleteRelation(relId);
-                    }
-                    catch (Exception ex)
-                    {
-                        warnings.Add($"Не удалось удалить связь (id={relId}): {ex.Message}");
-                    }
-                }
-                _relationsToRemove.Clear();
-            }
-
             Task.PriorityEscalations = EscalationModule.SyncEscalationsToTask(
                 Escalations,
                 Task,
@@ -500,6 +559,36 @@ public sealed class TaskEditorState(
             {
                 taskRepo.Add(Task);
             }
+
+            List<string> warnings = [];
+            var hadRemovedRelations = _relationsToRemove.Count > 0;
+            if (hadRemovedRelations)
+            {
+                foreach (var relId in _relationsToRemove.ToList())
+                {
+                    try
+                    {
+                        taskRepo.DeleteRelation(relId);
+                        _relationsToRemove.Remove(relId);
+                    }
+                    catch (Exception ex)
+                    {
+                        warnings.Add($"Не удалось удалить связь (id={relId}): {ex.Message}");
+                    }
+                }
+            }
+
+            foreach (var tag in _pendingUsedTags.Where(t => t.Id > 0 && SelectedTagIds.Contains(t.Id)).DistinctBy(t => t.Id))
+            {
+                tagSessionService.MarkTagUsed(tag);
+            }
+            _pendingUsedTags.Clear();
+
+            foreach (var cond in _pendingUsedConditions.Where(c => c.Id > 0 && SelectedConditionIds.Contains(c.Id)).DistinctBy(c => c.Id))
+            {
+                tagSessionService.MarkConditionUsed(cond);
+            }
+            _pendingUsedConditions.Clear();
 
             var completedRetroactively = isDateNewlySetToPast && confirmations.CompleteRetroactively;
             if (completedRetroactively)
@@ -622,6 +711,13 @@ public sealed class TaskEditorState(
             .Select(g => g.First())
             .ToList();
 
+        _initialRelationSnapshot = Relations
+            .Select(r => (Id: r.Id, r.Type, TargetTaskId: r.TargetTask!.Id, r.Scope))
+            .OrderBy(x => x.Id ?? int.MaxValue)
+            .ThenBy(x => x.Type)
+            .ThenBy(x => x.TargetTaskId)
+            .ToList();
+
         Escalations = (source.PriorityEscalations ?? [])
             .Select(pe => new EscalationDto
             {
@@ -716,13 +812,20 @@ public sealed class TaskEditorState(
         try
         {
             if (_relationsToRemove.Count > 0) return true;
-            var originalCount = (_originalTask?.Relations?.Count ?? 0) + (_originalTask?.InverseRelations?.Count ?? 0);
-            if (Relations.Count != originalCount) return true;
+
+            var currentSnapshot = Relations
+                .Where(r => r.TargetTask != null)
+                .Select(r => (Id: r.Id, r.Type, TargetTaskId: r.TargetTask!.Id, r.Scope))
+                .OrderBy(x => x.Id ?? int.MaxValue)
+                .ThenBy(x => x.Type)
+                .ThenBy(x => x.TargetTaskId)
+                .ToList();
+
+            return !currentSnapshot.SequenceEqual(_initialRelationSnapshot);
         }
         catch
         {
             return true;
         }
-        return false;
     }
 }

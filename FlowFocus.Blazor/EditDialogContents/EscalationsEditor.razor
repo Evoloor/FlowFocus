@@ -85,45 +85,20 @@
     [Parameter] public bool IsTaskRecurring { get; set; }
 
     private bool CanUseRecurringEscalation =>
-        Task.IsRecurring && Task.RecurrenceType == FlowFocus.Core.Enums.RecurrenceType.DayOfYear;
+        EscalationModule.CanUseRecurringEscalation(Task);
 
-    private bool CanAddEscalation => GetAvailablePrioritiesForEscalation().Any(p => Escalations.Where(e => !e.IsApplied).All(e => e.TargetPriorityId != p.Id));
+    private bool CanAddEscalation =>
+        EscalationModule.CanAddEscalation(Task, Priorities, Escalations);
 
-    private List<PriorityLevel> GetAvailablePrioritiesForEscalation(EscalationDto? current = null)
-    {
-        if (Task.PriorityId == null)
-        {
-            return Priorities;
-        }
+    private List<PriorityLevel> GetAvailablePrioritiesForEscalation(EscalationDto? current = null) =>
+        EscalationModule.GetAvailablePriorities(Task, Priorities, Escalations, current);
 
-        var currentTaskPriorityOrder = Priorities.FirstOrDefault(pp => pp.Id == Task.PriorityId)?.Order ?? 99;
-        return Priorities.Where(p =>
-            p.Id != Task.PriorityId &&
-            p.Order < currentTaskPriorityOrder &&
-            (current?.TargetPriorityId == p.Id || Escalations.Where(e => !e.IsApplied).All(e => e.TargetPriorityId != p.Id))
-        ).ToList();
-    }
+    private string GetPriorityName(int priorityId) =>
+        EscalationModule.GetPriorityName(Priorities, priorityId);
 
-    private string GetPriorityName(int priorityId)
-    {
-        return Priorities.FirstOrDefault(p => p.Id == priorityId)?.Name ?? $"Приоритет {priorityId}";
-    }
+    private void AddEscalation() =>
+        EscalationModule.TryAddEscalation(Escalations, Task, Priorities);
 
-    private void AddEscalation()
-    {
-        var available = GetAvailablePrioritiesForEscalation().FirstOrDefault(p => Escalations.Where(e => !e.IsApplied).All(e => e.TargetPriorityId != p.Id));
-        if (available == null) return;
-        Escalations.Add(new()
-        {
-            TargetPriorityId = available.Id,
-            EscalationDate = TodoDay.Today.AddDays(7).ToDateTime(),
-            IsApplied = false,
-            IsRecurring = CanUseRecurringEscalation
-        });
-    }
-
-    private void RemoveEscalation(EscalationDto escalation)
-    {
+    private void RemoveEscalation(EscalationDto escalation) =>
         Escalations.Remove(escalation);
-    }
 }

@@ -1,5 +1,5 @@
 @page "/dashboard"
-@inject DashboardState State
+@inject IPresentationStateFactory StateFactory
 @using FlowFocus.Blazor.Components.Dashboard
 @implements IDisposable
 
@@ -178,7 +178,13 @@
 </style>
 
 @code {
+    private DashboardState State { get; set; } = null!;
     private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        State = StateFactory.CreateDashboardState();
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -210,13 +216,22 @@
 
     private void OnStateChanged()
     {
-        _ = InvokeAsync(StateHasChanged);
+        if (_disposed) return;
+        _ = InvokeAsync(() =>
+        {
+            if (_disposed) return;
+            StateHasChanged();
+        });
     }
 
     public void Dispose()
     {
+        if (_disposed) return;
         _disposed = true;
-        State.StateChanged -= OnStateChanged;
-        State.Dispose();
+        if (State != null)
+        {
+            State.StateChanged -= OnStateChanged;
+            State.Dispose();
+        }
     }
 }

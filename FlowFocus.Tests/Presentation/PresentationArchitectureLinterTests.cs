@@ -1,16 +1,25 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FlowFocus.Presentation;
 using FluentAssertions;
 
 namespace FlowFocus.Tests.Presentation;
 
-public class PresentationArchitectureLinterTests
+public partial class PresentationArchitectureLinterTests
 {
     private static readonly string[] ForbiddenUiFragments =
     [
         "MudBlazor",
-        "Microsoft.AspNetCore.Components"
+        "Microsoft.AspNetCore.Components",
+        "Microsoft.JSInterop",
+        "Microsoft.EntityFrameworkCore",
+        "Microsoft.Maui",
+        "FlowFocus.Data",
+        "FlowFocus.Blazor"
     ];
+
+    [GeneratedRegex(@"//.*$|/\*[\s\S]*?\*/", RegexOptions.Multiline)]
+    private static partial Regex CommentsRegex();
 
     private static string FindRepoRoot()
     {
@@ -29,37 +38,44 @@ public class PresentationArchitectureLinterTests
     }
 
     [Fact]
-    public void PresentationCsproj_ShouldNotReferenceMudBlazorOrAspNetCoreComponents()
+    public void PresentationCsproj_ShouldOnlyReferenceCoreAndCleanSdk()
     {
         var presentationDir = Path.Combine(FindRepoRoot(), "FlowFocus.Presentation");
         var csprojPath = Path.Combine(presentationDir, "FlowFocus.Presentation.csproj");
         File.Exists(csprojPath).Should().BeTrue();
 
         var rawXml = File.ReadAllText(csprojPath);
-        foreach (var forbidden in ForbiddenUiFragments)
-        {
-            rawXml.Contains(forbidden, StringComparison.OrdinalIgnoreCase)
-                .Should().BeFalse($"FlowFocus.Presentation.csproj не должен содержать '{forbidden}'");
-        }
-
         var doc = XDocument.Parse(rawXml);
+
+        var sdk = doc.Root?.Attribute("Sdk")?.Value ?? string.Empty;
+        sdk.Should().Be("Microsoft.NET.Sdk");
+
+        var frameworkRefs = doc.Descendants("FrameworkReference")
+            .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
+            .ToList();
+        frameworkRefs.Should().BeEmpty();
+
         var packageRefs = doc.Descendants("PackageReference")
             .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
             .ToList();
 
         packageRefs.Should().NotContain(p =>
             p.Contains("MudBlazor", StringComparison.OrdinalIgnoreCase) ||
-            p.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
+            p.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase) ||
+            p.Contains("Microsoft.EntityFrameworkCore", StringComparison.OrdinalIgnoreCase) ||
+            p.Contains("Microsoft.JSInterop", StringComparison.OrdinalIgnoreCase) ||
+            p.Contains("Microsoft.Maui", StringComparison.OrdinalIgnoreCase));
 
         var projectRefs = doc.Descendants("ProjectReference")
             .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
             .ToList();
 
-        projectRefs.Should().ContainSingle(p => p.EndsWith("FlowFocus.Core.csproj", StringComparison.OrdinalIgnoreCase));
+        projectRefs.Should().ContainSingle()
+            .Which.Should().EndWithEquivalentOf("FlowFocus.Core.csproj");
     }
 
     [Fact]
-    public void PresentationSources_ShouldNotMentionMudBlazorOrAspNetCoreComponents()
+    public void PresentationSources_ShouldNotMentionForbiddenFrameworksOrLayersInCode()
     {
         var presentationDir = Path.Combine(FindRepoRoot(), "FlowFocus.Presentation");
         var sourceFiles = Directory.EnumerateFiles(presentationDir, "*.*", SearchOption.AllDirectories)
@@ -78,17 +94,17 @@ public class PresentationArchitectureLinterTests
 
         foreach (var file in sourceFiles.Where(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
         {
-            var content = File.ReadAllText(file);
+            var contentWithoutComments = CommentsRegex().Replace(File.ReadAllText(file), string.Empty);
             foreach (var forbidden in ForbiddenUiFragments)
             {
-                content.Contains(forbidden, StringComparison.OrdinalIgnoreCase).Should().BeFalse(
+                contentWithoutComments.Contains(forbidden, StringComparison.OrdinalIgnoreCase).Should().BeFalse(
                     $"файл '{Path.GetRelativePath(presentationDir, file)}' не должен ссылаться на '{forbidden}'");
             }
         }
     }
 
     [Fact]
-    public void PresentationAssembly_ShouldNotReferenceMudBlazorOrAspNetCoreComponents()
+    public void PresentationAssembly_ShouldNotReferenceUiOrDataAssemblies()
     {
         var referencedAssemblies = typeof(ServiceCollectionExtensions).Assembly
             .GetReferencedAssemblies()
@@ -97,7 +113,23 @@ public class PresentationArchitectureLinterTests
 
         referencedAssemblies.Should().NotContain(name =>
             name.Contains("MudBlazor", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("Microsoft.AspNetCore.Components", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("Microsoft.JSInterop", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("Microsoft.EntityFrameworkCore", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("Microsoft.Maui", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("FlowFocus.Data", StringComparison.OrdinalIgnoreCase) ||
             name.Contains("FlowFocus.Blazor", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void BlazorCsproj_ShouldNotReferenceDataLayer()
+    {
+        var blazorCsproj = Path.Combine(FindRepoRoot(), "FlowFocus.Blazor", "FlowFocus.Blazor.csproj");
+        var doc = XDocument.Parse(File.ReadAllText(blazorCsproj));
+        var projectRefs = doc.Descendants("ProjectReference")
+            .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
+            .ToList();
+
+        projectRefs.Should().NotContain(p => p.Contains("FlowFocus.Data", StringComparison.OrdinalIgnoreCase));
     }
 }

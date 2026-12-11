@@ -74,9 +74,16 @@ public abstract class LabelInputBase<TLabel> : ComponentBase where TLabel : Task
         await InvokeAsync(StateHasChanged);
         await Task.Yield();
         await Task.Delay(30);
-        if (InputRef != null)
+        try
         {
-            await InputRef.FocusAsync();
+            if (InputRef != null)
+            {
+                await InputRef.FocusAsync();
+            }
+        }
+        catch
+        {
+            // игнорируем ошибки фокуса при закрытии диалога или размонтировании
         }
     }
 }

@@ -107,5 +107,5 @@
         LabelUseCase.SearchAvailableConditions(query, selectedIds);
 
     protected override ExternalCondition? ResolveOrCreateLabel(string? rawName) =>
-        LabelUseCase.ResolveOrCreateCondition(rawName);
+        LabelUseCase.ResolveOrDraftCondition(rawName, SelectedLabels);
 }

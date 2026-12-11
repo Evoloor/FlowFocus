@@ -72,14 +72,22 @@ public class DashboardStateTests : IntegrationTestBase
         using var sut = CreateState(provider);
         await sut.LoadAsync();
 
+        var initialFilter = sut.Filter;
+
         sut.SetFilter(new DashboardFilter { Scope = EntityScopeType.Active });
+        sut.Filter.Should().NotBeSameAs(initialFilter);
         sut.Metrics.FilteredCount.Should().Be(1);
 
+        var filterBeforeAggregation = sut.Filter;
         sut.SetAggregationMode(DashboardAggregationMode.TimeMinutes);
+        sut.Filter.Should().NotBeSameAs(filterBeforeAggregation);
+        filterBeforeAggregation.AggregationMode.Should().Be(DashboardAggregationMode.TaskCount);
         sut.Metrics.AggregationMode.Should().Be(DashboardAggregationMode.TimeMinutes);
         sut.Metrics.FilteredTotalTimeMinutes.Should().Be(45);
 
+        var filterBeforeDateRange = sut.Filter;
         sut.SetDateRange(DateRangeMode.AllTime);
+        sut.Filter.Should().NotBeSameAs(filterBeforeDateRange);
         sut.Filter.DateRange.Should().Be(DateRangeMode.AllTime);
     }
 

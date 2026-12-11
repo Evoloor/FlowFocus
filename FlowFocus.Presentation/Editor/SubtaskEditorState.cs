@@ -68,4 +68,31 @@ public sealed class SubtaskEditorState
         Subtask.EstimatedMinutes = EstimatedTimeConverter.ToMinutes(EstimatedValue, TimeFormat);
         return new SubtaskSaveResult(true, Subtask, []);
     }
+
+    public static bool TryAddDraft(List<SubtaskDto> subtasks, string? rawTitle)
+    {
+        if (string.IsNullOrWhiteSpace(rawTitle)) return false;
+        subtasks.Add(new SubtaskDto { Title = rawTitle.Trim() });
+        return true;
+    }
+
+    public static void RemoveDraft(List<SubtaskDto> subtasks, SubtaskDto dto)
+    {
+        if (dto.Id is > 0)
+        {
+            dto.IsDeleted = true;
+        }
+        else
+        {
+            subtasks.Remove(dto);
+        }
+    }
+
+    public static bool ReplaceDraft(List<SubtaskDto> subtasks, SubtaskDto original, SubtaskDto updated)
+    {
+        var index = subtasks.IndexOf(original);
+        if (index < 0) return false;
+        subtasks[index] = updated;
+        return true;
+    }
 }

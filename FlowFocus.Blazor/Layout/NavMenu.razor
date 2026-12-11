@@ -1,5 +1,4 @@
-@inject ITaskRepository TaskRepo
-@inject INotificationService NotificationService
+@inject ShellState ShellState
 @implements IDisposable
 
 <MudNavMenu>
@@ -18,9 +17,9 @@
     <MudNavLink Href="/not-configured" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.BuildCircle">
         <div class="nav-item-with-badge">
             <span>Ненастроенные</span>
-            @if (_notConfiguredCount > 0)
+            @if (ShellState.NotConfiguredCount > 0)
             {
-                <MudBadge Content="@_notConfiguredCount" Color="Color.Error" Overlap="false" Class="nav-badge" />
+                <MudBadge Content="@ShellState.NotConfiguredCount" Color="Color.Error" Overlap="false" Class="nav-badge" />
             }
         </div>
     </MudNavLink>
@@ -47,27 +46,26 @@
 </style>
 
 @code {
-    private int _notConfiguredCount;
+    private bool _disposed;
 
     protected override void OnInitialized()
     {
-        RefreshCount();
-        NotificationService.OnTasksChanged += OnTasksChanged;
+        ShellState.NotConfiguredCountChanged += OnNotConfiguredCountChanged;
     }
 
-    private void OnTasksChanged()
+    private void OnNotConfiguredCountChanged()
     {
-        RefreshCount();
-        InvokeAsync(StateHasChanged);
-    }
-
-    private void RefreshCount()
-    {
-        _notConfiguredCount = TaskRepo.GetNotConfiguredCount();
+        if (_disposed) return;
+        _ = InvokeAsync(() =>
+        {
+            if (!_disposed) StateHasChanged();
+        });
     }
 
     public void Dispose()
     {
-        NotificationService.OnTasksChanged -= OnTasksChanged;
+        if (_disposed) return;
+        _disposed = true;
+        ShellState.NotConfiguredCountChanged -= OnNotConfiguredCountChanged;
     }
 }

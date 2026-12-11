@@ -1,8 +1,7 @@
 using FlowFocus.Blazor.Helpers;
-using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
-using FlowFocus.Core.Services;
+using FlowFocus.Presentation.State;
 using Microsoft.AspNetCore.Components;
 
 namespace FlowFocus.Blazor.Components;
@@ -13,24 +12,28 @@ namespace FlowFocus.Blazor.Components;
 /// </summary>
 public abstract class WorkItemCardBase<T> : ComponentBase, IDisposable where T : WorkItemBase
 {
-    [Inject] public ISettingsRepository SettingsRepo { get; set; } = null!;
-    [Inject] public INotificationService NotificationService { get; set; } = null!;
+    [Inject] public ShellState ShellState { get; set; } = null!;
 
     protected UserSettings? _settings;
     protected bool _spoilerRevealed;
+    private bool _disposed;
 
     protected abstract T WorkItem { get; }
 
     protected override void OnInitialized()
     {
-        _settings = SettingsRepo.GetUserSettings();
-        NotificationService.OnSettingsChanged += OnSettingsChanged;
+        _settings = ShellState.Settings;
+        ShellState.SettingsChanged += OnSettingsChanged;
     }
 
     protected virtual void OnSettingsChanged()
     {
-        _settings = SettingsRepo.GetUserSettings();
-        InvokeAsync(StateHasChanged);
+        if (_disposed) return;
+        _settings = ShellState.Settings;
+        _ = InvokeAsync(() =>
+        {
+            if (!_disposed) StateHasChanged();
+        });
     }
 
     protected virtual bool ShouldHideUnderSpoiler =>
@@ -55,6 +58,8 @@ public abstract class WorkItemCardBase<T> : ComponentBase, IDisposable where T :
 
     public virtual void Dispose()
     {
-        NotificationService.OnSettingsChanged -= OnSettingsChanged;
+        if (_disposed) return;
+        _disposed = true;
+        ShellState.SettingsChanged -= OnSettingsChanged;
     }
 }

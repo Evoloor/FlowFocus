@@ -27,22 +27,30 @@ public class LabelInputUseCaseTests : IntegrationTestBase
     }
 
     [Fact]
-    public void ResolveOrCreateTag_TrimsAndReusesExistingCaseInsensitively()
+    public void ResolveOrDraftTag_ReusesExisting_AndReturnsNegativeDraftWithoutPersisting()
     {
         var existing = TagRepo.GetOrCreate("Спорт");
         var sut = CreateUseCase();
 
-        sut.ResolveOrCreateTag("   ").Should().BeNull();
-        sut.ResolveOrCreateTag("  спорт ").Should().NotBeNull().And.Subject.As<Tag>().Id.Should().Be(existing.Id);
+        sut.ResolveOrDraftTag("   ").Should().BeNull();
+        sut.ResolveOrDraftTag("  спорт ")!.Id.Should().Be(existing.Id);
 
-        var created = sut.ResolveOrCreateTag("  Хобби  ");
-        created.Should().NotBeNull();
-        created!.Name.Should().Be("Хобби");
-        TagRepo.GetByName("Хобби").Should().NotBeNull();
+        var draft1 = sut.ResolveOrDraftTag("  Хобби  ");
+        draft1.Should().NotBeNull();
+        draft1!.Id.Should().Be(-1);
+        draft1.Name.Should().Be("Хобби");
+        TagRepo.GetByName("Хобби").Should().BeNull("черновик не должен писаться в БД до Save");
+
+        var draft2 = sut.ResolveOrDraftTag("Музыка", [draft1]);
+        draft2.Should().NotBeNull();
+        draft2!.Id.Should().Be(-2);
+        TagRepo.GetByName("Музыка").Should().BeNull();
+
+        sut.ResolveOrDraftTag(" хобби ", [draft1, draft2]).Should().BeSameAs(draft1);
     }
 
     [Fact]
-    public void SearchAvailableAndResolveConditions_HandlesSelectionAndCreation()
+    public void SearchAvailableAndResolveOrDraftConditions_DoesNotPersistNewCondition()
     {
         var home = ConditionRepo.GetOrCreate("Дома");
         var homeAlone = ConditionRepo.GetOrCreate("Дома один");
@@ -52,10 +60,14 @@ public class LabelInputUseCaseTests : IntegrationTestBase
         sut.SearchAvailableConditions("дом", new HashSet<int> { home.Id })
             .Should().ContainSingle(c => c.Id == homeAlone.Id);
 
-        sut.ResolveOrCreateCondition("  дома  ")!.Id.Should().Be(home.Id);
-        var created = sut.ResolveOrCreateCondition(" Офис ");
-        created.Should().NotBeNull();
-        created!.Name.Should().Be("Офис");
+        sut.ResolveOrDraftCondition("  дома  ")!.Id.Should().Be(home.Id);
+
+        var draft = sut.ResolveOrDraftCondition(" Офис ");
+        draft.Should().NotBeNull();
+        draft!.Id.Should().Be(-1);
+        draft.Name.Should().Be("Офис");
+        draft.IsActive.Should().BeFalse();
+        ConditionRepo.GetByName("Офис").Should().BeNull("черновик условия не должен писаться в БД до Save");
     }
 
     [Fact]

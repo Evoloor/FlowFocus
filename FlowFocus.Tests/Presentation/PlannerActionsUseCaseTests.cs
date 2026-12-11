@@ -1,8 +1,8 @@
 using FlowFocus.Core;
 using FlowFocus.Core.Models;
-using FlowFocus.Core.Services;
 using FlowFocus.Presentation.UseCases;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace FlowFocus.Tests.Presentation;
@@ -11,12 +11,17 @@ public class PlannerActionsUseCaseTests
 {
     private readonly ISettingsRepository _settingsRepo = Substitute.For<ISettingsRepository>();
     private readonly IPlannerService _plannerService = Substitute.For<IPlannerService>();
-    private readonly INotificationService _notificationService = Substitute.For<INotificationService>();
+    private readonly IServiceScopeFactory _scopeFactory = Substitute.For<IServiceScopeFactory>();
+    private readonly IServiceScope _scope = Substitute.For<IServiceScope>();
+    private readonly IServiceProvider _serviceProvider = Substitute.For<IServiceProvider>();
     private readonly PlannerActionsUseCase _sut;
 
     public PlannerActionsUseCaseTests()
     {
-        _sut = new PlannerActionsUseCase(_settingsRepo, _plannerService, _notificationService);
+        _serviceProvider.GetService(typeof(IPlannerService)).Returns(_plannerService);
+        _scope.ServiceProvider.Returns(_serviceProvider);
+        _scopeFactory.CreateScope().Returns(_scope);
+        _sut = new PlannerActionsUseCase(_settingsRepo, _scopeFactory);
     }
 
     [Fact]
@@ -39,7 +44,22 @@ public class PlannerActionsUseCaseTests
     }
 
     [Fact]
-    public async Task RecalculateAllAsync_WhenSettingsExist_UpdatesAutoDistributeRunsPlannerAndNotifies()
+    public void LoadShellSettings_SetDarkMode_AndSetAutoDistribute_WhenSettingsNull_DoNotThrow()
+    {
+        _settingsRepo.GetUserSettings().Returns((UserSettings)null!);
+
+        var snapshot = _sut.LoadShellSettings();
+        snapshot.IsDarkMode.Should().BeFalse();
+        snapshot.AutoDistributeEnabled.Should().BeTrue();
+
+        _sut.SetDarkMode(true);
+        _sut.SetAutoDistribute(false);
+
+        _settingsRepo.DidNotReceive().UpdateSettings(Arg.Any<UserSettings>());
+    }
+
+    [Fact]
+    public async Task RecalculateAllAsync_WhenSettingsExist_CreatesScopeDisposesItAndRunsPlanner()
     {
         UserSettings settings = new() { AutoDistributeEnabled = false };
         _settingsRepo.GetUserSettings().Returns(settings);
@@ -49,24 +69,25 @@ public class PlannerActionsUseCaseTests
         result.Status.Should().Be(RecalculationStatus.Success);
         settings.AutoDistributeEnabled.Should().BeTrue();
         _settingsRepo.Received(1).UpdateSettings(settings);
+        _scopeFactory.Received(1).CreateScope();
         _plannerService.Received(1).RecalculateAll(settings);
-        _notificationService.Received(1).NotifyTasksChanged();
+        _scope.Received(1).Dispose();
     }
 
     [Fact]
-    public async Task RecalculateAllAsync_WhenSettingsNull_ReturnsSettingsNotFound()
+    public async Task RecalculateAllAsync_WhenSettingsNull_ReturnsSettingsNotFoundWithoutCreatingScope()
     {
         _settingsRepo.GetUserSettings().Returns((UserSettings)null!);
 
         var result = await _sut.RecalculateAllAsync(autoDistributeEnabled: true);
 
         result.Status.Should().Be(RecalculationStatus.SettingsNotFound);
+        _scopeFactory.DidNotReceive().CreateScope();
         _plannerService.DidNotReceive().RecalculateAll(Arg.Any<UserSettings>());
-        _notificationService.DidNotReceive().NotifyTasksChanged();
     }
 
     [Fact]
-    public async Task RecalculateAllAsync_WhenPlannerThrows_ReturnsError()
+    public async Task RecalculateAllAsync_WhenPlannerThrows_DisposesScopeAndReturnsError()
     {
         UserSettings settings = new();
         _settingsRepo.GetUserSettings().Returns(settings);
@@ -76,6 +97,7 @@ public class PlannerActionsUseCaseTests
 
         result.Status.Should().Be(RecalculationStatus.Error);
         result.Message.Should().Be("Boom");
-        _notificationService.DidNotReceive().NotifyTasksChanged();
+        _scopeFactory.Received(1).CreateScope();
+        _scope.Received(1).Dispose();
     }
 }

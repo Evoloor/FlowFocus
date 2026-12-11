@@ -1,5 +1,4 @@
 @inject QuickAddTaskUseCase QuickAddUseCase
-@inject INotificationService NotificationService
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
@@ -76,8 +75,7 @@
             // Даем шанс компонентам обновиться
             await Task.Yield();
             await Task.Delay(30);
-            // Фокусируем новое поле
-            if (_inputRef != null) await _inputRef.FocusAsync();
+            await TryFocusInputAsync();
         }
     }
 
@@ -105,7 +103,7 @@
         // Даем шанс компонентам обновиться
         await Task.Yield();
         await Task.Delay(30);
-        if (_inputRef != null) await _inputRef.FocusAsync();
+        await TryFocusInputAsync();
     }
 
     private async Task OpenEditDialog()
@@ -134,9 +132,23 @@
             _inputResetKey++;
             await InvokeAsync(StateHasChanged);
             await Task.Yield();
-            if (_inputRef != null) await _inputRef.FocusAsync();
+            await TryFocusInputAsync();
             Snackbar.Add("Задача создана", Severity.Success);
-            NotificationService.NotifyTasksChanged();
+        }
+    }
+
+    private async Task TryFocusInputAsync()
+    {
+        try
+        {
+            if (_inputRef != null)
+            {
+                await _inputRef.FocusAsync();
+            }
+        }
+        catch
+        {
+            // игнорируем ошибки фокуса при размонтировании компонента
         }
     }
 }

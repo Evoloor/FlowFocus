@@ -739,7 +739,7 @@ public class TaskEditDialogTests : IntegrationTestBase
     }
 
     [Fact]
-    public void TaskEditorState_AddTagAndCondition_MarksSessionUsageEvenWhenAlreadyAddedToLocalCollection()
+    public void TaskEditorState_AddTagAndCondition_DefersSessionUsageUntilSaveEvenWhenAlreadyAddedToLocalCollection()
     {
         // Arrange
         var tag = TagRepo.GetOrCreate("Дом");
@@ -752,9 +752,15 @@ public class TaskEditDialogTests : IntegrationTestBase
         editor.SelectedTagIds.Add(tag.Id);
         editor.SelectedConditionIds.Add(condition.Id);
 
-        // Act
+        // Act 1: при выборе в черновике сессия не должна мутироваться до Save
         editor.AddTag(tag);
         editor.AddCondition(condition);
+
+        _tagSessionService.DidNotReceive().MarkTagUsed(Arg.Any<Tag>());
+        _tagSessionService.DidNotReceive().MarkConditionUsed(Arg.Any<ExternalCondition>());
+
+        // Act 2: при сохранении метки фиксируются в сессии
+        editor.Save().Success.Should().BeTrue();
 
         // Assert
         _tagSessionService.Received(1).MarkTagUsed(Arg.Is<Tag>(t => t.Id == tag.Id));

@@ -10,7 +10,8 @@ namespace FlowFocus.Blazor.Components;
 
 public partial class TaskList : IDisposable
 {
-    [Inject] public TaskListState State { get; set; } = null!;
+    [Inject] public IPresentationStateFactory StateFactory { get; set; } = null!;
+    public TaskListState State { get; private set; } = null!;
 
     // === Параметры отображения ===
     [Parameter] public string? Title { get; set; }
@@ -29,9 +30,11 @@ public partial class TaskList : IDisposable
     [Parameter] public EventCallback OnTaskChanged { get; set; }
 
     private DateRange? _dateRange;
+    private bool _disposed;
 
     protected override void OnInitialized()
     {
+        State = StateFactory.CreateTaskListState();
         State.StateChanged += OnStateChanged;
         State.Configure(DefaultFilter, CustomTaskSource, ShowFilters, ShowPagination);
     }
@@ -43,7 +46,13 @@ public partial class TaskList : IDisposable
 
     private void OnStateChanged()
     {
-        _ = InvokeAsync(StateHasChanged);
+        if (_disposed) return;
+        _ = InvokeAsync(() =>
+        {
+            if (_disposed) return;
+            State.FlushPendingRefresh();
+            StateHasChanged();
+        });
     }
 
     private string TagSelectAllText => State.AreAllTagsSelected ? "Снять все" : "Выделить все";
@@ -87,7 +96,12 @@ public partial class TaskList : IDisposable
 
     public void Dispose()
     {
-        State.StateChanged -= OnStateChanged;
-        State.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+        if (State != null)
+        {
+            State.StateChanged -= OnStateChanged;
+            State.Dispose();
+        }
     }
 }

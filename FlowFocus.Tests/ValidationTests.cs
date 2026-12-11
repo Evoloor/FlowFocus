@@ -320,4 +320,45 @@ public class ValidationTests : IntegrationTestBase
         result.IsValid.Should().BeTrue();
         result.Errors.Should().BeEmpty();
     }
+
+    [Fact]
+    public void ValidateEscalations_PastEscalationFollowedByToday_RejectsBoth()
+    {
+        var priorities = Context.Priorities.OrderBy(p => p.Order).ToList();
+        var critical = priorities[0];
+        var high = priorities[1];
+        var low = priorities[^1];
+
+        var task = new TaskItemBuilder().WithId(7030).WithPriorityId(low.Id).Build();
+        var today = FlowFocus.Core.TodoDay.Today.ToDateTime();
+
+        List<FlowFocus.Presentation.Models.EscalationDto> escalations =
+        [
+            new() { TargetPriorityId = high.Id, EscalationDate = today.AddDays(-2) },
+            new() { TargetPriorityId = critical.Id, EscalationDate = today }
+        ];
+
+        var result = FlowFocus.Presentation.Editor.Validators.EscalationValidator.ValidateEscalations(escalations, task, priorities);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void ValidateEscalations_MissingTargetPriority_ReturnsError()
+    {
+        var priorities = Context.Priorities.OrderBy(p => p.Order).ToList();
+        var task = new TaskItemBuilder().WithId(7031).WithPriorityId(priorities[^1].Id).Build();
+        var tomorrow = FlowFocus.Core.TodoDay.Today.Tomorrow.ToDateTime();
+
+        List<FlowFocus.Presentation.Models.EscalationDto> escalations =
+        [
+            new() { TargetPriorityId = 999999, EscalationDate = tomorrow }
+        ];
+
+        var result = FlowFocus.Presentation.Editor.Validators.EscalationValidator.ValidateEscalations(escalations, task, priorities);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle(e => e.Contains("несуществующий"));
+    }
 }

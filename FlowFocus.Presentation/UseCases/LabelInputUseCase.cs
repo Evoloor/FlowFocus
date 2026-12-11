@@ -4,7 +4,7 @@ using FlowFocus.Core.Models;
 namespace FlowFocus.Presentation.UseCases;
 
 /// <summary>
-/// Чистая логика поиска, фильтрации, дедупликации и получения/создания меток (тегов и внешних условий).
+/// Чистая логика поиска, фильтрации, дедупликации и подготовки черновиков меток (тегов и внешних условий).
 /// </summary>
 public sealed class LabelInputUseCase(
     ITagRepository tagRepo,
@@ -13,21 +13,38 @@ public sealed class LabelInputUseCase(
     public List<Tag> SearchAvailableTags(string? query, IReadOnlySet<int> selectedIds) =>
         SearchAvailable(query, selectedIds, q => tagRepo.SearchByName(q));
 
-    public Tag? ResolveOrCreateTag(string? rawName)
+    public Tag? ResolveOrDraftTag(string? rawName, IReadOnlyCollection<Tag>? existingSelected = null)
     {
         if (string.IsNullOrWhiteSpace(rawName)) return null;
         var name = rawName.Trim();
-        return tagRepo.GetByName(name) ?? tagRepo.GetOrCreate(name);
+
+        var localMatch = existingSelected?.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (localMatch != null) return localMatch;
+
+        return tagRepo.GetByName(name) ?? new Tag
+        {
+            Id = NextTempId(existingSelected),
+            Name = name
+        };
     }
 
     public List<ExternalCondition> SearchAvailableConditions(string? query, IReadOnlySet<int> selectedIds) =>
         SearchAvailable(query, selectedIds, q => conditionRepo.SearchByName(q));
 
-    public ExternalCondition? ResolveOrCreateCondition(string? rawName)
+    public ExternalCondition? ResolveOrDraftCondition(string? rawName, IReadOnlyCollection<ExternalCondition>? existingSelected = null)
     {
         if (string.IsNullOrWhiteSpace(rawName)) return null;
         var name = rawName.Trim();
-        return conditionRepo.GetByName(name) ?? conditionRepo.GetOrCreate(name);
+
+        var localMatch = existingSelected?.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (localMatch != null) return localMatch;
+
+        return conditionRepo.GetByName(name) ?? new ExternalCondition
+        {
+            Id = NextTempId(existingSelected),
+            Name = name,
+            IsActive = false
+        };
     }
 
     public static List<TLabel> FilterAvailable<TLabel>(
@@ -66,6 +83,14 @@ public sealed class LabelInputUseCase(
 
         selectedLabels.RemoveAll(x => x.Id == label.Id);
         selectedLabelIds.Remove(label.Id);
+    }
+
+    private static int NextTempId<TLabel>(IReadOnlyCollection<TLabel>? existingSelected) where TLabel : TaskLabelBase
+    {
+        var minId = existingSelected != null && existingSelected.Count > 0
+            ? existingSelected.Min(x => x.Id)
+            : 0;
+        return Math.Min(0, minId) - 1;
     }
 
     private static List<TLabel> SearchAvailable<TLabel>(

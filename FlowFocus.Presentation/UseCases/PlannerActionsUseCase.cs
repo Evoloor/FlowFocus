@@ -1,5 +1,5 @@
 using FlowFocus.Core;
-using FlowFocus.Core.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FlowFocus.Presentation.UseCases;
 
@@ -19,34 +19,30 @@ public sealed record RecalculationResult(RecalculationStatus Status, string? Mes
 /// </summary>
 public sealed class PlannerActionsUseCase(
     ISettingsRepository settingsRepo,
-    IPlannerService plannerService,
-    INotificationService notificationService)
+    IServiceScopeFactory scopeFactory)
 {
     public ShellSettingsSnapshot LoadShellSettings()
     {
         var settings = settingsRepo.GetUserSettings();
-        return new ShellSettingsSnapshot(settings.IsDarkMode, settings.AutoDistributeEnabled);
+        return settings == null
+            ? new ShellSettingsSnapshot(false, true)
+            : new ShellSettingsSnapshot(settings.IsDarkMode, settings.AutoDistributeEnabled);
     }
 
     public void SetDarkMode(bool isDarkMode)
     {
         var settings = settingsRepo.GetUserSettings();
+        if (settings == null) return;
         settings.IsDarkMode = isDarkMode;
         settingsRepo.UpdateSettings(settings);
     }
 
     public void SetAutoDistribute(bool enabled)
     {
-        try
-        {
-            var settings = settingsRepo.GetUserSettings();
-            if (settings == null) return;
-            settings.AutoDistributeEnabled = enabled;
-            settingsRepo.UpdateSettings(settings);
-        }
-        catch
-        {
-        }
+        var settings = settingsRepo.GetUserSettings();
+        if (settings == null) return;
+        settings.AutoDistributeEnabled = enabled;
+        settingsRepo.UpdateSettings(settings);
     }
 
     public async Task<RecalculationResult> RecalculateAllAsync(bool autoDistributeEnabled)
@@ -62,9 +58,13 @@ public sealed class PlannerActionsUseCase(
             settings.AutoDistributeEnabled = autoDistributeEnabled;
             settingsRepo.UpdateSettings(settings);
 
-            await Task.Run(() => plannerService.RecalculateAll(settings));
+            await Task.Run(() =>
+            {
+                using var scope = scopeFactory.CreateScope();
+                var plannerService = scope.ServiceProvider.GetRequiredService<IPlannerService>();
+                plannerService.RecalculateAll(settings);
+            });
 
-            notificationService.NotifyTasksChanged();
             return new RecalculationResult(RecalculationStatus.Success);
         }
         catch (Exception ex)

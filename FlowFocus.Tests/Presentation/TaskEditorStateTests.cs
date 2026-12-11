@@ -385,4 +385,148 @@ public class TaskEditorStateTests : IntegrationTestBase
         sut.RemoveTag(t1);
         sut.SuggestedTags.Should().Contain(t => t.Id == t1.Id);
     }
+
+    [Fact]
+    public void DraftTagsAndConditions_PersistAndMarkUsedOnlyOnSave_NotOnCancelOrRemoval()
+    {
+        var sut = CreateState();
+        sut.Initialize(initialTitle: "Атомарные метки");
+
+        Tag draftTag = new() { Id = -1, Name = "НовыйТег" };
+        ExternalCondition draftCond = new() { Id = -1, Name = "НовоеУсловие", IsActive = false };
+
+        sut.AddTag(draftTag);
+        sut.AddCondition(draftCond);
+        sut.SetConditionRequirement(-1, false);
+
+        // До Save ничего не пишется в БД и не отмечается в сессии
+        TagRepo.GetByName("НовыйТег").Should().BeNull();
+        ConditionRepo.GetByName("НовоеУсловие").Should().BeNull();
+        _tagSessionService.DidNotReceive().MarkTagUsed(Arg.Any<Tag>());
+        _tagSessionService.DidNotReceive().MarkConditionUsed(Arg.Any<ExternalCondition>());
+
+        // Сохраняем: черновики материализуются, ConditionRequirements перепривязываются на реальный ID
+        var result = sut.Save();
+        result.Success.Should().BeTrue();
+
+        var persistedTag = TagRepo.GetByName("НовыйТег");
+        var persistedCond = ConditionRepo.GetByName("НовоеУсловие");
+        persistedTag.Should().NotBeNull();
+        persistedCond.Should().NotBeNull();
+
+        var saved = TaskRepo.GetById(result.SavedTask!.Id)!;
+        saved.Tags.Should().ContainSingle(tt => tt.TagId == persistedTag!.Id);
+        saved.Conditions.Should().ContainSingle(tc => tc.ConditionId == persistedCond!.Id && !tc.RequireActive);
+
+        _tagSessionService.Received(1).MarkTagUsed(Arg.Is<Tag>(t => t.Id == persistedTag!.Id));
+        _tagSessionService.Received(1).MarkConditionUsed(Arg.Is<ExternalCondition>(c => c.Id == persistedCond!.Id));
+    }
+
+    [Fact]
+    public void Save_WhenValidationFails_PreservesEscalationsDraft()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var low = priorities[^1];
+        var high = priorities[0];
+
+        var sut = CreateState();
+        sut.Initialize(initialTitle: "Задача с эскалациями");
+        sut.Task.PriorityId = low.Id;
+        sut.Escalations.Add(new EscalationDto
+        {
+            TargetPriorityId = high.Id,
+            EscalationDate = TodoDay.Today.AddDays(5).ToDateTime()
+        });
+
+        // Очищаем название, чтобы валидация упала после подтверждения удаления эскалации
+        sut.Task.Title = string.Empty;
+        sut.SetRecurring(true);
+
+        var result = sut.Save(new TaskSaveConfirmations(RemoveRecurringUnappliedEscalations: true));
+
+        result.Success.Should().BeFalse();
+        result.ValidationErrors.Should().NotBeNullOrEmpty();
+        sut.Escalations.Should().ContainSingle("неудачная валидация не должна очищать черновик эскалаций");
+    }
+
+    [Fact]
+    public void SetRecurring_ToggledOnThenOff_RestoresRelationsWithoutDeletingOnSave()
+    {
+        var blocker = new TaskItemBuilder().WithId(170).WithTitle("Блокер").Build();
+        var task = new TaskItemBuilder().WithId(171).WithTitle("Обычная").Build();
+        TaskRepo.Add(blocker);
+        TaskRepo.Add(task);
+
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            SourceTaskId = blocker.Id,
+            TargetTaskId = task.Id,
+            Type = RelationType.Blocks
+        });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var sut = CreateState();
+        sut.Initialize(TaskRepo.GetById(task.Id)!);
+        sut.Relations.Should().ContainSingle();
+
+        sut.SetRecurring(true);
+        sut.Relations.Should().BeEmpty();
+
+        sut.SetRecurring(false);
+        sut.Relations.Should().ContainSingle();
+
+        var result = sut.Save();
+        result.Success.Should().BeTrue();
+        TaskRepo.GetById(task.Id)!.InverseRelations.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void RelationModule_SyncRelationsToTask_AppliesEditsToExistingBlockedByRelation()
+    {
+        var blocker1 = new TaskItemBuilder().WithId(180).WithTitle("Блокер 1").Build();
+        var blocker2 = new TaskItemBuilder().WithId(181).WithTitle("Блокер 2").Build();
+        var task = new TaskItemBuilder().WithId(182).WithTitle("Целевая").Build();
+        TaskRepo.Add(blocker1);
+        TaskRepo.Add(blocker2);
+        TaskRepo.Add(task);
+
+        var existingRel = new TaskRelation
+        {
+            SourceTaskId = blocker1.Id,
+            TargetTaskId = task.Id,
+            Type = RelationType.Blocks
+        };
+        Context.TaskRelations.Add(existingRel);
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var loaded = TaskRepo.GetById(task.Id)!;
+        var plannerMock = Substitute.For<IPlannerService>();
+        var settings = SettingsRepo.GetUserSettings();
+        settings.AutoDistributeEnabled = false;
+        SettingsRepo.UpdateSettings(settings);
+
+        var sut = CreateState(plannerMock);
+        sut.Initialize(loaded);
+        sut.Relations.Should().ContainSingle();
+
+        // Меняем целевую задачу у существующей BlockedBy-связи и её тип на Blocks
+        sut.Relations[0].TargetTask = blocker2;
+        sut.Relations[0].Type = RelationType.Blocks;
+
+        var result = sut.Save();
+
+        result.Success.Should().BeTrue();
+        plannerMock.Received(1).ActualizePriorities();
+        plannerMock.Received(1).UpdateBlockedStatuses();
+
+        Context.ChangeTracker.Clear();
+        var reloaded = TaskRepo.GetById(task.Id)!;
+        reloaded.InverseRelations.Should().BeEmpty();
+        reloaded.Relations.Should().ContainSingle(r =>
+            r.SourceTaskId == task.Id &&
+            r.TargetTaskId == blocker2.Id &&
+            r.Type == RelationType.Blocks);
+    }
 }

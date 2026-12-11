@@ -92,63 +92,24 @@
     // Передаём сам объект RelationDto, чтобы можно было удалить конкретную строку даже если Id == null
     [Parameter] public EventCallback<RelationDto?> OnRemoveRequested { get; set; }
 
-    // Возвращает задачи, которые считаются актуальными и не являются самой редактируемой задачей
-    private IEnumerable<TaskItem> CandidateTasks => AvailableTasks
-        .Where(t => t.Id != (EditingTask?.Id ?? 0)
-                    && t.Id != 0
-                    && t.Status != TaskStatus.Completed
-                    && t.Status != TaskStatus.Irrelevant);
-
     private bool ShowScopeSelector(RelationDto relation) =>
-        EditingTask?.IsRecurring == true || relation.TargetTask?.IsRecurring == true;
+        RelationModule.ShowScopeSelector(EditingTask, relation);
 
-    private void OnTargetTaskChanged(RelationDto relation, TaskItem? target)
+    private void OnTargetTaskChanged(RelationDto relation, TaskItem? target) =>
+        RelationModule.ApplyTargetTask(relation, EditingTask, target);
+
+    private IReadOnlyList<TaskItem> RemainingUnlinkedCandidates =>
+        RelationModule.GetRemainingUnlinkedCandidates(AvailableTasks, Relations, EditingTask);
+
+    private bool HasAnyActiveOtherTasks =>
+        RelationModule.GetCandidateTasks(AvailableTasks, EditingTask?.Id ?? 0).Count > 0;
+
+    private async Task AddRelation()
     {
-        relation.TargetTask = target;
-        var editingRecurring = EditingTask?.IsRecurring == true;
-        var targetRecurring = target?.IsRecurring == true;
-
-        relation.Scope = relation.Scope switch
+        if (RelationModule.TryAddRelation(Relations, AvailableTasks, EditingTask) != null)
         {
-            RelationScope.SourceSeries when editingRecurring && !targetRecurring => RelationScope.SourceSeries,
-            RelationScope.TargetSeries when !editingRecurring && targetRecurring => RelationScope.TargetSeries,
-            RelationScope.BothSeries when editingRecurring && targetRecurring => RelationScope.BothSeries,
-            _ => RelationScope.InstanceOnly
-        };
-    }
-
-    // Id целевых задач, которые уже используются в текущих связях (для проверки оставшихся кандидатов)
-    private HashSet<int> RelationTargetIds => Relations
-        .Select(r => r.TargetTask?.Id ?? 0)
-        .Where(id => id != 0)
-        .ToHashSet();
-
-    // Кандидаты, с которыми ещё не выбрана связь
-    private IEnumerable<TaskItem> RemainingUnlinkedCandidates => CandidateTasks
-        .Where(t => !RelationTargetIds.Contains(t.Id));
-
-    // Условие отображения всего раздела: есть ли хотя бы одна актуальная задача (не включая повторяющиеся и редактируемую)
-    private bool HasAnyActiveOtherTasks => CandidateTasks.Any();
-
-    private void AddRelation()
-    {
-        var candidates = RemainingUnlinkedCandidates.ToList();
-        if (!candidates.Any())
-            return;
-
-        if (Relations.Count >= AppConfig.MaxTaskRelations)
-            return;
-
-        RelationDto newRel = new() { Type = RelationType.RelatedTo };
-        if (candidates.Count == 1)
-        {
-            // Если доступен ровно один кандидат, предвыбираем его
-            newRel.TargetTask = candidates[0];
+            await InvokeAsync(StateHasChanged);
         }
-
-        Relations.Add(newRel);
-        // Обновляем UI, чтобы предвыбранная цель сразу отобразилась в автокомплите
-        InvokeAsync(StateHasChanged);
     }
 
     private async Task OnDeleteClicked(RelationDto relation)
@@ -162,38 +123,18 @@
         Relations.Remove(relation);
     }
 
-    // Поддерживает контекст текущей строки relation: исключаем уже связанные задачи, за исключением текущей выбранной цели
     private Task<IEnumerable<TaskItem>> SearchTasks(string value, CancellationToken cancellationToken, RelationDto? currentRelation = null)
     {
         if (cancellationToken.IsCancellationRequested)
             return Task.FromResult(Enumerable.Empty<TaskItem>());
 
-        var baseCandidates = CandidateTasks.ToList();
-
-        // Сбор уже используемых целей (Id)
-        var usedIds = Relations
-            .Select(r => r.TargetTask?.Id ?? 0)
-            .Where(id => id != 0)
-            .ToHashSet();
-
-        // Если текущая строка имеет выбранную цель, позволяем её оставить (убираем из usedIds)
-        if (currentRelation?.TargetTask != null && currentRelation.TargetTask.Id != 0)
-        {
-            usedIds.Remove(currentRelation.TargetTask.Id);
-        }
-
-        // Оставляем только кандидатов, которые не используются в других связях
-        var allowed = baseCandidates.Where(t => !usedIds.Contains(t.Id));
-
-        IEnumerable<TaskItem> result;
-        if (string.IsNullOrWhiteSpace(value))
-            result = allowed.Take(10);
-        else
-            result = allowed
-                .Where(t => t.Title.Contains(value, StringComparison.OrdinalIgnoreCase))
-                .Take(10);
+        IEnumerable<TaskItem> result = RelationModule.SearchCandidateTasks(
+            AvailableTasks,
+            Relations,
+            EditingTask,
+            value,
+            currentRelation);
 
         return Task.FromResult(result);
     }
-
 }

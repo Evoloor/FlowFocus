@@ -3,6 +3,7 @@ using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Core.Services;
 using FlowFocus.Presentation.Models;
+using Microsoft.Extensions.DependencyInjection;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Presentation.State;
@@ -12,27 +13,26 @@ namespace FlowFocus.Presentation.State;
 /// </summary>
 public sealed class TaskListState : IDisposable
 {
-    private readonly ITaskRepository _taskRepo;
-    private readonly ITagRepository _tagRepo;
-    private readonly IExternalConditionRepository _conditionRepo;
+    private static readonly HashSet<TaskStatus?> DefaultSelectedStatuses =
+        [TaskStatus.Planned, TaskStatus.NotConfigured, TaskStatus.Blocked];
+
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly INotificationService _notificationService;
+    private readonly object _syncRoot = new();
 
     private bool _initialized;
     private bool _disposed;
+    private bool _pendingCustomRefresh;
     private TaskListFilter? _defaultFilter;
     private Func<List<TaskItem>>? _customTaskSource;
     private bool _showFilters = true;
     private bool _showPagination = true;
 
     public TaskListState(
-        ITaskRepository taskRepo,
-        ITagRepository tagRepo,
-        IExternalConditionRepository conditionRepo,
+        IServiceScopeFactory scopeFactory,
         INotificationService notificationService)
     {
-        _taskRepo = taskRepo;
-        _tagRepo = tagRepo;
-        _conditionRepo = conditionRepo;
+        _scopeFactory = scopeFactory;
         _notificationService = notificationService;
         _notificationService.OnTasksChanged += OnTasksChanged;
     }
@@ -64,7 +64,7 @@ public sealed class TaskListState : IDisposable
     public bool HasActiveFilters =>
         !string.IsNullOrEmpty(SearchQuery) ||
         DateRange != null ||
-        (_showFilters && SelectedStatuses.Count > 0) ||
+        (_showFilters && !SelectedStatuses.ToHashSet().SetEquals(DefaultSelectedStatuses)) ||
         DurationFilter != DurationFilter.All ||
         SelectedTagIds.Count > 0 ||
         SelectedConditionIds.Count > 0 ||
@@ -109,13 +109,20 @@ public sealed class TaskListState : IDisposable
 
     public void Refresh()
     {
+        lock (_syncRoot)
+        {
+            if (_disposed) return;
+        }
+
         if (_customTaskSource != null)
         {
             var sourceTasks = _customTaskSource();
+            IReadOnlyList<Tag> availableTags = AvailableTags;
+            IReadOnlyList<ExternalCondition> availableConditions = AvailableConditions;
             if (_showFilters)
             {
-                AvailableTags = TaskFilterEvaluator.GetSortedAvailableTags(sourceTasks);
-                AvailableConditions = TaskFilterEvaluator.GetSortedAvailableConditions(sourceTasks);
+                availableTags = TaskFilterEvaluator.GetSortedAvailableTags(sourceTasks);
+                availableConditions = TaskFilterEvaluator.GetSortedAvailableConditions(sourceTasks);
             }
 
             var tasks = TaskFilterEvaluator.ApplyDefaultFilter(sourceTasks, _defaultFilter, ShowInactive);
@@ -131,42 +138,88 @@ public sealed class TaskListState : IDisposable
                 SelectedConditionIds);
             var allFiltered = TaskFilterEvaluator.ApplySort(tasks, SortType).ToList();
 
-            TotalCount = allFiltered.Count;
-            if (_showPagination && CurrentPage > 1 && (CurrentPage - 1) * PageSize >= TotalCount)
+            lock (_syncRoot)
             {
-                CurrentPage = Math.Max(1, TotalPages);
+                if (_disposed) return;
+
+                _pendingCustomRefresh = false;
+                if (_showFilters)
+                {
+                    AvailableTags = availableTags;
+                    AvailableConditions = availableConditions;
+                }
+
+                TotalCount = allFiltered.Count;
+                if (_showPagination && CurrentPage > 1 && (CurrentPage - 1) * PageSize >= TotalCount)
+                {
+                    CurrentPage = Math.Max(1, TotalPages);
+                }
+
+                DisplayedTasks = _showPagination
+                    ? allFiltered.Skip((CurrentPage - 1) * PageSize).Take(PageSize).ToList()
+                    : allFiltered;
             }
 
-            DisplayedTasks = _showPagination
-                ? allFiltered.Skip((CurrentPage - 1) * PageSize).Take(PageSize).ToList()
-                : allFiltered;
             return;
         }
 
+        using var scope = _scopeFactory.CreateScope();
+        var taskRepo = scope.ServiceProvider.GetRequiredService<ITaskRepository>();
+        var tagRepo = scope.ServiceProvider.GetRequiredService<ITagRepository>();
+        var conditionRepo = scope.ServiceProvider.GetRequiredService<IExternalConditionRepository>();
+
+        IReadOnlyList<Tag> repoTags = AvailableTags;
+        IReadOnlyList<ExternalCondition> repoConditions = AvailableConditions;
         if (_showFilters)
         {
-            AvailableTags = _tagRepo.GetAll()
+            repoTags = tagRepo.GetAll()
                 .OrderByDescending(t => t.UsageCount)
                 .ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
 
-            AvailableConditions = _conditionRepo.GetAll()
+            repoConditions = conditionRepo.GetAll()
                 .OrderByDescending(c => c.UsageCount)
                 .ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
         }
 
-        var query = BuildPageQuery(CurrentPage);
-        var result = _taskRepo.GetPagedTasks(query);
-        TotalCount = result.TotalCount;
+        var pageToLoad = CurrentPage;
+        var query = BuildPageQuery(pageToLoad);
+        var result = taskRepo.GetPagedTasks(query);
+        var totalCount = result.TotalCount;
+        var totalPages = PageSize > 0 ? Math.Max(1, (int)Math.Ceiling((double)totalCount / PageSize)) : 1;
 
-        if (_showPagination && CurrentPage > 1 && result.Items.Count == 0 && TotalCount > 0)
+        if (_showPagination && pageToLoad > 1 && result.Items.Count == 0 && totalCount > 0)
         {
-            CurrentPage = Math.Max(1, TotalPages);
-            result = _taskRepo.GetPagedTasks(BuildPageQuery(CurrentPage));
+            pageToLoad = Math.Max(1, totalPages);
+            result = taskRepo.GetPagedTasks(BuildPageQuery(pageToLoad));
         }
 
-        DisplayedTasks = result.Items;
+        lock (_syncRoot)
+        {
+            if (_disposed) return;
+
+            if (_showFilters)
+            {
+                AvailableTags = repoTags;
+                AvailableConditions = repoConditions;
+            }
+
+            TotalCount = totalCount;
+            CurrentPage = pageToLoad;
+            DisplayedTasks = result.Items;
+        }
+    }
+
+    public void FlushPendingRefresh()
+    {
+        lock (_syncRoot)
+        {
+            if (_disposed || !_pendingCustomRefresh) return;
+            _pendingCustomRefresh = false;
+        }
+
+        Refresh();
     }
 
     public void SetSearchQuery(string? value)
@@ -254,15 +307,44 @@ public sealed class TaskListState : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_syncRoot)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _pendingCustomRefresh = false;
+            _customTaskSource = null;
+            DisplayedTasks = [];
+            AvailableTags = [];
+            AvailableConditions = [];
+        }
+
         _notificationService.OnTasksChanged -= OnTasksChanged;
+        StateChanged = null;
     }
 
     private void OnTasksChanged()
     {
-        if (_disposed || !_initialized) return;
-        Refresh();
+        bool useCustomSource;
+        lock (_syncRoot)
+        {
+            if (_disposed || !_initialized) return;
+            useCustomSource = _customTaskSource != null;
+            if (useCustomSource)
+            {
+                _pendingCustomRefresh = true;
+            }
+        }
+
+        if (!useCustomSource)
+        {
+            Refresh();
+        }
+
+        lock (_syncRoot)
+        {
+            if (_disposed) return;
+        }
+
         StateChanged?.Invoke();
     }
 

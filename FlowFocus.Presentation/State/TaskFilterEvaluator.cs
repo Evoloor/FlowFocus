@@ -86,17 +86,19 @@ public static class TaskFilterEvaluator
 
         if (dateRange?.Start != null)
         {
-            tasks = tasks.Where(t => t.ScheduledDate >= dateRange.Start);
+            var startDate = dateRange.Start.Value.Date;
+            tasks = tasks.Where(t => t.ScheduledDate.HasValue && t.ScheduledDate.Value.Date >= startDate);
         }
         if (dateRange?.End != null)
         {
-            tasks = tasks.Where(t => t.ScheduledDate <= dateRange.End);
+            var endDate = dateRange.End.Value.Date;
+            tasks = tasks.Where(t => t.ScheduledDate.HasValue && t.ScheduledDate.Value.Date <= endDate);
         }
 
-        if (selectedStatuses != null && selectedStatuses.Any())
+        var statusesList = selectedStatuses?.Where(s => s != null).Cast<TaskStatus>().ToHashSet();
+        if (statusesList is { Count: > 0 })
         {
-            var statuses = selectedStatuses.Where(s => s != null).Cast<TaskStatus>().ToList();
-            tasks = tasks.Where(t => statuses.Contains(t.Status));
+            tasks = tasks.Where(t => statusesList.Contains(t.Status));
         }
 
         tasks = durationFilter switch
@@ -108,20 +110,22 @@ public static class TaskFilterEvaluator
             _ => tasks
         };
 
-        if (selectedTagIds != null && selectedTagIds.Any())
+        var tagFilterList = selectedTagIds as ICollection<int?> ?? selectedTagIds?.ToList();
+        if (tagFilterList is { Count: > 0 })
         {
-            var hasNoTags = selectedTagIds.Contains(0) || selectedTagIds.Contains(null);
-            var tagIds = selectedTagIds.Where(id => id != null && id != 0).Cast<int>().ToList();
+            var hasNoTags = tagFilterList.Contains(0) || tagFilterList.Contains(null);
+            var tagIds = tagFilterList.Where(id => id is > 0).Select(id => id!.Value).ToHashSet();
 
             tasks = tasks.Where(t =>
                 (hasNoTags && !t.Tags.Any()) ||
                 (tagIds.Count > 0 && t.Tags.Any(tt => tagIds.Contains(tt.TagId))));
         }
 
-        if (selectedConditionIds != null && selectedConditionIds.Any())
+        var conditionFilterList = selectedConditionIds as ICollection<int?> ?? selectedConditionIds?.ToList();
+        if (conditionFilterList is { Count: > 0 })
         {
-            var hasNoConditions = selectedConditionIds.Contains(0) || selectedConditionIds.Contains(null);
-            var conditionIds = selectedConditionIds.Where(id => id != null && id != 0).Cast<int>().ToList();
+            var hasNoConditions = conditionFilterList.Contains(0) || conditionFilterList.Contains(null);
+            var conditionIds = conditionFilterList.Where(id => id is > 0).Select(id => id!.Value).ToHashSet();
 
             tasks = tasks.Where(t =>
                 (hasNoConditions && !t.Conditions.Any()) ||

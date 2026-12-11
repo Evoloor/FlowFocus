@@ -1,11 +1,98 @@
+using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Presentation.Models;
+using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Presentation.Editor;
 
 public static class RelationModule
 {
+    public static List<TaskItem> GetCandidateTasks(IEnumerable<TaskItem> availableTasks, int editingTaskId) =>
+        availableTasks
+            .Where(t => t.Id != editingTaskId
+                        && t.Id != 0
+                        && t.Status != TaskStatus.Completed
+                        && t.Status != TaskStatus.Irrelevant)
+            .ToList();
+
+    public static List<TaskItem> GetRemainingUnlinkedCandidates(
+        IEnumerable<TaskItem> availableTasks,
+        IReadOnlyCollection<RelationDto> relations,
+        TaskItem? editingTask)
+    {
+        var usedIds = relations
+            .Select(r => r.TargetTask?.Id ?? 0)
+            .Where(id => id != 0)
+            .ToHashSet();
+
+        return GetCandidateTasks(availableTasks, editingTask?.Id ?? 0)
+            .Where(t => !usedIds.Contains(t.Id))
+            .ToList();
+    }
+
+    public static bool ShowScopeSelector(TaskItem? editingTask, RelationDto relation) =>
+        editingTask?.IsRecurring == true || relation.TargetTask?.IsRecurring == true;
+
+    public static void ApplyTargetTask(RelationDto relation, TaskItem? editingTask, TaskItem? target)
+    {
+        relation.TargetTask = target;
+        relation.Scope = NormalizeScope(
+            relation.Scope,
+            editingTask?.IsRecurring == true,
+            target?.IsRecurring == true);
+    }
+
+    public static RelationDto? TryAddRelation(
+        List<RelationDto> relations,
+        IEnumerable<TaskItem> availableTasks,
+        TaskItem? editingTask)
+    {
+        if (relations.Count >= AppConfig.MaxTaskRelations) return null;
+
+        var candidates = GetRemainingUnlinkedCandidates(availableTasks, relations, editingTask);
+        if (candidates.Count == 0) return null;
+
+        RelationDto newRel = new() { Type = RelationType.RelatedTo };
+        if (candidates.Count == 1)
+        {
+            newRel.TargetTask = candidates[0];
+        }
+
+        relations.Add(newRel);
+        return newRel;
+    }
+
+    public static List<TaskItem> SearchCandidateTasks(
+        IEnumerable<TaskItem> availableTasks,
+        IReadOnlyCollection<RelationDto> relations,
+        TaskItem? editingTask,
+        string? query,
+        RelationDto? currentRelation = null,
+        int limit = 10)
+    {
+        var baseCandidates = GetCandidateTasks(availableTasks, editingTask?.Id ?? 0);
+
+        var usedIds = relations
+            .Select(r => r.TargetTask?.Id ?? 0)
+            .Where(id => id != 0)
+            .ToHashSet();
+
+        if (currentRelation?.TargetTask != null && currentRelation.TargetTask.Id != 0)
+        {
+            usedIds.Remove(currentRelation.TargetTask.Id);
+        }
+
+        var allowed = baseCandidates.Where(t => !usedIds.Contains(t.Id));
+
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            allowed = allowed.Where(t => t.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return allowed.Take(limit).ToList();
+    }
+
     public static (List<TaskRelation> Outgoing, List<TaskRelation> Incoming) SyncRelationsToTask(List<RelationDto> dtos, TaskItem task, TaskItem? existingTask)
     {
         var validRelations = dtos.Where(r => r.TargetTask is not null).ToList();
@@ -70,13 +157,19 @@ public static class RelationModule
 
                 if (existing != null)
                 {
+                    var preserveRawInverseRelatedTo =
+                        existingInInverse != null &&
+                        dto.Type == RelationType.RelatedTo &&
+                        existing.Type == RelationType.RelatedTo &&
+                        existing.SourceTaskId == targetId;
+
                     int finalSourceId;
                     int finalTargetId;
                     RelationType finalType;
-                    var effectiveIsIncoming = existingInInverse != null || isIncoming;
+                    var effectiveIsIncoming = preserveRawInverseRelatedTo || isIncoming;
                     var mappedScope = MapScopeForDb(dto.Scope, effectiveIsIncoming);
 
-                    if (existingInInverse != null)
+                    if (preserveRawInverseRelatedTo)
                     {
                         finalSourceId = existing.SourceTaskId;
                         finalTargetId = existing.TargetTaskId;
@@ -109,7 +202,7 @@ public static class RelationModule
                         LastChangesOn = DateTime.UtcNow
                     };
 
-                    if (isIncoming)
+                    if (effectiveIsIncoming)
                         incomingRelations.Add(updatedRelation);
                     else
                         outgoingRelations.Add(updatedRelation);

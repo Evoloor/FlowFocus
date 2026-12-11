@@ -135,4 +135,45 @@ public class SettingsUseCaseTests : IntegrationTestBase
         ordered.First().Order.Should().Be(1);
         notified.Should().BeTrue();
     }
+
+    [Fact]
+    public void Save_WhenNewlyAddedPrioritySelectedAsDefault_RemapsNegativeIdToPersistedId()
+    {
+        var snapshot = _sut.Load();
+        var created = _sut.AddPriority(snapshot.Priorities, TestPalette);
+        created.Id.Should().BeLessThan(0);
+        created.Name = "Новый по умолчанию";
+
+        snapshot.Settings.DefaultPriorityId = created.Id;
+
+        var result = _sut.Save(snapshot.Settings, snapshot.DailyTimeHours, snapshot.Priorities);
+
+        result.Success.Should().BeTrue();
+        created.Id.Should().BeGreaterThan(0);
+        SettingsRepo.GetUserSettings().DefaultPriorityId.Should().Be(created.Id);
+    }
+
+    [Fact]
+    public void UpdatePrivacyMode_PersistsAndNotifies_AndAddPriorityFallsBackWhenPaletteExhausted()
+    {
+        var settings = SettingsRepo.GetUserSettings();
+        var notified = false;
+        NotificationService.OnSettingsChanged += () => notified = true;
+
+        var res = _sut.UpdatePrivacyMode(settings, hideTaskTitlesDefault: true);
+
+        res.Success.Should().BeTrue();
+        SettingsRepo.GetUserSettings().HideTaskTitlesDefault.Should().BeTrue();
+        notified.Should().BeTrue();
+
+        List<PriorityDraft> items =
+        [
+            new() { Id = 1, Order = 1, Color = "#111111" },
+            new() { Id = 2, Order = 2, Color = "#222222" },
+            new() { Id = 3, Order = 3, Color = "#333333" }
+        ];
+        var fallback = _sut.AddPriority(items, TestPalette);
+        fallback.Color.Should().Be("#808080");
+        fallback.Id.Should().Be(-1);
+    }
 }

@@ -149,9 +149,6 @@ public sealed class SettingsUseCase(
 
         try
         {
-            settings.DailyTimeLimit = dailyTimeHours * 60;
-            settingsRepo.UpdateSettings(settings);
-
             var keptIds = priorityItems.Where(p => p.Id > 0).Select(p => p.Id).ToHashSet();
             var removedIds = priorityRepo.GetAllOrdered()
                 .Where(p => !keptIds.Contains(p.Id))
@@ -168,6 +165,7 @@ public sealed class SettingsUseCase(
                 priorityItems[i].Order = i + 1;
             }
 
+            Dictionary<int, int> tempIdToRealId = new();
             foreach (var item in priorityItems)
             {
                 PriorityLevel priority = new()
@@ -184,12 +182,29 @@ public sealed class SettingsUseCase(
                 }
                 else
                 {
+                    var tempId = item.Id;
                     priorityRepo.Add(priority);
                     item.Id = priority.Id;
+                    tempIdToRealId[tempId] = priority.Id;
                 }
             }
 
             priorityRepo.Reorder(priorityItems.Where(p => p.Id > 0).Select(p => p.Id).ToList());
+
+            if (settings.DefaultPriorityId is { } defaultId)
+            {
+                if (tempIdToRealId.TryGetValue(defaultId, out var realId))
+                {
+                    settings.DefaultPriorityId = realId;
+                }
+                else if (defaultId <= 0)
+                {
+                    settings.DefaultPriorityId = null;
+                }
+            }
+
+            settings.DailyTimeLimit = dailyTimeHours * 60;
+            settingsRepo.UpdateSettings(settings);
 
             notificationService.NotifySettingsChanged();
             return new SettingsOperationResult(true);

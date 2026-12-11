@@ -1,13 +1,13 @@
 @namespace FlowFocus.Blazor.Components
 
-@if (!IsNested && (Task.Subtasks.Any() || Task.Relations.Any() || Task.InverseRelations.Any()))
+@if (!IsNested && (Summary.OrderedSubtasks.Count > 0 || Summary.RelatedToTasks.Count > 0 || Summary.BlocksTasks.Count > 0 || Summary.BlockedByTasks.Count > 0))
 {
     <div class="task-relations-panel">
-        @if (Task.Subtasks.Any())
+        @if (Summary.OrderedSubtasks.Count > 0)
         {
             <MudExpansionPanels Elevation="0" Dense="true" Class="relations-group">
-                <MudExpansionPanel Text="@($"({Task.Subtasks.Count}) подзадач")" Expanded="true">
-                    @foreach (var subtask in Task.Subtasks.OrderBy(s => s.SortOrder))
+                <MudExpansionPanel Text="@($"({Summary.OrderedSubtasks.Count}) подзадач")" Expanded="true">
+                    @foreach (var subtask in Summary.OrderedSubtasks)
                     {
                         <SubtaskCard @key="subtask.Id" Subtask="subtask" OnSubtaskChanged="OnTaskChanged" />
                     }
@@ -15,11 +15,11 @@
             </MudExpansionPanels>
         }
 
-        @if (RelatedToTasks.Any())
+        @if (Summary.RelatedToTasks.Count > 0)
         {
             <MudExpansionPanels Elevation="0" Dense="true" Class="relations-group">
-                <MudExpansionPanel Text="@($"Связана с ({RelatedToTasks.Count})")" IsInitiallyExpanded="false">
-                    @foreach (var relatedTask in RelatedToTasks)
+                <MudExpansionPanel Text="@($"Связана с ({Summary.RelatedToTasks.Count})")" IsInitiallyExpanded="false">
+                    @foreach (var relatedTask in Summary.RelatedToTasks)
                     {
                         <TaskCard @key="relatedTask.Id" Task="relatedTask" IsNested="true" DisplayMode="DisplayMode.Compact" OnTaskChanged="OnTaskChanged" />
                     }
@@ -27,11 +27,11 @@
             </MudExpansionPanels>
         }
 
-        @if (BlocksTasks.Any())
+        @if (Summary.BlocksTasks.Count > 0)
         {
             <MudExpansionPanels Elevation="0" Dense="true" Class="relations-group">
-                <MudExpansionPanel Text="@($"Блокирует ({BlocksTasks.Count})")" IsInitiallyExpanded="false">
-                    @foreach (var blockedTask in BlocksTasks)
+                <MudExpansionPanel Text="@($"Блокирует ({Summary.BlocksTasks.Count})")" IsInitiallyExpanded="false">
+                    @foreach (var blockedTask in Summary.BlocksTasks)
                     {
                         <TaskCard @key="blockedTask.Id" Task="blockedTask" IsNested="true" DisplayMode="DisplayMode.Compact" OnTaskChanged="OnTaskChanged" />
                     }
@@ -39,11 +39,11 @@
             </MudExpansionPanels>
         }
 
-        @if (BlockedByTasks.Any())
+        @if (Summary.BlockedByTasks.Count > 0)
         {
             <MudExpansionPanels Elevation="0" Dense="true" Class="relations-group">
-                <MudExpansionPanel Text="@($"Блокирована ({BlockedByTasks.Count})")" IsInitiallyExpanded="false">
-                    @foreach (var blocker in BlockedByTasks)
+                <MudExpansionPanel Text="@($"Блокирована ({Summary.BlockedByTasks.Count})")" IsInitiallyExpanded="false">
+                    @foreach (var blocker in Summary.BlockedByTasks)
                     {
                         <TaskCard @key="blocker.Id" Task="blocker" IsNested="true" DisplayMode="DisplayMode.Compact" OnTaskChanged="OnTaskChanged" />
                     }
@@ -52,10 +52,10 @@
         }
     </div>
 }
-else if (IsNested && TotalRelationsCount > 0)
+else if (IsNested && Summary.TotalCount > 0)
 {
     <MudText Typo="Typo.caption" Class="text-muted">
-        Связей: @TotalRelationsCount
+        Связей: @Summary.TotalCount
     </MudText>
 }
 
@@ -69,28 +69,11 @@ else if (IsNested && TotalRelationsCount > 0)
     [Parameter]
     public EventCallback OnTaskChanged { get; set; }
 
-    private int TotalRelationsCount =>
-        Task.Subtasks.Count + Task.Relations.Count + Task.InverseRelations.Count;
+    private TaskRelationsSummary? _summary;
+    private TaskRelationsSummary Summary => _summary ??= TaskCardPresenter.BuildRelationsSummary(Task);
 
-    private IReadOnlyList<TaskItem> RelatedToTasks =>
-        Task.Relations.Where(r => r.Type == RelationType.RelatedTo).Select(r => r.TargetTask)
-            .Concat(Task.InverseRelations.Where(r => r.Type == RelationType.RelatedTo).Select(r => r.SourceTask))
-            .Where(t => t != null)
-            .Cast<TaskItem>()
-            .Distinct()
-            .ToList();
-
-    private IReadOnlyList<TaskItem> BlocksTasks =>
-        Task.Relations.Where(r => r.Type == RelationType.Blocks).Select(r => r.TargetTask)
-            .Where(t => t != null)
-            .Cast<TaskItem>()
-            .Distinct()
-            .ToList();
-
-    private IReadOnlyList<TaskItem> BlockedByTasks =>
-        Task.InverseRelations.Where(r => r.Type == RelationType.Blocks).Select(r => r.SourceTask)
-            .Where(t => t != null)
-            .Cast<TaskItem>()
-            .Distinct()
-            .ToList();
+    protected override void OnParametersSet()
+    {
+        _summary = TaskCardPresenter.BuildRelationsSummary(Task);
+    }
 }

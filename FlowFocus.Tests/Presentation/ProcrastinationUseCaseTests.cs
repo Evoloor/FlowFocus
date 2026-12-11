@@ -1,8 +1,10 @@
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
+using FlowFocus.Core.Models;
 using FlowFocus.Presentation.UseCases;
 using FlowFocus.Tests.Builders;
 using FluentAssertions;
+using NSubstitute;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Tests.Presentation;
@@ -135,5 +137,56 @@ public class ProcrastinationUseCaseTests : IntegrationTestBase
         reloadedChosen.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime());
         reloadedChosen.DateSource.Should().Be(DateSource.Manual);
         reloadedChosen.Status.Should().Be(TaskStatus.Planned);
+    }
+
+    [Fact]
+    public void CheckAddToToday_HandlesComplexityTimeLimitsNullSettings_AndGetNextTaskExcludesIds()
+    {
+        var settings = SettingsRepo.GetUserSettings();
+        settings.DailyTaskLimit = 10;
+        settings.DailyComplexityLimit = 50;
+        settings.DailyTimeLimit = 120;
+        SettingsRepo.UpdateSettings(settings);
+
+        var lowPriority = PriorityRepo.GetAllOrdered().Last();
+        var todayTask = new TaskItemBuilder()
+            .WithId(40)
+            .WithTitle("Today")
+            .WithPriorityId(lowPriority.Id)
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.AutoFlexible)
+            .WithComplexity(40)
+            .WithEstimatedMinutes(90)
+            .Build();
+        TaskRepo.Add(todayTask);
+
+        // Превышение сложности: 40 + 20 > 50 (при допустимом времени 90 + 10 <= 120)
+        var tooComplex = new TaskItemBuilder().WithId(41).WithInterest(8).WithComplexity(20).WithEstimatedMinutes(10).Build();
+        TaskRepo.Add(tooComplex);
+        var checkComplexity = _sut.CheckAddToToday(tooComplex);
+        checkComplexity.CanAdd.Should().BeTrue();
+        checkComplexity.HasSpace.Should().BeFalse();
+        checkComplexity.DisplaceCandidate!.Id.Should().Be(todayTask.Id);
+
+        // Превышение времени: 90 + 40 > 120 (при допустимой сложности 40 + 5 <= 50)
+        var tooLong = new TaskItemBuilder().WithId(42).WithInterest(9).WithComplexity(5).WithEstimatedMinutes(40).Build();
+        TaskRepo.Add(tooLong);
+        var checkTime = _sut.CheckAddToToday(tooLong);
+        checkTime.CanAdd.Should().BeTrue();
+        checkTime.HasSpace.Should().BeFalse();
+
+        // GetNextTask исключает уже просмотренные ID
+        var next1 = _sut.GetNextTask([]);
+        next1.Should().NotBeNull();
+        var next2 = _sut.GetNextTask([tooLong.Id, tooComplex.Id]);
+        next2?.Id.Should().NotBe(tooLong.Id);
+        next2?.Id.Should().NotBe(tooComplex.Id);
+
+        // Если настроек нет -> CanAdd = false
+        var nullSettingsRepo = Substitute.For<ISettingsRepository>();
+        nullSettingsRepo.GetUserSettings().Returns((UserSettings)null!);
+        ProcrastinationUseCase nullSettingsSut = new(TaskRepo, nullSettingsRepo, NotificationService);
+        var checkNull = nullSettingsSut.CheckAddToToday(tooComplex);
+        checkNull.CanAdd.Should().BeFalse();
+        checkNull.HasSpace.Should().BeFalse();
     }
 }

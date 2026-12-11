@@ -161,5 +161,18 @@ public class TaskActionsUseCaseTests : IntegrationTestBase
         reloadedSubtask.Status.Should().Be(TaskStatus.Completed);
         reloadedSubtask.IsFavorite.Should().BeTrue();
         notifiedCount.Should().BeGreaterThanOrEqualTo(2);
+
+        // Повторное переключение: снятие завершения сбрасывает CompletedDate, снятие избранного -> false
+        _sut.ToggleSubtaskStatus(subtask, completed: false);
+        _sut.ToggleSubtaskFavorite(subtask);
+
+        subtask.Status.Should().Be(TaskStatus.Planned);
+        subtask.CompletedDate.Should().BeNull();
+        subtask.IsFavorite.Should().BeFalse();
+
+        var reopened = TaskRepo.GetById(parent.Id)!.Subtasks.Single(s => s.Id == subtask.Id);
+        reopened.Status.Should().Be(TaskStatus.Planned);
+        reopened.CompletedDate.Should().BeNull();
+        reopened.IsFavorite.Should().BeFalse();
     }
 }

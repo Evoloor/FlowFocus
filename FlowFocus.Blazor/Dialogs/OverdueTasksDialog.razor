@@ -1,5 +1,4 @@
 @inject OverdueTasksUseCase OverdueUseCase
-@inject INotificationService NotificationService
 @inject ISnackbar Snackbar
 
 <MudOverlay Visible="true" DarkBackground="true" ZIndex="1000">
@@ -109,7 +108,6 @@
 
     private async Task CheckAndClose()
     {
-        NotificationService.NotifyTasksChanged();
         await OnTasksUpdated.InvokeAsync();
 
         // Авто закрытие только если действительно все задачи обработаны

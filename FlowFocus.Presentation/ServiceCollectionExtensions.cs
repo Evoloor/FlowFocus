@@ -17,10 +17,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<PlannerActionsUseCase>();
         services.AddScoped<LabelInputUseCase>();
 
+        services.AddScoped<ShellState>();
+        services.AddScoped<IPresentationStateFactory, PresentationStateFactory>();
+
         services.AddTransient<TaskEditorState>();
         services.AddTransient<SubtaskEditorState>();
-        services.AddTransient<TaskListState>();
-        services.AddTransient<DashboardState>();
 
         return services;
     }

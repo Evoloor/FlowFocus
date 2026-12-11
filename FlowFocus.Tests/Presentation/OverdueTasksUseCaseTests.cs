@@ -17,7 +17,7 @@ public class OverdueTasksUseCaseTests : IntegrationTestBase
     public OverdueTasksUseCaseTests()
     {
         TodoDay.Configure(5);
-        _sut = new OverdueTasksUseCase(TaskRepo, SettingsRepo, PlannerService, NotificationService);
+        _sut = new OverdueTasksUseCase(TaskRepo, SettingsRepo, PlannerService);
     }
 
     [Fact]
@@ -44,15 +44,15 @@ public class OverdueTasksUseCaseTests : IntegrationTestBase
         Context.ChangeTracker.Clear();
 
         var plannerMock = Substitute.For<IPlannerService>();
-        OverdueTasksUseCase isolatedSut = new(TaskRepo, SettingsRepo, plannerMock, NotificationService);
+        OverdueTasksUseCase isolatedSut = new(TaskRepo, SettingsRepo, plannerMock);
 
-        var notified = false;
-        NotificationService.OnTasksChanged += () => notified = true;
+        var notifications = 0;
+        NotificationService.OnTasksChanged += () => notifications++;
 
         var result = isolatedSut.AutoDistributeOverdue();
 
         result.Should().BeTrue();
-        notified.Should().BeTrue();
+        notifications.Should().Be(0, "уведомление должен слать сам планировщик в конце RecalculateAll, без дублирования");
         plannerMock.Received(1).RecalculateAll(Arg.Any<UserSettings>());
 
         var reloadedOneOff = TaskRepo.GetById(oneOffOverdue.Id)!;
@@ -80,9 +80,13 @@ public class OverdueTasksUseCaseTests : IntegrationTestBase
         TaskRepo.Add(oneOffOverdue);
         Context.ChangeTracker.Clear();
 
+        var notifications = 0;
+        NotificationService.OnTasksChanged += () => notifications++;
+
         var result = _sut.AutoDistributeOverdue();
 
         result.Should().BeTrue();
+        notifications.Should().Be(1, "массовое перераспределение должно уведомлять UI ровно 1 раз");
         var reloaded = TaskRepo.GetById(oneOffOverdue.Id)!;
         reloaded.DateSource.Should().Be(DateSource.AutoFlexible);
         TodoDay.Today.IsOverdue(reloaded.ScheduledDate).Should().BeFalse();

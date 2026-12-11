@@ -57,8 +57,7 @@
 
     private async Task AddSubtask()
     {
-        if (string.IsNullOrWhiteSpace(NewSubtaskTitle)) return;
-        Subtasks.Add(new() { Title = NewSubtaskTitle.Trim() });
+        if (!SubtaskEditorState.TryAddDraft(Subtasks, NewSubtaskTitle)) return;
         NewSubtaskTitle = string.Empty;
         StateHasChanged();
         await SubtasksChanged.InvokeAsync(Subtasks);
@@ -84,17 +83,10 @@
         }
     }
 
-    private void RemoveSubtask(SubtaskDto dto)
+    private async Task RemoveSubtask(SubtaskDto dto)
     {
-        if (dto.Id is > 0)
-        {
-            dto.IsDeleted = true;
-        }
-        else
-        {
-            Subtasks.Remove(dto);
-        }
-        _ = SubtasksChanged.InvokeAsync(Subtasks);
+        SubtaskEditorState.RemoveDraft(Subtasks, dto);
+        await SubtasksChanged.InvokeAsync(Subtasks);
     }
 
     private async Task EditSubtask(SubtaskDto subtask)
@@ -108,14 +100,10 @@
         var dialog = await DialogService.ShowAsync<SubtaskEditDialog>("Редактировать подзадачу", parameters, options);
         var result = await dialog.Result;
 
-        if (result is { Canceled: false, Data: SubtaskDto updatedSubtask })
+        if (result is { Canceled: false, Data: SubtaskDto updatedSubtask } &&
+            SubtaskEditorState.ReplaceDraft(Subtasks, subtask, updatedSubtask))
         {
-            var index = Subtasks.IndexOf(subtask);
-            if (index >= 0)
-            {
-                Subtasks[index] = updatedSubtask;
-                await SubtasksChanged.InvokeAsync(Subtasks);
-            }
+            await SubtasksChanged.InvokeAsync(Subtasks);
         }
     }
 

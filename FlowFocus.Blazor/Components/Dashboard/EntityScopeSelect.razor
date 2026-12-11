@@ -89,13 +89,11 @@
     [Parameter]
     public EventCallback<DashboardFilter> FilterChanged { get; set; }
 
-    private IEnumerable<Tag> SortedTags => Tags
-        .OrderByDescending(t => TagTaskCounts.GetValueOrDefault(t.Id, 0))
-        .ThenBy(t => t.Name);
+    private IReadOnlyList<Tag> SortedTags =>
+        DashboardFilterHelper.SortTags(Tags, TagTaskCounts);
 
-    private IEnumerable<ExternalCondition> SortedConditions => Conditions
-        .OrderByDescending(c => ConditionTaskCounts.GetValueOrDefault(c.Id, 0))
-        .ThenBy(c => c.Name);
+    private IReadOnlyList<ExternalCondition> SortedConditions =>
+        DashboardFilterHelper.SortConditions(Conditions, ConditionTaskCounts);
 
     private TagFilterSelection SelectedTagSelection => new(Filter.TagFilterMode, Filter.TagId);
 
@@ -115,39 +113,19 @@
 
     private async Task OnScopeChanged(EntityScopeType scope)
     {
-        Filter.Scope = scope;
-        var tagList = SortedTags.ToList();
-        var condList = SortedConditions.ToList();
-
-        if (scope == EntityScopeType.Tag && Filter.TagFilterMode == TagFilterMode.SpecificTag && !Filter.TagId.HasValue)
-        {
-            if (tagList.Count > 0)
-            {
-                Filter.TagId = tagList[0].Id;
-            }
-            else
-            {
-                Filter.TagFilterMode = TagFilterMode.Untagged;
-            }
-        }
-        else if (scope == EntityScopeType.Condition && condList.Count > 0 && !Filter.ConditionId.HasValue)
-        {
-            Filter.ConditionId = condList[0].Id;
-        }
-
-        await FilterChanged.InvokeAsync(Filter);
+        var next = DashboardFilterHelper.WithScope(Filter, scope, SortedTags, SortedConditions);
+        await FilterChanged.InvokeAsync(next);
     }
 
     private async Task OnTagSelectionChanged(TagFilterSelection selection)
     {
-        Filter.TagFilterMode = selection.Mode;
-        Filter.TagId = selection.TagId;
-        await FilterChanged.InvokeAsync(Filter);
+        var next = DashboardFilterHelper.WithTagSelection(Filter, selection);
+        await FilterChanged.InvokeAsync(next);
     }
 
     private async Task OnConditionChanged(int? conditionId)
     {
-        Filter.ConditionId = conditionId;
-        await FilterChanged.InvokeAsync(Filter);
+        var next = DashboardFilterHelper.WithCondition(Filter, conditionId);
+        await FilterChanged.InvokeAsync(next);
     }
 }

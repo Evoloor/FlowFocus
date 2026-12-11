@@ -57,6 +57,7 @@ public sealed class DashboardState : IDisposable
             _isLoadingInProgress = true;
         }
 
+        var shouldNotify = false;
         try
         {
             while (true)
@@ -71,7 +72,7 @@ public sealed class DashboardState : IDisposable
                     }
 
                     _reloadPending = false;
-                    currentFilter = Filter;
+                    currentFilter = CloneFilter(Filter);
                 }
 
                 var loaded = await Task.Run(async () =>
@@ -116,7 +117,7 @@ public sealed class DashboardState : IDisposable
                     UntaggedTaskCount = loaded.untaggedCount;
                     Conditions = loaded.conditions;
                     ConditionTaskCounts = loaded.conditionCounts;
-                    Metrics = ReferenceEquals(currentFilter, Filter)
+                    Metrics = AreFiltersEqual(currentFilter, Filter)
                         ? loaded.metrics
                         : _analyticsService.CalculateMetrics(_allTasks, Filter);
                     IsLoading = false;
@@ -125,13 +126,12 @@ public sealed class DashboardState : IDisposable
                     {
                         _isLoadingInProgress = false;
                         shouldBreak = true;
+                        shouldNotify = true;
                     }
                 }
 
                 if (shouldBreak) break;
             }
-
-            StateChanged?.Invoke();
         }
         catch
         {
@@ -140,29 +140,67 @@ public sealed class DashboardState : IDisposable
                 _isLoadingInProgress = false;
                 if (_disposed) return;
                 IsLoading = false;
+                shouldNotify = true;
             }
+        }
 
+        if (shouldNotify)
+        {
             StateChanged?.Invoke();
         }
     }
 
     public void SetAggregationMode(DashboardAggregationMode mode)
     {
-        Filter.AggregationMode = mode;
-        RecalculateMetrics();
+        lock (_loadGate)
+        {
+            if (_disposed) return;
+            var updated = CloneFilter(Filter);
+            updated.AggregationMode = mode;
+            Filter = updated;
+            RecalculateMetrics();
+        }
     }
 
     public void SetDateRange(DateRangeMode mode)
     {
-        Filter.DateRange = mode;
-        RecalculateMetrics();
+        lock (_loadGate)
+        {
+            if (_disposed) return;
+            var updated = CloneFilter(Filter);
+            updated.DateRange = mode;
+            Filter = updated;
+            RecalculateMetrics();
+        }
     }
 
     public void SetFilter(DashboardFilter updatedFilter)
     {
-        Filter = updatedFilter;
-        RecalculateMetrics();
+        lock (_loadGate)
+        {
+            if (_disposed) return;
+            Filter = CloneFilter(updatedFilter);
+            RecalculateMetrics();
+        }
     }
+
+    private static DashboardFilter CloneFilter(DashboardFilter source) => new()
+    {
+        DateRange = source.DateRange,
+        Scope = source.Scope,
+        TagId = source.TagId,
+        TagFilterMode = source.TagFilterMode,
+        ConditionId = source.ConditionId,
+        AggregationMode = source.AggregationMode
+    };
+
+    private static bool AreFiltersEqual(DashboardFilter a, DashboardFilter b) =>
+        a.DateRange == b.DateRange &&
+        a.Scope == b.Scope &&
+        a.TagId == b.TagId &&
+        a.TagFilterMode == b.TagFilterMode &&
+        a.ConditionId == b.ConditionId &&
+        a.AggregationMode == b.AggregationMode;
 
     public void Dispose()
     {
@@ -170,9 +208,16 @@ public sealed class DashboardState : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _allTasks = [];
+            Tags = [];
+            TagTaskCounts = [];
+            Conditions = [];
+            ConditionTaskCounts = [];
+            Metrics = new();
         }
 
         _notificationService.OnTasksChanged -= OnTasksChanged;
+        StateChanged = null;
     }
 
     private void RecalculateMetrics()

@@ -1,7 +1,6 @@
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
-using FlowFocus.Core.Services;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Presentation.UseCases;
@@ -12,8 +11,7 @@ namespace FlowFocus.Presentation.UseCases;
 public sealed class OverdueTasksUseCase(
     ITaskRepository taskRepo,
     ISettingsRepository settingsRepo,
-    IPlannerService plannerService,
-    INotificationService notificationService)
+    IPlannerService plannerService)
 {
     public List<TaskItem> GetOverdueTasks()
     {
@@ -39,19 +37,20 @@ public sealed class OverdueTasksUseCase(
         if (settings == null) return false;
 
         var overdueTasks = taskRepo.GetOverdueTasks();
+        var updatedAny = false;
 
-        foreach (var task in overdueTasks
-                     .Select(overdueTask => taskRepo.GetById(overdueTask.Id))
-                     .OfType<TaskItem>()
-                     .Where(task => !task.IsRecurring))
+        foreach (var task in overdueTasks.Where(t => !t.IsRecurring))
         {
-            task.ScheduledDate = null;
-            task.DateSource = DateSource.AutoFlexible;
-            taskRepo.Update(task);
+            taskRepo.UpdateTaskSchedule(task.Id, null, DateSource.AutoFlexible, saveChanges: false);
+            updatedAny = true;
+        }
+
+        if (updatedAny)
+        {
+            taskRepo.SaveChangesSilently();
         }
 
         plannerService.RecalculateAll(settings);
-        notificationService.NotifyTasksChanged();
         return true;
     }
 }

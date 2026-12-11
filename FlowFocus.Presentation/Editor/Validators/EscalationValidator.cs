@@ -40,7 +40,11 @@ public static class EscalationValidator
         foreach (var escalation in activeEscalations)
         {
             var targetPriority = priorities.FirstOrDefault(p => p.Id == escalation.TargetPriorityId);
-            if (targetPriority == null) continue;
+            if (targetPriority == null)
+            {
+                errors.Add("Выбран несуществующий целевой приоритет повышения.");
+                continue;
+            }
 
             if (targetPriority.Order >= prevPriorityOrder)
             {
@@ -61,7 +65,7 @@ public static class EscalationValidator
             }
 
             prevPriorityOrder = targetPriority.Order;
-            prevDate = escalationDate;
+            prevDate = escalationDate > prevDate ? escalationDate : prevDate;
         }
 
         return new(errors.Count == 0, errors);
