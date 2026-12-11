@@ -1,3 +1,4 @@
+using FlowFocus.Blazor;
 using FlowFocus.Blazor.Layout;
 using FlowFocus.Core.Services;
 using FlowFocus.Data;
@@ -12,6 +13,7 @@ _ = builder.Services.AddMudServices()
     .AddInteractiveServerComponents();
 
 _ = builder.Services.AddDataLayer();
+_ = builder.Services.AddPresentationLayer();
 _ = builder.Services.AddHostedService<TodoDayRolloverHostedService>();
 
 var app = builder.Build();

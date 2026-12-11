@@ -1,6 +1,4 @@
-@inject ITaskRepository TaskRepo
-@inject ISettingsRepository SettingsRepo
-@inject INotificationService NotificationService
+@inject ProcrastinationUseCase ProcrastinationUseCase
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
@@ -55,17 +53,15 @@
 
     private TaskItem? _currentTask;
     private readonly List<int> _excludedTaskIds = [];
-    private UserSettings? _settings;
 
     protected override void OnInitialized()
     {
-        _settings = SettingsRepo.GetUserSettings();
         LoadNextTask();
     }
 
     private void LoadNextTask()
     {
-        _currentTask = TaskRepo.GetProcrastinationTask(_excludedTaskIds);
+        _currentTask = ProcrastinationUseCase.GetNextTask(_excludedTaskIds);
     }
 
     private void GetAnotherTask()
@@ -79,48 +75,28 @@
 
     private async Task AddToTodayPlans()
     {
-        if (_currentTask == null || _settings == null) return;
+        if (_currentTask == null) return;
 
-        // Проверяем свободное место
-        var todayTasks = TaskRepo.GetTodayTasks();
-        var todayCount = todayTasks.Count;
-        var todayComplexity = todayTasks.Sum(t => t.TotalComplexity);
-        var todayTime = todayTasks.Sum(t => t.TotalEstimatedMinutes);
+        var check = ProcrastinationUseCase.CheckAddToToday(_currentTask);
+        if (!check.CanAdd) return;
 
-        var hasSpace = todayCount < _settings.DailyTaskLimit &&
-                       todayComplexity + _currentTask.TotalComplexity <= _settings.DailyComplexityLimit &&
-                       todayTime + _currentTask.TotalEstimatedMinutes <= _settings.DailyTimeLimit;
-
-        if (!hasSpace)
+        TaskItem? taskToDisplace = null;
+        if (!check.HasSpace && check.DisplaceCandidate != null)
         {
-            // Предлагаем вытеснить наименее приоритетную задачу
-            var leastPriorityTask = TaskRepo.GetLeastPriorityTaskOfDay();
+            var result = await DialogService.ShowMessageBox(
+                "Нет свободного места",
+                (MarkupString)$"Вытеснить наименее приоритетное дело дня?<br/><br/><strong>{check.DisplaceCandidate.Title}</strong>",
+                yesText: "Вытеснить",
+                cancelText: "Добавить сверх лимита");
 
-            if (leastPriorityTask != null)
+            if (result == true)
             {
-                var result = await DialogService.ShowMessageBox(
-                    "Нет свободного места",
-                    (MarkupString)$"Вытеснить наименее приоритетное дело дня?<br/><br/><strong>{leastPriorityTask.Title}</strong>",
-                    yesText: "Вытеснить",
-                    cancelText: "Добавить сверх лимита");
-
-                if (result == true)
-                {
-                    // Вытесняем задачу — сбрасываем дату и переводим в AutoFlexible
-                    leastPriorityTask.ScheduledDate = null;
-                    leastPriorityTask.DateSource = DateSource.AutoFlexible;
-                    TaskRepo.Update(leastPriorityTask);
-                }
+                taskToDisplace = check.DisplaceCandidate;
             }
         }
 
-        // Добавляем задачу на сегодня (пользователь явно выбрал, поэтому Manual)
-        _currentTask.ScheduledDate = TodoDay.Today.ToDateTime();
-        _currentTask.DateSource = DateSource.Manual;
-        _currentTask.Status = TaskStatus.Planned;
-        TaskRepo.Update(_currentTask);
+        ProcrastinationUseCase.AddToToday(_currentTask, taskToDisplace);
 
-        NotificationService.NotifyTasksChanged();
         Snackbar.Add("Задача добавлена в сегодняшние планы", Severity.Success);
         MudDialog.Close(DialogResult.Ok(true));
     }

@@ -127,13 +127,13 @@
         <MudIcon Icon="@Icons.Material.Filled.DragIndicator" Size="Size.Small" /> Перетащите для изменения порядка
     </MudText>
 
-    <MudDropContainer T="PriorityItem" Items="_priorityItems"
+    <MudDropContainer T="PriorityDraft" Items="_priorityItems"
                       @ref="_dropContainer"
                       ItemsSelector="@((_, _) => true)"
                       ItemDropped="@OnPriorityDropped"
                       Class="priority-container">
         <ChildContent>
-            <MudDropZone T="PriorityItem" Identifier="priorities" Class="priority-dropzone" AllowReorder="true">
+            <MudDropZone T="PriorityDraft" Identifier="priorities" Class="priority-dropzone" AllowReorder="true">
             </MudDropZone>
         </ChildContent>
         <ItemRenderer>

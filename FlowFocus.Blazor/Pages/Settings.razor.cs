@@ -1,6 +1,6 @@
-using FlowFocus.Core;
 using FlowFocus.Core.Models;
-using FlowFocus.Core.Services;
+using FlowFocus.Presentation.Models;
+using FlowFocus.Presentation.UseCases;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -8,15 +8,12 @@ namespace FlowFocus.Blazor.Pages;
 
 public partial class Settings
 {
-    [Inject] public ISettingsRepository SettingsRepo { get; set; } = null!;
-    [Inject] public IPriorityRepository PriorityRepo { get; set; } = null!;
-    [Inject] public IExternalConditionRepository ConditionRepo { get; set; } = null!;
-    [Inject] public INotificationService NotificationService { get; set; } = null!;
+    [Inject] public SettingsUseCase SettingsUseCase { get; set; } = null!;
     [Inject] public ISnackbar Snackbar { get; set; } = null!;
     [Inject] public IDialogService DialogService { get; set; } = null!;
 
     private UserSettings _settings = new();
-    private List<PriorityItem> _priorityItems = [];
+    private List<PriorityDraft> _priorityItems = [];
     private List<ExternalCondition> _conditions = [];
     private string _newConditionName = string.Empty;
     private int _dailyTimeHours;
@@ -29,7 +26,7 @@ public partial class Settings
         "#FFEB3B", "#009688", "#3F51B5", "#CDDC39", "#FF9800"
     ];
 
-    private MudDropContainer<PriorityItem>? _dropContainer;
+    private MudDropContainer<PriorityDraft>? _dropContainer;
 
     protected override void OnInitialized()
     {
@@ -38,34 +35,27 @@ public partial class Settings
 
     private void LoadSettings()
     {
-        _settings = SettingsRepo.GetUserSettings();
-        _dailyTimeHours = _settings.DailyTimeLimit / 60;
-        _conditions = ConditionRepo.GetAll();
-        
-        var priorities = PriorityRepo.GetAllOrdered();
-        _priorityItems = priorities.Select(p => new PriorityItem
-        {
-            Id = p.Id,
-            Order = p.Order,
-            Name = p.Name,
-            Color = p.Color,
-        }).ToList();
+        var snapshot = SettingsUseCase.Load();
+        _settings = snapshot.Settings;
+        _dailyTimeHours = snapshot.DailyTimeHours;
+        _priorityItems = snapshot.Priorities;
+        _conditions = snapshot.Conditions;
     }
 
     private void AddCondition()
     {
-        if (string.IsNullOrWhiteSpace(_newConditionName)) return;
+        var created = SettingsUseCase.AddCondition(_newConditionName);
+        if (created == null) return;
 
-        var created = ConditionRepo.GetOrCreate(_newConditionName.Trim());
         _newConditionName = string.Empty;
-        _conditions = ConditionRepo.GetAll();
+        _conditions = SettingsUseCase.GetConditions();
         Snackbar.Add($"Внешнее условие «{created.Name}» добавлено", Severity.Success);
     }
 
     private void ToggleConditionActive(ExternalCondition condition, bool isActive)
     {
-        ConditionRepo.ToggleConditionActive(condition.Id, isActive);
-        _conditions = ConditionRepo.GetAll();
+        SettingsUseCase.ToggleConditionActive(condition.Id, isActive);
+        _conditions = SettingsUseCase.GetConditions();
         var statusMsg = isActive ? "активировано" : "выключено";
         Snackbar.Add($"Условие «{condition.Name}» {statusMsg}", isActive ? Severity.Success : Severity.Warning);
     }
@@ -79,158 +69,66 @@ public partial class Settings
 
         if (confirmed == true)
         {
-            ConditionRepo.DeleteCondition(condition.Id);
-            _conditions = ConditionRepo.GetAll();
+            SettingsUseCase.DeleteCondition(condition.Id);
+            _conditions = SettingsUseCase.GetConditions();
             Snackbar.Add($"Условие «{condition.Name}» удалено", Severity.Info);
         }
     }
 
-    private void OnPriorityDropped(MudItemDropInfo<PriorityItem> info)
+    private void OnPriorityDropped(MudItemDropInfo<PriorityDraft> info)
     {
         if (info.Item == null) return;
-
-        var item = info.Item;
-        _priorityItems.Remove(item);
-        _priorityItems.Insert(info.IndexInZone, item);
-
-        for (var i = 0; i < _priorityItems.Count; i++)
-        {
-            _priorityItems[i].Order = i + 1;
-        }
+        SettingsUseCase.ReorderPriorities(_priorityItems, info.Item, info.IndexInZone);
     }
 
-    private void SetPriorityColor(PriorityItem item, string color)
+    private void SetPriorityColor(PriorityDraft item, string color)
     {
         item.Color = color;
     }
 
     private void AddPriority()
     {
-        int newId;
-        if (_priorityItems.Any(p => p.Id <= 0))
-        {
-            newId = _priorityItems.Where(p => p.Id <= 0).Min(p => p.Id) - 1;
-        }
-        else
-        {
-            newId = -1;
-        }
-
-        var unusedColor = ColorPalette.FirstOrDefault(c => _priorityItems.All(p => p.Color != c)) ?? "#808080";
-
-        _priorityItems.Add(new()
-        {
-            Id = newId,
-            Name = "Новый приоритет",
-            Color = unusedColor,
-            Order = _priorityItems.Count + 1,
-        });
+        SettingsUseCase.AddPriority(_priorityItems, ColorPalette);
         _dropContainer?.Refresh();
     }
 
-    private void DeletePriority(PriorityItem item)
+    private void DeletePriority(PriorityDraft item)
     {
-        if (_priorityItems.Count <= 1)
+        var result = SettingsUseCase.DeletePriority(_settings, _priorityItems, item);
+        if (!result.Deleted)
         {
-            Snackbar.Add("Нельзя удалить последний приоритет", Severity.Warning);
+            Snackbar.Add(result.BlockReason ?? "Нельзя удалить приоритет", Severity.Warning);
             return;
         }
 
-        if (_settings.DefaultPriorityId == item.Id)
-        {
-            _settings.DefaultPriorityId = null;
-        }
-
-        _priorityItems.Remove(item);
-
-        for (var i = 0; i < _priorityItems.Count; i++)
-        {
-            _priorityItems[i].Order = i + 1;
-        }
-
-        if (item.Id > 0)
-        {
-            PriorityRepo.Delete(item.Id);
-        }
-        
         _dropContainer?.Refresh();
     }
 
     private void OnPrivacyModeChanged(bool value)
     {
-        _settings.HideTaskTitlesDefault = value;
-        try
+        var result = SettingsUseCase.UpdatePrivacyMode(_settings, value);
+        if (!result.Success)
         {
-            SettingsRepo.UpdateSettings(_settings);
-            NotificationService.NotifySettingsChanged();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Ошибка сохранения: {ex.Message}", Severity.Error);
+            Snackbar.Add($"Ошибка сохранения: {result.ErrorMessage}", Severity.Error);
         }
     }
 
     private void ResetToDefaults()
     {
-        _settings.DayStartHour = 5;
-        _settings.DailyTaskLimit = 10;
-        _settings.DailyComplexityLimit = 100;
-        _dailyTimeHours = 8;
-        _settings.AutoDistributeEnabled = false;
-        _settings.HideTaskTitlesDefault = false;
-        _settings.DefaultPriorityId = null;
+        SettingsUseCase.ResetToDefaults(_settings, out _dailyTimeHours);
         Snackbar.Add("Настройки сброшены к значениям по умолчанию", Severity.Info);
     }
 
     private void SaveSettings()
     {
-        try
+        var result = SettingsUseCase.Save(_settings, _dailyTimeHours, _priorityItems);
+        if (result.Success)
         {
-            _settings.DailyTimeLimit = _dailyTimeHours * 60;
-            SettingsRepo.UpdateSettings(_settings);
-
-            for (var i = 0; i < _priorityItems.Count; i++)
-            {
-                _priorityItems[i].Order = i + 1;
-            }
-
-            foreach (var item in _priorityItems)
-            {
-                PriorityLevel priority = new()
-                {
-                    Id = item.Id > 0 ? item.Id : 0,
-                    Order = item.Order,
-                    Name = item.Name,
-                    Color = item.Color,
-                };
-
-                if (item.Id > 0)
-                {
-                    PriorityRepo.Update(priority);
-                }
-                else
-                {
-                    PriorityRepo.Add(priority);
-                    item.Id = priority.Id;
-                }
-            }
-
-            PriorityRepo.Reorder(_priorityItems.Where(p => p.Id > 0).Select(p => p.Id).ToList());
-
-            NotificationService.NotifySettingsChanged();
             Snackbar.Add("Настройки сохранены", Severity.Success);
         }
-        catch (Exception ex)
+        else
         {
-            Snackbar.Add($"Ошибка сохранения: {ex.Message}", Severity.Error);
+            Snackbar.Add($"Ошибка сохранения: {result.ErrorMessage}", Severity.Error);
         }
-    }
-
-    private class PriorityItem
-    {
-        public int Id { get; set; }
-        public int Order { get; set; }
-        public string Name { get; set; } = string.Empty;
-        public string Color { get; set; } = "#808080";
     }
 }

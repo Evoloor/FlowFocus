@@ -1,6 +1,4 @@
-@inject ITaskRepository TaskRepo
-@inject ISettingsRepository SettingsRepo
-@inject IPlannerService PlannerService
+@inject OverdueTasksUseCase OverdueUseCase
 @inject INotificationService NotificationService
 @inject ISnackbar Snackbar
 
@@ -65,32 +63,11 @@
     [Parameter]
     public EventCallback OnTasksUpdated { get; set; }
 
-    private UserSettings? _settings;
-
-    private bool HasOverdueTasks
-    {
-        get
-        {
-            var today = TodoDay.Today;
-            return OverdueTasks.Any(t =>
-            {
-                var task = TaskRepo.GetById(t.Id);
-                if (task == null) return false;
-                return task.Status != TaskStatus.Completed &&
-                       task.Status != TaskStatus.Irrelevant &&
-                       today.IsOverdue(task.ScheduledDate);
-            });
-        }
-    }
-
-    protected override void OnInitialized()
-    {
-        _settings = SettingsRepo.GetUserSettings();
-    }
+    private bool HasOverdueTasks => OverdueUseCase.HasOverdueTasks(OverdueTasks.Select(t => t.Id));
 
     private List<TaskItem> GetOverdueTasks()
     {
-        var currentOverdue = TaskRepo.GetOverdueTasks();
+        var currentOverdue = OverdueUseCase.GetOverdueTasks();
         OverdueTasks.Clear();
         OverdueTasks.AddRange(currentOverdue);
         return currentOverdue;
@@ -103,32 +80,17 @@
 
     private async Task OnAutoDistribute()
     {
-        if (_settings == null) return;
+        if (!OverdueUseCase.AutoDistributeOverdue()) return;
 
-        // Получаем актуальный список просроченных задач
-        var overdueTasks = TaskRepo.GetOverdueTasks();
-
-        // Сбрасываем даты просроченных задач, чтобы они были перераспределены
-        foreach (var task in overdueTasks.Select(overdueTask => TaskRepo.GetById(overdueTask.Id)).OfType<TaskItem>().Where(task => !task.IsRecurring))
-        {
-            // Сбрасываем дату и помечаем для авто-распределения плановиком (Scenario 3 из спецификации)
-            task.ScheduledDate = null;
-            task.DateSource = DateSource.AutoFlexible;
-            TaskRepo.Update(task);
-        }
-
-        // Перераспределяем все задачи согласно алгоритму
-        PlannerService.RecalculateAll(_settings);
         Snackbar.Add("Задачи перераспределены", Severity.Success);
 
-        NotificationService.NotifyTasksChanged();
         await OnTasksUpdated.InvokeAsync();
         await OnClose.InvokeAsync();
     }
 
     private async Task RefreshOverdueTasks()
     {
-        var currentOverdue = TaskRepo.GetOverdueTasks();
+        var currentOverdue = OverdueUseCase.GetOverdueTasks();
         var currentIds = currentOverdue.Select(t => t.Id).ToHashSet();
         
         // Удаляем из списка задачи, которые больше не просрочены

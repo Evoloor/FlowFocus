@@ -1,7 +1,5 @@
 using FlowFocus.Blazor.Dialogs;
-using FlowFocus.Core;
-using FlowFocus.Core.Models;
-using FlowFocus.Core.Services;
+using FlowFocus.Presentation.UseCases;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -9,10 +7,8 @@ namespace FlowFocus.Blazor.Layout;
 
 public partial class MainLayout
 {
-    [Inject] public ISettingsRepository SettingsRepo { get; set; } = null!;
+    [Inject] public PlannerActionsUseCase PlannerActions { get; set; } = null!;
     [Inject] public IDialogService DialogService { get; set; } = null!;
-    [Inject] public IPlannerService PlannerService { get; set; } = null!;
-    [Inject] public INotificationService NotificationService { get; set; } = null!;
     [Inject] public ISnackbar Snackbar { get; set; } = null!;
 
     private bool _drawerOpen = true;
@@ -26,9 +22,9 @@ public partial class MainLayout
     {
         base.OnInitialized();
 
-        var settings = SettingsRepo.GetUserSettings();
-        _isDarkMode = settings.IsDarkMode;
-        _autoDistributeEnabled = settings.AutoDistributeEnabled;
+        var snapshot = PlannerActions.LoadShellSettings();
+        _isDarkMode = snapshot.IsDarkMode;
+        _autoDistributeEnabled = snapshot.AutoDistributeEnabled;
 
         _theme = new()
         {
@@ -46,10 +42,7 @@ public partial class MainLayout
     private void DarkModeToggle()
     {
         _isDarkMode = !_isDarkMode;
-        
-        var settings = SettingsRepo.GetUserSettings();
-        settings.IsDarkMode = _isDarkMode;
-        SettingsRepo.UpdateSettings(settings);
+        PlannerActions.SetDarkMode(_isDarkMode);
     }
 
     private async Task RecalculateAllAsync()
@@ -58,24 +51,19 @@ public partial class MainLayout
         {
             _isRecalculating = true;
 
-            var settings = SettingsRepo.GetUserSettings();
-            if (settings == null)
+            var result = await PlannerActions.RecalculateAllAsync(_autoDistributeEnabled);
+            switch (result.Status)
             {
-                Snackbar.Add("Настройки не найдены", Severity.Warning);
-                return;
+                case RecalculationStatus.Success:
+                    Snackbar.Add("Все задачи пересчитаны", Severity.Success);
+                    break;
+                case RecalculationStatus.SettingsNotFound:
+                    Snackbar.Add(result.Message ?? "Настройки не найдены", Severity.Warning);
+                    break;
+                case RecalculationStatus.Error:
+                    Snackbar.Add($"Ошибка пересчёта: {result.Message}", Severity.Error);
+                    break;
             }
-
-            settings.AutoDistributeEnabled = _autoDistributeEnabled;
-            SettingsRepo.UpdateSettings(settings);
-
-            await Task.Run(() => PlannerService.RecalculateAll(settings));
-
-            NotificationService.NotifyTasksChanged();
-            Snackbar.Add("Все задачи пересчитаны", Severity.Success);
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Ошибка пересчёта: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -99,17 +87,7 @@ public partial class MainLayout
     private void OnAutoDistributeChanged(bool value)
     {
         _autoDistributeEnabled = value;
-
-        try
-        {
-            var settings = SettingsRepo.GetUserSettings();
-            if (settings == null) return;
-            settings.AutoDistributeEnabled = value;
-            SettingsRepo.UpdateSettings(settings);
-        }
-        catch
-        {
-        }
+        PlannerActions.SetAutoDistribute(value);
     }
 
     private readonly PaletteLight _lightPalette = new()

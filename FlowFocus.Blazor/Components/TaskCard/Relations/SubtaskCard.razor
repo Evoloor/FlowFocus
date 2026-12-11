@@ -1,6 +1,6 @@
 @namespace FlowFocus.Blazor.Components
 @inherits WorkItemCardBase<SubtaskItem>
-@inject ITaskRepository TaskRepo
+@inject TaskActionsUseCase TaskActions
 
 <MudPaper Class="@GetCardClass(isNested: true, displayMode: DisplayMode.Compact)" Elevation="0">
     <div class="task-card-content">
@@ -28,18 +28,13 @@
 
     private async Task ToggleCompleted(bool completed)
     {
-        TaskRepo.ToggleSubtaskStatus(Subtask.Id);
-        Subtask.Status = completed ? TaskStatus.Completed : TaskStatus.Planned;
-        Subtask.CompletedDate = completed ? DateTime.UtcNow : null;
-        NotificationService.NotifyTasksChanged();
+        TaskActions.ToggleSubtaskStatus(Subtask, completed);
         await OnSubtaskChanged.InvokeAsync();
     }
 
     private async Task ToggleFavorite()
     {
-        TaskRepo.ToggleSubtaskFavorite(Subtask.Id);
-        Subtask.IsFavorite = !Subtask.IsFavorite;
-        NotificationService.NotifyTasksChanged();
+        TaskActions.ToggleSubtaskFavorite(Subtask);
         await OnSubtaskChanged.InvokeAsync();
     }
 }

@@ -1,6 +1,4 @@
-@inject ITaskRepository TaskRepo
-@inject ISettingsRepository SettingsRepo
-@inject IPlannerService PlannerService
+@inject QuickAddTaskUseCase QuickAddUseCase
 @inject INotificationService NotificationService
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
@@ -94,24 +92,10 @@
 
     private async Task QuickAdd()
     {
-        if (!IsValid) return;
+        var result = QuickAddUseCase.AddUnconfigured(_taskTitle);
+        if (!result.Added) return;
 
-        TaskItem task = new()
-        {
-            Title = _taskTitle.Trim(),
-            Status = TaskStatus.NotConfigured,
-            CreatedDate = DateTime.UtcNow
-        };
-
-        TaskRepo.Add(task);
         Snackbar.Add("Задача добавлена в ненастроенные", Severity.Success);
-
-        // Проверяем авто-распределение
-        var settings = SettingsRepo.GetUserSettings();
-        if (settings.AutoDistributeEnabled)
-        {
-            PlannerService.RecalculateAll(settings);
-        }
 
         // Очищаем поле и возвращаем фокус после уведомления, чтобы избежать потери фокуса
         _taskTitle = string.Empty;

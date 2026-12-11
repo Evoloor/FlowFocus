@@ -1,5 +1,5 @@
 @page "/"
-@inject ITaskRepository TaskRepo
+@inject OverdueTasksUseCase OverdueUseCase
 
 <PageTitle>FlowFocus - Сегодня</PageTitle>
 
@@ -33,7 +33,7 @@
 
     private void CheckOverdueTasks()
     {
-        _overdueTasks = TaskRepo.GetOverdueTasks();
+        _overdueTasks = OverdueUseCase.GetOverdueTasks();
         _showOverdueDialog = _overdueTasks.Any();
     }
 

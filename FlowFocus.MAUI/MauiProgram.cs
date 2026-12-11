@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
+using FlowFocus.Blazor;
 using FlowFocus.Core.Services;
 using FlowFocus.Data;
 using MudBlazor.Services;
@@ -27,6 +28,7 @@ public static class MauiProgram
         
         // Настройка сервисов - используем централизованную регистрацию в FlowFocus.Data
         _ = builder.Services.AddDataLayer(dbPath);
+        _ = builder.Services.AddPresentationLayer();
         
         // Фоновая инициализация БД параллельно с запуском окна и WebView2
         var app = builder.Build();

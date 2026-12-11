@@ -1,5 +1,6 @@
 using System.Reflection;
 using Bunit;
+using FlowFocus.Blazor;
 using FlowFocus.Blazor.Components;
 using FlowFocus.Blazor.Dialogs;
 using FlowFocus.Blazor.EditDialogContents;
@@ -923,6 +924,7 @@ public class TaskEditDialogTests : IntegrationTestBase
 
         await using BunitContext listCtx = new();
         listCtx.Services.AddMudServices();
+        listCtx.Services.AddPresentationLayer();
         listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
         listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
         listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);

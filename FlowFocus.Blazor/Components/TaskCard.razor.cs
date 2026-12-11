@@ -1,8 +1,7 @@
 using FlowFocus.Blazor.Dialogs;
-using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
-using FlowFocus.Core.Services;
+using FlowFocus.Presentation.UseCases;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
@@ -11,10 +10,9 @@ namespace FlowFocus.Blazor.Components;
 
 public partial class TaskCard : WorkItemCardBase<TaskItem>
 {
-    [Inject] public ITaskRepository TaskRepo { get; set; } = null!;
+    [Inject] public TaskActionsUseCase TaskActions { get; set; } = null!;
     [Inject] public IDialogService DialogService { get; set; } = null!;
     [Inject] public ISnackbar Snackbar { get; set; } = null!;
-    [Inject] public IPlannerService PlannerService { get; set; } = null!;
 
     [Parameter, EditorRequired]
     public TaskItem Task { get; set; } = null!;
@@ -57,45 +55,32 @@ public partial class TaskCard : WorkItemCardBase<TaskItem>
     {
         if (completed)
         {
-            var unblockedTaskIds = TaskRepo.GetTasksUnblockedBy(Task.Id).Select(t => t.Id).ToList();
+            var completion = TaskActions.CompleteTask(Task.Id);
 
-            TaskRepo.CompleteTask(Task.Id);
-            PlannerService.UpdateBlockedStatuses();
-
-            var unblockedTasks = unblockedTaskIds
-                .Select(id => TaskRepo.GetById(id))
-                .OfType<TaskItem>()
-                .ToList();
-
-            if (unblockedTasks.Any())
+            if (completion.UnblockedTasks.Any())
             {
                 DialogParameters<UnblockedTasksDialog> parameters = new()
                 {
-                    { x => x.UnblockedTasks, unblockedTasks }
+                    { x => x.UnblockedTasks, completion.UnblockedTasks.ToList() }
                 };
 
                 await DialogService.ShowAsync<UnblockedTasksDialog>("Задачи разблокированы", parameters);
             }
 
             Snackbar.Add("Задача выполнена", Severity.Success);
-            NotificationService.NotifyTasksChanged();
             await OnTaskChanged.InvokeAsync();
         }
         else
         {
-            TaskRepo.ReopenTask(Task.Id);
-            PlannerService.UpdateBlockedStatuses();
+            TaskActions.ReopenTask(Task.Id);
             Snackbar.Add("Отменено завершение задачи", Severity.Info);
-            NotificationService.NotifyTasksChanged();
             await OnTaskChanged.InvokeAsync();
         }
     }
 
     private async Task ToggleFavorite()
     {
-        Task.IsFavorite = !Task.IsFavorite;
-        TaskRepo.Update(Task);
-        NotificationService.NotifyTasksChanged();
+        TaskActions.ToggleFavorite(Task);
         await OnTaskChanged.InvokeAsync();
     }
 
@@ -131,20 +116,16 @@ public partial class TaskCard : WorkItemCardBase<TaskItem>
 
         if (confirmed == true)
         {
-            TaskRepo.MarkIrrelevant(Task.Id);
-            PlannerService.UpdateBlockedStatuses();
+            TaskActions.MarkIrrelevant(Task.Id);
             Snackbar.Add("Задача помечена как неактуальная", Severity.Info);
-            NotificationService.NotifyTasksChanged();
             await OnTaskChanged.InvokeAsync();
         }
     }
 
     private async Task RestoreFromIrrelevant()
     {
-        TaskRepo.RestoreFromIrrelevant(Task.Id);
-        PlannerService.UpdateBlockedStatuses();
+        TaskActions.RestoreFromIrrelevant(Task.Id);
         Snackbar.Add("Задача возвращена в актуальные", Severity.Success);
-        NotificationService.NotifyTasksChanged();
         await OnTaskChanged.InvokeAsync();
     }
 
@@ -157,10 +138,8 @@ public partial class TaskCard : WorkItemCardBase<TaskItem>
 
         if (confirmed == true)
         {
-            TaskRepo.Delete(Task.Id);
-            PlannerService.UpdateBlockedStatuses();
+            TaskActions.DeleteTask(Task.Id);
             Snackbar.Add("Задача удалена", Severity.Success);
-            NotificationService.NotifyTasksChanged();
             await OnTaskChanged.InvokeAsync();
         }
     }

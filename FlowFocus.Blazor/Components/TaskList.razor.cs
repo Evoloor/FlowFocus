@@ -3,6 +3,7 @@ using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Core.Services;
+using FlowFocus.Presentation.Models;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
@@ -113,7 +114,8 @@ public partial class TaskList : IDisposable
 
             var tasks = TaskFilterEvaluator.ApplyDefaultFilter(sourceTasks, DefaultFilter, _showInactive);
             var activeStatuses = ShowFilters ? _selectedStatuses : null;
-            tasks = TaskFilterEvaluator.ApplySearchAndFilters(tasks, _searchQuery, _dateRange, activeStatuses, _durationFilter, _selectedTagIds, _hideWithDates, _selectedConditionIds);
+            var dateRangeFilter = _dateRange == null ? null : new DateRangeFilter(_dateRange.Start, _dateRange.End);
+            tasks = TaskFilterEvaluator.ApplySearchAndFilters(tasks, _searchQuery, dateRangeFilter, activeStatuses, _durationFilter, _selectedTagIds, _hideWithDates, _selectedConditionIds);
             var allFiltered = TaskFilterEvaluator.ApplySort(tasks, _sortType).ToList();
 
             _totalCount = allFiltered.Count;

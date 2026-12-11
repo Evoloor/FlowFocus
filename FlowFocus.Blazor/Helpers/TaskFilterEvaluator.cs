@@ -2,7 +2,7 @@ using FlowFocus.Blazor.Components;
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
-using MudBlazor;
+using FlowFocus.Presentation.Models;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Blazor.Helpers;
@@ -73,7 +73,7 @@ public static class TaskFilterEvaluator
     public static IEnumerable<TaskItem> ApplySearchAndFilters(
         IEnumerable<TaskItem> tasks,
         string searchQuery,
-        DateRange? dateRange,
+        DateRangeFilter? dateRange,
         IEnumerable<TaskStatus?>? selectedStatuses,
         DurationFilter durationFilter,
         IEnumerable<int?> selectedTagIds,
