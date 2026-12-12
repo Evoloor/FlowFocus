@@ -1,21 +1,29 @@
 @namespace FlowFocus.UI.Components.Primitives
 @inject FfToastService ToastService
-@implements IDisposable
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
 @if (_toasts.Count > 0)
 {
     <div class="ff-toast-stack" role="region" aria-label="Уведомления" aria-live="polite">
         @foreach (var toast in _toasts)
         {
-            <div class="ff-toast @SeverityClass(toast.Severity)">
+            <div @key="toast.Id" class="ff-toast @SeverityClass(toast.Severity)">
                 <div class="ff-toast__top">
-                    <span class="ff-toast__msg">@toast.Message</span>
-                    <FfButton Variant="FfButtonVariant.Ghost"
-                              Size="FfButtonSize.Sm"
-                              Icon="FfIconName.X"
-                              IconOnly="true"
-                              AriaLabel="Закрыть уведомление"
-                              OnClick="@(() => ToastService.Dismiss(toast.Id))" />
+                    <div class="ff-toast__lead">
+                        <span class="ff-toast__icon">
+                            <FfIcon Name="@SeverityIcon(toast.Severity)" Size="17" />
+                        </span>
+                        <span class="ff-toast__msg">@toast.Message</span>
+                    </div>
+
+                    <button type="button"
+                            class="ff-icon-toggle"
+                            aria-label="Закрыть уведомление"
+                            title="Закрыть"
+                            @onclick="() => ToastService.Dismiss(toast.Id)">
+                        <FfIcon Name="FfIconName.X" Size="14" />
+                    </button>
                 </div>
 
                 @if (!string.IsNullOrWhiteSpace(toast.ActionLabel) || !string.IsNullOrWhiteSpace(toast.SecondaryLabel))
@@ -39,6 +47,13 @@
                         }
                     </div>
                 }
+
+                @if (toast.DurationMs > 0)
+                {
+                    <div class="ff-toast__progress" aria-hidden="true">
+                        <div class="ff-toast__progress-bar" style="animation-duration: @(toast.DurationMs)ms;"></div>
+                    </div>
+                }
             </div>
         }
     </div>
@@ -46,11 +61,28 @@
 
 @code {
     private IReadOnlyList<FfToastMessage> _toasts = [];
+    private IJSObjectReference? _soundModule;
 
     protected override void OnInitialized()
     {
         _toasts = ToastService.Toasts;
         ToastService.Changed += OnToastsChanged;
+        ToastService.SoundRequested += OnSoundRequested;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _soundModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/FlowFocus.UI/js/ff-sound.js");
+            var muted = await _soundModule.InvokeAsync<bool>("getMuted");
+            ToastService.SetMuted(muted);
+        }
+        catch
+        {
+            // Ignore in headless / bUnit render contexts
+        }
     }
 
     private void OnToastsChanged()
@@ -59,10 +91,31 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
+    private void OnSoundRequested(FfToastSeverity severity)
+    {
+        if (_soundModule is null) return;
+        var key = severity switch
+        {
+            FfToastSeverity.Success => "success",
+            FfToastSeverity.Warning => "warning",
+            FfToastSeverity.Error => "error",
+            _ => "info"
+        };
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await _soundModule.InvokeVoidAsync("playToastSound", key);
+            }
+            catch
+            {
+            }
+        });
+    }
+
     private void InvokeAndDismiss(Guid id, Action callback)
     {
-        ToastService.Dismiss(id);
-        callback();
+        ToastService.CancelAndDismiss(id, callback);
     }
 
     private static string SeverityClass(FfToastSeverity severity) => severity switch
@@ -73,8 +126,27 @@
         _ => "ff-toast--info"
     };
 
-    public void Dispose()
+    private static FfIconName SeverityIcon(FfToastSeverity severity) => severity switch
+    {
+        FfToastSeverity.Success => FfIconName.CheckCircle,
+        FfToastSeverity.Warning => FfIconName.AlertTriangle,
+        FfToastSeverity.Error => FfIconName.XCircle,
+        _ => FfIconName.Info
+    };
+
+    public async ValueTask DisposeAsync()
     {
         ToastService.Changed -= OnToastsChanged;
+        ToastService.SoundRequested -= OnSoundRequested;
+        if (_soundModule is not null)
+        {
+            try
+            {
+                await _soundModule.DisposeAsync();
+            }
+            catch
+            {
+            }
+        }
     }
 }

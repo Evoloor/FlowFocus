@@ -4,6 +4,7 @@
 @inject PlannerActionsUseCase PlannerActions
 @inject FfWorkspaceCoordinator Coordinator
 @inject FfToastService ToastService
+@inject IJSRuntime JS
 @implements IDisposable
 
 <div class="ff-root" data-theme="@(_isDarkMode ? "dark" : "light")" data-density="comfortable">
@@ -139,21 +140,34 @@
                     <span class="ff-rail__utility-label">Пересчитать</span>
                 </FfButton>
 
-                <label class="ff-rail__switch-row ff-switch" title="Авто-распределение при изменениях">
-                    <span>Авто-план</span>
-                    <input type="checkbox"
-                           checked="@_autoDistributeEnabled"
-                           @onchange="HandleAutoDistributeChanged" />
-                </label>
+                <div class="ff-rail__icon-bar">
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.Sparkles"
+                              IconOnly="true"
+                              CssClass="@(_autoDistributeEnabled ? "ff-rail__icon-toggle is-active" : "ff-rail__icon-toggle")"
+                              AriaLabel="Авто-план"
+                              Title="@(_autoDistributeEnabled ? "Авто-план: вкл." : "Авто-план: выкл.")"
+                              OnClick="ToggleAutoDistribute" />
 
-                <FfButton Variant="FfButtonVariant.Ghost"
-                          Size="FfButtonSize.Sm"
-                          Icon="@(_isDarkMode ? FfIconName.Sun : FfIconName.Moon)"
-                          CssClass="ff-rail__utility-btn"
-                          Title="Переключить тему"
-                          OnClick="ToggleTheme">
-                    <span class="ff-rail__utility-label">@(_isDarkMode ? "Светлая тема" : "Тёмная тема")</span>
-                </FfButton>
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              Icon="@(ToastService.IsMuted ? FfIconName.VolumeX : FfIconName.Volume2)"
+                              IconOnly="true"
+                              CssClass="@(!ToastService.IsMuted ? "ff-rail__icon-toggle is-active" : "ff-rail__icon-toggle")"
+                              AriaLabel="Звук уведомлений"
+                              Title="@(ToastService.IsMuted ? "Звук уведомлений: выкл." : "Звук уведомлений: вкл.")"
+                              OnClick="ToggleSoundAsync" />
+
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              Icon="@(_isDarkMode ? FfIconName.Sun : FfIconName.Moon)"
+                              IconOnly="true"
+                              CssClass="ff-rail__icon-toggle"
+                              AriaLabel="Переключить тему"
+                              Title="@(_isDarkMode ? "Светлая тема" : "Тёмная тема")"
+                              OnClick="ToggleTheme" />
+                </div>
             </div>
         </aside>
 
@@ -212,6 +226,7 @@
         ShellState.SettingsChanged += OnShellSettingsChanged;
         ShellState.NotConfiguredCountChanged += OnShellStateChanged;
         Coordinator.StateChanged += OnShellStateChanged;
+        ToastService.Changed += OnShellStateChanged;
     }
 
     private void OnShellSettingsChanged()
@@ -233,9 +248,9 @@
         PlannerActions.SetDarkMode(_isDarkMode);
     }
 
-    private void HandleAutoDistributeChanged(ChangeEventArgs e)
+    private void ToggleAutoDistribute()
     {
-        _autoDistributeEnabled = e.Value is bool b && b;
+        _autoDistributeEnabled = !_autoDistributeEnabled;
         PlannerActions.SetAutoDistribute(_autoDistributeEnabled);
     }
 
@@ -277,6 +292,19 @@
         Coordinator.OpenProcrastination();
     }
 
+    private async Task ToggleSoundAsync()
+    {
+        ToastService.ToggleMute();
+        try
+        {
+            await using var mod = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/FlowFocus.UI/js/ff-sound.js");
+            await mod.InvokeVoidAsync("setMuted", ToastService.IsMuted);
+        }
+        catch
+        {
+        }
+    }
+
     private void CloseMobileMenu() => _mobileMenuOpen = false;
 
     public void Dispose()
@@ -284,5 +312,6 @@
         ShellState.SettingsChanged -= OnShellSettingsChanged;
         ShellState.NotConfiguredCountChanged -= OnShellStateChanged;
         Coordinator.StateChanged -= OnShellStateChanged;
+        ToastService.Changed -= OnShellStateChanged;
     }
 }

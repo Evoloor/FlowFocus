@@ -4,6 +4,7 @@
 @inject TaskActionsUseCase TaskActions
 @inject FfWorkspaceCoordinator Coordinator
 @inject FfToastService ToastService
+@inject IJSRuntime JS
 @implements IDisposable
 
 <div style="display: flex; flex-direction: column; gap: 14px;">
@@ -49,7 +50,16 @@
                            OnUiChanged="StateHasChanged" />
     </div>
 
-    @if (_state.DisplayedTasks.Count == 0)
+    @{
+        var showCompletedInView = _state.ShowInactive
+            || (ShowFilters && _state.SelectedStatuses.Contains(TaskStatus.Completed));
+        var visibleTasks = _state.DisplayedTasks
+            .Where(t => !Coordinator.IsPendingHidden(t.Id))
+            .Where(t => showCompletedInView || !Coordinator.IsPendingCompleted(t.Id))
+            .ToList();
+    }
+
+    @if (visibleTasks.Count == 0)
     {
         @if (_state.HasActiveFilters)
         {
@@ -81,7 +91,7 @@
 
         @if (_state.DisplayMode == DisplayMode.Grid)
         {
-            var (col0, col1) = DistributeShortestColumn(_state.DisplayedTasks);
+            var (col0, col1) = DistributeShortestColumn(visibleTasks);
             <div class="ff-masonry">
                 <div class="ff-masonry__col">
                     @foreach (var task in col0)
@@ -107,33 +117,70 @@
                 : FfTaskCardViewMode.Full;
 
             <div class="@containerClass">
-                @foreach (var task in _state.DisplayedTasks)
+                @foreach (var task in visibleTasks)
                 {
                     @RenderTaskCard(task, viewMode, hideTitles)
                 }
             </div>
         }
 
-        @if (ShowPagination && _state.TotalPages > 1)
+        @if (ShowPagination && (_state.TotalPages > 1 || _state.TotalCount > 10))
         {
-            <div class="ff-pagination">
+            var startItem = _state.TotalCount == 0 ? 0 : (_state.CurrentPage - 1) * _state.PageSize + 1;
+            var endItem = Math.Min(_state.TotalCount, _state.CurrentPage * _state.PageSize);
+
+            <div class="ff-pagination" data-testid="task-pagination">
                 <span class="ff-tabular">
-                    Показано @_state.DisplayedTasks.Count из @_state.TotalCount · Страница @_state.CurrentPage из @_state.TotalPages
+                    Показано @startItem–@endItem из @_state.TotalCount
                 </span>
 
-                <div style="display: flex; align-items: center; gap: 6px;">
-                    <FfButton Variant="FfButtonVariant.Secondary"
-                              Size="FfButtonSize.Sm"
-                              Icon="FfIconName.ChevronLeft"
-                              Disabled="@(_state.CurrentPage <= 1)"
-                              AriaLabel="Предыдущая страница"
-                              OnClick="() => _state.SetPage(_state.CurrentPage - 1)" />
-                    <FfButton Variant="FfButtonVariant.Secondary"
-                              Size="FfButtonSize.Sm"
-                              Icon="FfIconName.ChevronRight"
-                              Disabled="@(_state.CurrentPage >= _state.TotalPages)"
-                              AriaLabel="Следующая страница"
-                              OnClick="() => _state.SetPage(_state.CurrentPage + 1)" />
+                @if (_state.TotalPages > 1)
+                {
+                    <div class="ff-pagination__pages">
+                        <FfButton Variant="FfButtonVariant.Secondary"
+                                  Size="FfButtonSize.Sm"
+                                  Icon="FfIconName.ChevronLeft"
+                                  Disabled="@(_state.CurrentPage <= 1)"
+                                  AriaLabel="Предыдущая страница"
+                                  OnClick="() => GoToPageAsync(_state.CurrentPage - 1)" />
+
+                        @foreach (var token in BuildPageTokens(_state.CurrentPage, _state.TotalPages))
+                        {
+                            if (token is null)
+                            {
+                                <span style="padding-inline: 4px; color: var(--ff-text-muted);">…</span>
+                            }
+                            else
+                            {
+                                var pageNum = token.Value;
+                                <button type="button"
+                                        class="ff-page-btn @(pageNum == _state.CurrentPage ? "is-active" : null)"
+                                        aria-current="@(pageNum == _state.CurrentPage ? "page" : null)"
+                                        @onclick="() => GoToPageAsync(pageNum)">
+                                    @pageNum
+                                </button>
+                            }
+                        }
+
+                        <FfButton Variant="FfButtonVariant.Secondary"
+                                  Size="FfButtonSize.Sm"
+                                  Icon="FfIconName.ChevronRight"
+                                  Disabled="@(_state.CurrentPage >= _state.TotalPages)"
+                                  AriaLabel="Следующая страница"
+                                  OnClick="() => GoToPageAsync(_state.CurrentPage + 1)" />
+                    </div>
+                }
+
+                <div style="display: inline-flex; align-items: center; gap: 8px;">
+                    <span>На странице</span>
+                    <FfSelect TValue="int"
+                              Options="PageSizeOptions"
+                              Value="@_state.PageSize"
+                              ValueChanged="HandlePageSizeChangedAsync"
+                              AriaLabel="Задач на странице"
+                              AlignRight="true"
+                              OpenUpward="true"
+                              Style="width: 78px;" />
                 </div>
             </div>
         }
@@ -163,6 +210,7 @@
         _state = StateFactory.CreateTaskListState();
         _state.StateChanged += OnStateChanged;
         ShellState.SettingsChanged += OnSettingsChanged;
+        Coordinator.StateChanged += OnCoordinatorStateChanged;
         _initialized = true;
     }
 
@@ -179,6 +227,7 @@
                     Task="task"
                     ViewMode="viewMode"
                     HideTaskTitlesDefault="hideTitles"
+                    IsOptimisticCompleted="Coordinator.IsPendingCompleted(task.Id)"
                     ReferenceDay="TodoDay.Today"
                     ContextDay="ContextDay"
                     OnToggleComplete="HandleToggleComplete"
@@ -215,15 +264,82 @@
         return (col0, col1);
     }
 
+    private static readonly IReadOnlyList<FfSelect<int>.SelectOption> PageSizeOptions =
+    [
+        new(10, "10"),
+        new(25, "25"),
+        new(50, "50"),
+        new(100, "100")
+    ];
+
+    private async Task GoToPageAsync(int page)
+    {
+        _state.SetPage(page);
+        await ScrollToTopSafeAsync();
+    }
+
+    private async Task HandlePageSizeChangedAsync(int size)
+    {
+        _state.SetPageSize(size);
+        await ScrollToTopSafeAsync();
+    }
+
+    private async Task ScrollToTopSafeAsync()
+    {
+        try
+        {
+            await using var mod = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/FlowFocus.UI/js/ff-sound.js");
+            await mod.InvokeVoidAsync("scrollToTop");
+        }
+        catch
+        {
+        }
+    }
+
+    private static List<int?> BuildPageTokens(int current, int total)
+    {
+        List<int?> tokens = [];
+        if (total <= 7)
+        {
+            for (var p = 1; p <= total; p++) tokens.Add(p);
+            return tokens;
+        }
+
+        tokens.Add(1);
+        var windowStart = Math.Max(2, current - 1);
+        var windowEnd = Math.Min(total - 1, current + 1);
+
+        if (windowStart > 2) tokens.Add(null);
+        for (var p = windowStart; p <= windowEnd; p++) tokens.Add(p);
+        if (windowEnd < total - 1) tokens.Add(null);
+        tokens.Add(total);
+
+        return tokens;
+    }
+
     private static int EstimateCardWeight(TaskItem t)
     {
-        var w = 3; // Header + base padding
-        if (!string.IsNullOrWhiteSpace(t.Description)) w += 2;
-        if (t.PriorityEscalations.Any(e => !e.IsApplied)) w += 1;
-        if (t.Conditions.Count > 0) w += 1;
-        if (t.Tags.Count > 0) w += 1;
-        if (t.TotalEstimatedMinutes > 0 || t.TotalComplexity > 0 || t.Interest.HasValue || t.Relations.Count > 0 || t.InverseRelations.Count > 0) w += 2;
-        if (t.Subtasks.Count > 0) w += 1;
+        var w = 4; // Base card padding + header
+        if (t.Title.Length > 48) w += 2;
+        if (!string.IsNullOrWhiteSpace(t.Description))
+        {
+            var descLines = Math.Clamp((int)Math.Ceiling(t.Description.Length / 52.0), 1, 3);
+            w += 1 + descLines;
+        }
+
+        var escCount = t.PriorityEscalations.Count(e => !e.IsApplied);
+        if (escCount > 0) w += 2 + escCount / 2;
+        if (t.Conditions.Count > 0) w += 1 + (t.Conditions.Count + 1) / 2;
+        if (t.Tags.Count > 0) w += 1 + (t.Tags.Count + 2) / 3;
+
+        var hasMetrics = t.TotalEstimatedMinutes > 0 || t.TotalComplexity > 0 || t.Interest.HasValue;
+        var relCount = t.Relations.Count + t.InverseRelations.Count;
+        if (hasMetrics || relCount > 0)
+        {
+            w += 2 + (relCount > 0 ? (relCount + 1) / 2 : 0);
+        }
+
+        if (t.Subtasks.Count > 0) w += 3;
         return w;
     }
 
@@ -241,31 +357,53 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
+    private void OnCoordinatorStateChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     private void HandleToggleComplete(TaskItem task)
     {
-        if (task.Status == TaskStatus.Completed)
+        var taskId = task.Id;
+        if (task.Status == TaskStatus.Completed || Coordinator.IsPendingCompleted(taskId))
         {
-            TaskActions.ReopenTask(task.Id);
-            ToastService.ShowInfo("Задача возвращена в план");
+            if (Coordinator.IsPendingCompleted(taskId))
+            {
+                Coordinator.ClearPendingCompleted(taskId);
+                return;
+            }
+
+            TaskActions.ReopenTask(taskId);
+            ToastService.ShowUndoable(
+                "Задача возвращена в план",
+                FfToastSeverity.Info,
+                onUndo: () => TaskActions.CompleteTask(taskId));
             return;
         }
 
-        var result = TaskActions.CompleteTask(task.Id);
-        if (result.UnblockedTasks.Count > 0)
+        if (TaskActions.GetUnblockedCount(taskId) > 0)
         {
-            var count = result.UnblockedTasks.Count;
+            var result = TaskActions.CompleteTask(taskId);
             ToastService.ShowActionable(
-                $"Задача выполнена! Разблокировано задач: {count}",
+                $"Задача выполнена! Разблокировано задач: {result.UnblockedTasks.Count}",
                 FfToastSeverity.Success,
                 "Настроить",
                 () => Coordinator.OpenUnblockedPanel(result.UnblockedTasks),
                 "Пропустить",
                 () => { });
+            return;
         }
-        else
-        {
-            ToastService.ShowSuccess("Задача выполнена");
-        }
+
+        Coordinator.MarkPendingCompleted(taskId);
+        ToastService.ShowUndoable(
+            "Задача выполнена",
+            FfToastSeverity.Success,
+            onUndo: () => Coordinator.ClearPendingCompleted(taskId),
+            onCommit: () =>
+            {
+                Coordinator.ClearPendingCompleted(taskId);
+                TaskActions.CompleteTask(taskId);
+            });
     }
 
     private void HandleToggleFavorite(TaskItem task)
@@ -279,39 +417,46 @@
         TaskActions.ToggleSubtaskStatus(subtask, targetCompleted);
     }
 
-    private async Task HandleMakeIrrelevantAsync(TaskItem task)
+    private Task HandleMakeIrrelevantAsync(TaskItem task)
     {
-        var confirmed = await Coordinator.RequestConfirmAsync(
-            "Сделать задачу неактуальной?",
-            $"Задача «{task.Title}» будет скрыта из активного планирования. При необходимости её можно вернуть позже.",
-            confirmLabel: "В неактуальные",
-            cancelLabel: "Отмена");
-
-        if (!confirmed) return;
-
-        TaskActions.MarkIrrelevant(task.Id);
-        ToastService.ShowInfo("Задача отмечена как неактуальная");
+        var taskId = task.Id;
+        Coordinator.MarkPendingHidden(taskId);
+        ToastService.ShowUndoable(
+            "Задача отмечена как неактуальная",
+            FfToastSeverity.Info,
+            onUndo: () => Coordinator.ClearPendingHidden(taskId),
+            onCommit: () =>
+            {
+                Coordinator.ClearPendingHidden(taskId);
+                TaskActions.MarkIrrelevant(taskId);
+            });
+        return Task.CompletedTask;
     }
 
     private void HandleRestore(TaskItem task)
     {
-        TaskActions.RestoreFromIrrelevant(task.Id);
-        ToastService.ShowSuccess("Задача возвращена из неактуальных");
+        var taskId = task.Id;
+        TaskActions.RestoreFromIrrelevant(taskId);
+        ToastService.ShowUndoable(
+            "Задача возвращена из неактуальных",
+            FfToastSeverity.Success,
+            onUndo: () => TaskActions.RevertToIrrelevantWithoutRecurrence(taskId));
     }
 
-    private async Task HandleDeleteAsync(TaskItem task)
+    private Task HandleDeleteAsync(TaskItem task)
     {
-        var confirmed = await Coordinator.RequestConfirmAsync(
-            "Удалить задачу?",
-            $"Задача «{task.Title}» будет удалена безвозвратно.",
-            confirmLabel: "Удалить",
-            cancelLabel: "Отмена",
-            isDanger: true);
-
-        if (!confirmed) return;
-
-        TaskActions.DeleteTask(task.Id);
-        ToastService.ShowInfo("Задача удалена");
+        var taskId = task.Id;
+        Coordinator.MarkPendingHidden(taskId);
+        ToastService.ShowUndoable(
+            "Задача удалена",
+            FfToastSeverity.Info,
+            onUndo: () => Coordinator.ClearPendingHidden(taskId),
+            onCommit: () =>
+            {
+                Coordinator.ClearPendingHidden(taskId);
+                TaskActions.DeleteTask(taskId);
+            });
+        return Task.CompletedTask;
     }
 
     private void ResetFilters()
@@ -363,5 +508,6 @@
             _state.Dispose();
         }
         ShellState.SettingsChanged -= OnSettingsChanged;
+        Coordinator.StateChanged -= OnCoordinatorStateChanged;
     }
 }

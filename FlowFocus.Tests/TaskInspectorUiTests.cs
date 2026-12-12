@@ -7,6 +7,7 @@ using FlowFocus.Presentation;
 using FlowFocus.Tests.Builders;
 using FlowFocus.UI;
 using FlowFocus.UI.Components.Editor;
+using FlowFocus.UI.Components.Primitives;
 using FlowFocus.UI.Components.TaskCard;
 using FlowFocus.UI.Components.Tasks;
 using FlowFocus.UI.Layout;
@@ -178,5 +179,259 @@ public class TaskInspectorUiTests : IntegrationTestBase
         cut.Find("input[aria-label='Поиск задач']").Input("Обычное");
         cut.FindAll(".ff-task-card").Should().HaveCount(1);
         cut.Markup.Should().Contain("Обычное дело");
+    }
+
+    [Fact]
+    public async Task TaskCard_TitleDoesNotOpenEdit_SpoilerTitleRevealsOnClick_AndNoDateBadgeHidden()
+    {
+        await using var ctx = new BunitContext();
+        var normalTask = new TaskItemBuilder()
+            .WithId(101)
+            .WithTitle("Без срока")
+            .WithScheduledDate(null)
+            .Build();
+
+        TaskItem? edited = null;
+        var normalCut = ctx.Render<FfTaskCard>(p => p
+            .Add(x => x.Task, normalTask)
+            .Add(x => x.OnEdit, EventCallback.Factory.Create<TaskItem>(this, t => edited = t)));
+
+        normalCut.FindAll(".ff-temporal").Should().BeEmpty();
+        normalCut.Markup.Should().NotContain("Без даты");
+        normalCut.FindAll(".ff-card-title-btn").Should().BeEmpty();
+        normalCut.Find(".ff-card-title").HasAttribute("onclick").Should().BeFalse();
+        edited.Should().BeNull();
+
+        normalCut.Find("button[aria-label='Редактировать задачу']").Click();
+        edited.Should().BeSameAs(normalTask);
+
+        var spoilerTask = new TaskItemBuilder()
+            .WithId(102)
+            .WithTitle("Тайная задача")
+            .WithHideUnderSpoiler(true)
+            .Build();
+
+        var spoilerCut = ctx.Render<FfTaskCard>(p => p
+            .Add(x => x.Task, spoilerTask)
+            .Add(x => x.HideTaskTitlesDefault, true)
+            .Add(x => x.OnEdit, EventCallback.Factory.Create<TaskItem>(this, t => edited = t)));
+
+        spoilerCut.Find(".ff-card-title").TextContent.Should().NotContain("Тайная задача");
+        spoilerCut.Find(".ff-card-title-btn--spoiler").Click();
+        spoilerCut.Find(".ff-card-title").TextContent.Should().Contain("Тайная задача");
+    }
+
+    [Fact]
+    public void ToastService_MuteToggle_ControlsSoundRequestedEvent()
+    {
+        var toast = new FfToastService();
+        var requested = new List<FfToastSeverity>();
+        toast.SoundRequested += severity => requested.Add(severity);
+
+        toast.ShowSuccess("Готово");
+        requested.Should().ContainSingle().Which.Should().Be(FfToastSeverity.Success);
+
+        toast.ToggleMute();
+        toast.IsMuted.Should().BeTrue();
+        toast.ShowWarning("Тишина");
+        requested.Should().HaveCount(1);
+
+        toast.ToggleMute();
+        toast.IsMuted.Should().BeFalse();
+        toast.ShowError("Снова со звуком");
+        requested.Should().HaveCount(2);
+        requested[1].Should().Be(FfToastSeverity.Error);
+    }
+
+    [Fact]
+    public async Task TaskListWorkspace_AllTasksPagination_SwitchesPagesAndPageSize()
+    {
+        await using var ctx = CreateContext();
+        for (var i = 1; i <= 12; i++)
+        {
+            TaskRepo.Add(new TaskItemBuilder()
+                .WithId(200 + i)
+                .WithTitle($"Задача {i}")
+                .WithStatus(TaskStatus.Planned)
+                .Build());
+        }
+
+        var cut = ctx.Render<FfTaskListWorkspace>(p => p.Add(x => x.ShowPagination, true));
+        var pagination = cut.Find("[data-testid='task-pagination']");
+        pagination.TextContent.Should().Contain("Показано 1–12 из 12");
+
+        cut.Find("button.ff-dropdown__trigger[aria-label='Задач на странице']").Click();
+        cut.FindAll("[data-testid='task-pagination'] button.ff-dropdown__item")
+            .First(b => b.TextContent.Trim() == "10")
+            .Click();
+
+        cut.FindAll(".ff-task-card").Should().HaveCount(10);
+        cut.Find("[data-testid='task-pagination']").TextContent.Should().Contain("Показано 1–10 из 12");
+
+        cut.FindAll("[data-testid='task-pagination'] button.ff-page-btn")
+            .First(b => b.TextContent.Trim() == "2")
+            .Click();
+
+        cut.FindAll(".ff-task-card").Should().HaveCount(2);
+        cut.Find("[data-testid='task-pagination']").TextContent.Should().Contain("Показано 11–12 из 12");
+    }
+
+    [Fact]
+    public async Task TaskListWorkspace_GridMode_BalancesTallCardWithMultipleShortCards()
+    {
+        await using var ctx = CreateContext();
+
+        var tallTask = new TaskItemBuilder()
+            .WithId(301)
+            .WithTitle("Большая карточка с длинным названием, которое переносится на две строки")
+            .WithDescription(new string('А', 420))
+            .WithEscalation(1, DateTime.UtcNow.AddDays(3))
+            .WithEscalation(2, DateTime.UtcNow.AddDays(5))
+            .WithSubtask(new SubtaskItem { Id = 1, Title = "Шаг 1" })
+            .WithSubtask(new SubtaskItem { Id = 2, Title = "Шаг 2" })
+            .WithSubtask(new SubtaskItem { Id = 3, Title = "Шаг 3" })
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(tallTask);
+
+        for (var i = 1; i <= 4; i++)
+        {
+            TaskRepo.Add(new TaskItemBuilder()
+                .WithId(310 + i)
+                .WithTitle($"Короткая {i}")
+                .WithDescription(null)
+                .WithEstimatedMinutes(null)
+                .WithComplexity(null)
+                .WithInterest(null)
+                .WithStatus(TaskStatus.Planned)
+                .Build());
+        }
+
+        var cut = ctx.Render<FfTaskListWorkspace>(p => p.Add(x => x.ShowFilters, true));
+        cut.Find("button[aria-label='Сетка']").Click();
+
+        var cols = cut.FindAll(".ff-masonry__col");
+        cols.Should().HaveCount(2);
+        cols[0].QuerySelectorAll(".ff-task-card").Should().HaveCount(1);
+        cols[0].TextContent.Should().Contain("Большая карточка");
+        cols[1].QuerySelectorAll(".ff-task-card").Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void ToastService_UndoableToast_UndoSkipsCommit_AndDismissRunsCommit()
+    {
+        using var toast = new FfToastService();
+        var undone = 0;
+        var committed = 0;
+
+        var id1 = toast.ShowUndoable("Удалено", FfToastSeverity.Info, () => undone++, () => committed++);
+        toast.Toasts.Should().ContainSingle(t => t.DurationMs == 5500 && t.ActionLabel == "Отменить");
+        toast.CancelAndDismiss(id1, toast.Toasts.Single().OnAction);
+        toast.Toasts.Should().BeEmpty();
+        undone.Should().Be(1);
+        committed.Should().Be(0);
+
+        var id2 = toast.ShowUndoable("Удалено", FfToastSeverity.Info, () => undone++, () => committed++);
+        toast.Dismiss(id2);
+        toast.Toasts.Should().BeEmpty();
+        committed.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TaskListWorkspace_UndoCompleteRecurringTask_DoesNotCreateNextCopy()
+    {
+        await using var ctx = CreateContext();
+        var recurring = new TaskItemBuilder()
+            .WithId(350)
+            .WithTitle("Ежедневная привычка")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.AutoFixed)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(recurring);
+
+        var workspace = ctx.Render<FfTaskListWorkspace>(p => p.Add(x => x.ShowFilters, true));
+        var toasts = ctx.Render<FfToastHost>();
+
+        workspace.Find("button[aria-label='Отметить выполненной']").Click();
+        workspace.FindAll(".ff-task-card").Should().BeEmpty();
+        toasts.Find(".ff-toast__progress-bar").Should().NotBeNull();
+
+        toasts.FindAll("button").First(b => b.TextContent.Contains("Отменить")).Click();
+        toasts.FindAll(".ff-toast").Should().BeEmpty();
+
+        workspace.FindAll(".ff-task-card").Should().HaveCount(1);
+        TaskRepo.GetAll().Should().ContainSingle(t => t.Id == 350 && t.Status == TaskStatus.Planned);
+    }
+
+    [Fact]
+    public async Task TaskListWorkspace_DeferredDelete_UndoKeepsTask_AndDismissDeletesIt()
+    {
+        await using var ctx = CreateContext();
+        var task = new TaskItemBuilder()
+            .WithId(360)
+            .WithTitle("На удаление")
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(task);
+
+        var workspace = ctx.Render<FfTaskListWorkspace>(p => p.Add(x => x.ShowFilters, true));
+        var toasts = ctx.Render<FfToastHost>();
+        var toastService = ctx.Services.GetRequiredService<FfToastService>();
+
+        workspace.Find("button[aria-label='Удалить задачу']").Click();
+        workspace.FindAll(".ff-task-card").Should().BeEmpty();
+        TaskRepo.GetById(360).Should().NotBeNull();
+
+        toasts.FindAll("button").First(b => b.TextContent.Contains("Отменить")).Click();
+        workspace.FindAll(".ff-task-card").Should().HaveCount(1);
+        TaskRepo.GetById(360).Should().NotBeNull();
+
+        workspace.Find("button[aria-label='Удалить задачу']").Click();
+        var pendingId = toastService.Toasts.Single().Id;
+        toastService.Dismiss(pendingId);
+
+        TaskRepo.GetById(360).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TaskCard_Conditions_CollapsedWhenSatisfied_AndExpandedImmediatelyWhenBlocking()
+    {
+        await using var ctx = new BunitContext();
+        var cond1 = new ExternalCondition { Id = 1, Name = "Интернет", IsActive = true };
+        var cond2 = new ExternalCondition { Id = 2, Name = "Тишина", IsActive = false };
+
+        var okTask = new TaskItemBuilder().WithId(401).WithTitle("Все условия ок").Build();
+        okTask.Conditions.Add(new TaskCondition { ConditionId = 1, Condition = cond1, RequireActive = true });
+        okTask.Conditions.Add(new TaskCondition { ConditionId = 2, Condition = cond2, RequireActive = false });
+
+        var okCut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, okTask));
+        var summaryBtn = okCut.Find("[data-testid='task-conditions-summary'] button.ff-badge--toggle");
+        summaryBtn.TextContent.Should().Contain("Условия · 2");
+        okCut.FindAll("[data-testid='task-conditions-summary'] .ff-badge--cond-chip").Should().BeEmpty();
+
+        summaryBtn.Click();
+        okCut.FindAll("[data-testid='task-conditions-summary'] .ff-badge--cond-chip").Should().HaveCount(2);
+
+        var blockedTask = new TaskItemBuilder().WithId(402).WithTitle("Заблокировано условием").WithStatus(TaskStatus.Blocked).Build();
+        blockedTask.Conditions.Add(new TaskCondition { ConditionId = 1, Condition = cond1, RequireActive = true });
+        blockedTask.Conditions.Add(new TaskCondition { ConditionId = 2, Condition = cond2, RequireActive = true });
+
+        var blockedCut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, blockedTask));
+        blockedCut.FindAll("[data-testid='task-conditions-blocking'] .ff-badge--cond-chip").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task TaskListWorkspace_PaginationSelect_OpensUpward()
+    {
+        await using var ctx = CreateContext();
+        for (var i = 1; i <= 11; i++)
+        {
+            TaskRepo.Add(new TaskItemBuilder().WithId(500 + i).WithTitle($"Пункт {i}").Build());
+        }
+
+        var cut = ctx.Render<FfTaskListWorkspace>(p => p.Add(x => x.ShowPagination, true));
+        cut.Find("button.ff-dropdown__trigger[aria-label='Задач на странице']").Click();
+        cut.FindAll("[data-testid='task-pagination'] .ff-dropdown__menu.ff-dropdown__menu--up").Should().ContainSingle();
     }
 }

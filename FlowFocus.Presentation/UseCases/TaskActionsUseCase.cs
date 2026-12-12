@@ -15,6 +15,20 @@ public sealed class TaskActionsUseCase(
     IPlannerService plannerService,
     INotificationService notificationService)
 {
+    public int GetUnblockedCount(int taskId) => taskRepo.GetTasksUnblockedBy(taskId).Count;
+
+    public void RevertToIrrelevantWithoutRecurrence(int taskId)
+    {
+        var task = taskRepo.GetById(taskId);
+        if (task is null) return;
+
+        task.Status = TaskStatus.Irrelevant;
+        task.CompletedDate = null;
+        taskRepo.Update(task);
+        plannerService.UpdateBlockedStatuses();
+        notificationService.NotifyTasksChanged();
+    }
+
     public TaskCompletionResult CompleteTask(int taskId)
     {
         var unblockedTaskIds = taskRepo.GetTasksUnblockedBy(taskId).Select(t => t.Id).ToList();

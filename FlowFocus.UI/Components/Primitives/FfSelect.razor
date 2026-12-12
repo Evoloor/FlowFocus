@@ -23,7 +23,7 @@
 
     @if (_open)
     {
-        <div class="ff-dropdown__menu @(AlignRight ? "ff-dropdown__menu--right" : null)"
+        <div class="ff-dropdown__menu @(AlignRight ? "ff-dropdown__menu--right" : null) @(OpenUpward ? "ff-dropdown__menu--up" : null)"
              role="listbox"
              aria-label="@AriaLabel"
              @onkeydown="HandleKeyDown">
@@ -61,6 +61,7 @@
     [Parameter] public FfButtonSize Size { get; set; } = FfButtonSize.Sm;
     [Parameter] public bool FullWidth { get; set; }
     [Parameter] public bool AlignRight { get; set; }
+    [Parameter] public bool OpenUpward { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Style { get; set; }
 

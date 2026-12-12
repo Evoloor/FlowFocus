@@ -17,6 +17,7 @@
                 <input id="ff-task-title"
                        class="ff-input"
                        type="text"
+                       maxlength="200"
                        placeholder="Что нужно сделать?"
                        value="@_editor.Task.Title"
                        @oninput="HandleTitleInput" />
@@ -133,6 +134,7 @@
                 <label class="ff-field__label" for="ff-task-desc">Описание</label>
                 <textarea id="ff-task-desc"
                           class="ff-textarea"
+                          maxlength="2000"
                           placeholder="Контекст, ссылки, заметки..."
                           @onchange="e => _editor.Task.Description = e.Value?.ToString()">@_editor.Task.Description</textarea>
             </div>

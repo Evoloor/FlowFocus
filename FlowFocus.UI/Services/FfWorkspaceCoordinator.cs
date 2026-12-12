@@ -24,6 +24,8 @@ public sealed record FfConfirmRequest(
 public sealed class FfWorkspaceCoordinator
 {
     private TaskCompletionSource<bool>? _pendingConfirm;
+    private readonly HashSet<int> _pendingHiddenTaskIds = [];
+    private readonly HashSet<int> _pendingCompletedTaskIds = [];
 
     public event Action? StateChanged;
 
@@ -79,6 +81,41 @@ public sealed class FfWorkspaceCoordinator
     public void ResetOverdueSnooze()
     {
         OverdueSnoozed = false;
+    }
+
+    public bool IsPendingHidden(int taskId) => _pendingHiddenTaskIds.Contains(taskId);
+    public bool IsPendingCompleted(int taskId) => _pendingCompletedTaskIds.Contains(taskId);
+
+    public void MarkPendingHidden(int taskId)
+    {
+        if (_pendingHiddenTaskIds.Add(taskId))
+        {
+            StateChanged?.Invoke();
+        }
+    }
+
+    public void ClearPendingHidden(int taskId)
+    {
+        if (_pendingHiddenTaskIds.Remove(taskId))
+        {
+            StateChanged?.Invoke();
+        }
+    }
+
+    public void MarkPendingCompleted(int taskId)
+    {
+        if (_pendingCompletedTaskIds.Add(taskId))
+        {
+            StateChanged?.Invoke();
+        }
+    }
+
+    public void ClearPendingCompleted(int taskId)
+    {
+        if (_pendingCompletedTaskIds.Remove(taskId))
+        {
+            StateChanged?.Invoke();
+        }
     }
 
     public void OpenUnblockedPanel(IReadOnlyList<TaskItem> tasks)

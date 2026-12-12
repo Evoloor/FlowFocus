@@ -12,6 +12,7 @@
     <div style="display: flex; gap: 8px; align-items: center;">
         <input class="ff-input ff-input--sm"
                type="text"
+               maxlength="200"
                value="@_newTitle"
                placeholder="Быстро добавить подзадачу..."
                aria-label="Название новой подзадачи"
@@ -79,6 +80,7 @@
                                 <label class="ff-field__label">Название *</label>
                                 <input class="ff-input ff-input--sm"
                                        type="text"
+                                       maxlength="200"
                                        value="@SubtaskEditor.Subtask.Title"
                                        @oninput="e => SubtaskEditor.Subtask.Title = e.Value?.ToString() ?? string.Empty" />
                             </div>
@@ -86,6 +88,7 @@
                             <div class="ff-field">
                                 <label class="ff-field__label">Описание</label>
                                 <textarea class="ff-textarea"
+                                          maxlength="1000"
                                           style="min-height: 60px;"
                                           @onchange="e => SubtaskEditor.Subtask.Description = e.Value?.ToString()">@SubtaskEditor.Subtask.Description</textarea>
                             </div>

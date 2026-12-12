@@ -58,5 +58,7 @@ public enum FfIconName
     XCircle,
     Menu,
     PanelLeftClose,
-    PanelLeftOpen
+    PanelLeftOpen,
+    Volume2,
+    VolumeX
 }
