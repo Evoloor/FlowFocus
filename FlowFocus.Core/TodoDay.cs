@@ -8,6 +8,7 @@ namespace FlowFocus.Core;
 public readonly struct TodoDay(DateTime date) : IComparable<TodoDay>, IEquatable<TodoDay>
 {
     private static int _dayStartHour = 5;
+    private static readonly AsyncLocal<int?> _scopedDayStartHour = new();
     private static TimeProvider _timeProvider = TimeProvider.System;
 
     /// <summary>
@@ -15,6 +16,21 @@ public readonly struct TodoDay(DateTime date) : IComparable<TodoDay>, IEquatable
     /// и при изменении настройки пользователем.
     /// </summary>
     public static void Configure(int dayStartHour) => _dayStartHour = dayStartHour;
+
+    /// <summary>
+    /// Временно переопределить время начала дня в рамках текущего async-контекста (для многопользовательского режима).
+    /// </summary>
+    public static IDisposable BeginDayStartHourScope(int dayStartHour)
+    {
+        var previous = _scopedDayStartHour.Value;
+        _scopedDayStartHour.Value = dayStartHour;
+        return new DayStartHourScope(previous);
+    }
+
+    private sealed class DayStartHourScope(int? previous) : IDisposable
+    {
+        public void Dispose() => _scopedDayStartHour.Value = previous;
+    }
 
     /// <summary>
     /// Установить провайдер времени (для тестирования или переопределения)
@@ -26,7 +42,8 @@ public readonly struct TodoDay(DateTime date) : IComparable<TodoDay>, IEquatable
     {
         var provider = timeProvider ?? _timeProvider;
         var now = provider.GetLocalNow().DateTime;
-        return now.Hour < _dayStartHour
+        var startHour = _scopedDayStartHour.Value ?? _dayStartHour;
+        return now.Hour < startHour
             ? new(now.Date.AddDays(-1))
             : new(now.Date);
     }

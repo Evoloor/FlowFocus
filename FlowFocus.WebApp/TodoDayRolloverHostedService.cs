@@ -1,15 +1,23 @@
+using System.Collections.Concurrent;
 using FlowFocus.Core;
+using FlowFocus.Core.Services;
+using FlowFocus.Data;
+using FlowFocus.Data.Auth;
+using FlowFocus.Data.Repositories;
+using Microsoft.EntityFrameworkCore;
 
 namespace FlowFocus.WebApp;
 
 /// <summary>
-/// Фоновый сервис, запускающий актуализацию приоритетов при наступлении нового логического дня (<see cref="TodoDay"/>).
+/// Фоновый сервис, запускающий актуализацию приоритетов при наступлении нового логического дня (<see cref="TodoDay"/>)
+/// для каждой персональной БД пользователя.
 /// </summary>
 public sealed class TodoDayRolloverHostedService(
-    IServiceScopeFactory scopeFactory,
+    IUserDatabasePathProvider pathProvider,
+    UserDatabaseInitializer databaseInitializer,
     ILogger<TodoDayRolloverHostedService> logger) : BackgroundService
 {
-    private TodoDay _lastActualizedDay = TodoDay.Today;
+    private readonly ConcurrentDictionary<string, TodoDay> _lastActualizedByDb = new(StringComparer.OrdinalIgnoreCase);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -17,26 +25,48 @@ public sealed class TodoDayRolloverHostedService(
 
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            var currentDay = TodoDay.Today;
-            if (currentDay == _lastActualizedDay)
+            foreach (var dbPath in pathProvider.GetAllDatabasePaths())
             {
-                continue;
-            }
+                if (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
 
-            try
-            {
-                using var scope = scopeFactory.CreateScope();
-                var plannerService = scope.ServiceProvider.GetRequiredService<IPlannerService>();
-                plannerService.ActualizePriorities();
-                _lastActualizedDay = currentDay;
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Ошибка при актуализации приоритетов на новый Todo-день {TodoDay}", currentDay);
+                try
+                {
+                    databaseInitializer.EnsureInitialized(dbPath);
+
+                    var options = new DbContextOptionsBuilder<StorageContext>()
+                        .UseSqlite($"Data Source={dbPath}")
+                        .Options;
+
+                    using var context = new StorageContext(options);
+                    var dayStartHour = context.Settings.AsNoTracking()
+                        .Select(s => (int?)s.DayStartHour)
+                        .FirstOrDefault() ?? 5;
+
+                    using var dayScope = TodoDay.BeginDayStartHourScope(dayStartHour);
+                    var currentDay = TodoDay.Today;
+
+                    if (_lastActualizedByDb.TryGetValue(dbPath, out var lastDay) && lastDay == currentDay)
+                    {
+                        continue;
+                    }
+
+                    var taskRepo = new TaskRepository(context, new NotificationService());
+                    var plannerService = new PlannerService(taskRepo);
+                    plannerService.ActualizePriorities();
+
+                    _lastActualizedByDb[dbPath] = currentDay;
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Ошибка при актуализации приоритетов на новый Todo-день для БД {DbPath}", dbPath);
+                }
             }
         }
     }
