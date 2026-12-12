@@ -71,6 +71,29 @@ public class TaskListStateTests : IntegrationTestBase
     }
 
     [Fact]
+    public void SetOnlyFavorites_FiltersFavoriteTasksAndUpdatesHasActiveFilters()
+    {
+        var fav = new TaskItemBuilder().WithId(301).WithTitle("Избранная").WithFavorite(true).WithStatus(TaskStatus.Planned).Build();
+        var normal = new TaskItemBuilder().WithId(302).WithTitle("Обычная").WithFavorite(false).WithStatus(TaskStatus.Planned).Build();
+        TaskRepo.Add(fav);
+        TaskRepo.Add(normal);
+
+        using var provider = BuildProvider();
+        using var sut = CreateState(provider);
+        sut.Configure(defaultFilter: null, customTaskSource: null, showFilters: true, showPagination: true);
+
+        sut.DisplayedTasks.Select(t => t.Id).Should().BeEquivalentTo([301, 302]);
+
+        sut.SetOnlyFavorites(true);
+        sut.HasActiveFilters.Should().BeTrue();
+        sut.DisplayedTasks.Select(t => t.Id).Should().Equal(301);
+
+        sut.SetOnlyFavorites(false);
+        sut.HasActiveFilters.Should().BeFalse();
+        sut.DisplayedTasks.Select(t => t.Id).Should().BeEquivalentTo([301, 302]);
+    }
+
+    [Fact]
     public void CustomTaskSource_FiltersSortsAndClampsPage()
     {
         var t1 = new TaskItemBuilder().WithId(201).WithTitle("Задача 1").WithComplexity(30).WithStatus(TaskStatus.Planned).Build();

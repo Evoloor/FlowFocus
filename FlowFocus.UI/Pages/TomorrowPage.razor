@@ -1,0 +1,19 @@
+@page "/tomorrow"
+
+<PageTitle>Завтра — FlowFocus</PageTitle>
+
+<FfTaskListWorkspace DefaultFilter="@_tomorrowFilter"
+                     PageTitleText="Завтра"
+                     PageSubtitleText="@TodoDay.Today.Tomorrow.ToDateTime().ToString("dd MMMM, dddd", new CultureInfo("ru-RU"))"
+                     ContextDay="@TodoDay.Today.Tomorrow"
+                     ShowFilters="false"
+                     ShowInactiveToggle="false"
+                     ShowPagination="false"
+                     ShowQuickAdd="true"
+                     ShowDailyBudget="true"
+                     EmptyTitle="На завтра ничего не запланировано"
+                     EmptyDescription="Запустите пересчёт или назначьте дату задачи вручную." />
+
+@code {
+    private static readonly TaskListFilter _tomorrowFilter = new() { Type = TaskListFilterType.Tomorrow };
+}

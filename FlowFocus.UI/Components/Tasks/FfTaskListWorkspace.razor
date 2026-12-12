@@ -1,0 +1,367 @@
+@namespace FlowFocus.UI.Components.Tasks
+@inject IPresentationStateFactory StateFactory
+@inject ShellState ShellState
+@inject TaskActionsUseCase TaskActions
+@inject FfWorkspaceCoordinator Coordinator
+@inject FfToastService ToastService
+@implements IDisposable
+
+<div style="display: flex; flex-direction: column; gap: 14px;">
+    @if (!string.IsNullOrEmpty(PageTitleText))
+    {
+        <header class="ff-page-header" style="align-items: center;">
+            <div>
+                <h1 class="ff-page-header__title">@PageTitleText</h1>
+                @if (!string.IsNullOrEmpty(PageSubtitleText))
+                {
+                    <p class="ff-page-header__subtitle">@PageSubtitleText</p>
+                }
+            </div>
+
+            @if (ShowDailyBudget && _state.DisplayedTasks.Count > 0)
+            {
+                @RenderInlineBudgetPills()
+            }
+        </header>
+    }
+    else if (ShowDailyBudget && _state.DisplayedTasks.Count > 0)
+    {
+        @RenderInlineBudgetPills()
+    }
+
+    @if (TopBanner is not null)
+    {
+        @TopBanner
+    }
+
+    <div class="ff-glass-group ff-command-deck">
+        @if (ShowQuickAdd)
+        {
+            <FfQuickAddBar Embedded="true" />
+        }
+
+        <FfTaskListToolbar State="_state"
+                           Embedded="ShowQuickAdd"
+                           ShowFilters="ShowFilters"
+                           ShowInactiveToggle="ShowInactiveToggle"
+                           ShowSortDropdown="ShowSortDropdown"
+                           OnResetFilters="ResetFilters"
+                           OnUiChanged="StateHasChanged" />
+    </div>
+
+    @if (_state.DisplayedTasks.Count == 0)
+    {
+        @if (_state.HasActiveFilters)
+        {
+            <FfEmptyState Icon="FfIconName.Search"
+                          Title="По активным фильтрам ничего не найдено"
+                          Description="Попробуйте изменить поисковый запрос, статусы или фильтры тегов и условий."
+                          ShowResetFilters="true"
+                          OnResetFilters="ResetFilters" />
+        }
+        else
+        {
+            <FfEmptyState Icon="FfIconName.Inbox"
+                          Title="@EmptyTitle"
+                          Description="@EmptyDescription">
+                <ActionContent>
+                    <FfButton Variant="FfButtonVariant.Primary"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.Plus"
+                              OnClick="() => Coordinator.OpenCreateTask()">
+                        Создать задачу
+                    </FfButton>
+                </ActionContent>
+            </FfEmptyState>
+        }
+    }
+    else
+    {
+        var hideTitles = ShellState.Settings?.HideTaskTitlesDefault ?? false;
+
+        @if (_state.DisplayMode == DisplayMode.Grid)
+        {
+            var (col0, col1) = DistributeShortestColumn(_state.DisplayedTasks);
+            <div class="ff-masonry">
+                <div class="ff-masonry__col">
+                    @foreach (var task in col0)
+                    {
+                        @RenderTaskCard(task, FfTaskCardViewMode.Full, hideTitles)
+                    }
+                </div>
+                <div class="ff-masonry__col">
+                    @foreach (var task in col1)
+                    {
+                        @RenderTaskCard(task, FfTaskCardViewMode.Full, hideTitles)
+                    }
+                </div>
+            </div>
+        }
+        else
+        {
+            var containerClass = _state.DisplayMode == DisplayMode.Compact
+                ? "ff-task-compact-list"
+                : "ff-task-list";
+            var viewMode = _state.DisplayMode == DisplayMode.Compact
+                ? FfTaskCardViewMode.Compact
+                : FfTaskCardViewMode.Full;
+
+            <div class="@containerClass">
+                @foreach (var task in _state.DisplayedTasks)
+                {
+                    @RenderTaskCard(task, viewMode, hideTitles)
+                }
+            </div>
+        }
+
+        @if (ShowPagination && _state.TotalPages > 1)
+        {
+            <div class="ff-pagination">
+                <span class="ff-tabular">
+                    Показано @_state.DisplayedTasks.Count из @_state.TotalCount · Страница @_state.CurrentPage из @_state.TotalPages
+                </span>
+
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <FfButton Variant="FfButtonVariant.Secondary"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.ChevronLeft"
+                              Disabled="@(_state.CurrentPage <= 1)"
+                              AriaLabel="Предыдущая страница"
+                              OnClick="() => _state.SetPage(_state.CurrentPage - 1)" />
+                    <FfButton Variant="FfButtonVariant.Secondary"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.ChevronRight"
+                              Disabled="@(_state.CurrentPage >= _state.TotalPages)"
+                              AriaLabel="Следующая страница"
+                              OnClick="() => _state.SetPage(_state.CurrentPage + 1)" />
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public TaskListFilter? DefaultFilter { get; set; }
+    [Parameter] public string? PageTitleText { get; set; }
+    [Parameter] public string? PageSubtitleText { get; set; }
+    [Parameter] public RenderFragment? TopBanner { get; set; }
+    [Parameter] public TodoDay? ContextDay { get; set; }
+    [Parameter] public bool ShowFilters { get; set; } = true;
+    [Parameter] public bool ShowInactiveToggle { get; set; }
+    [Parameter] public bool ShowSortDropdown { get; set; } = true;
+    [Parameter] public bool ShowPagination { get; set; } = true;
+    [Parameter] public bool ShowQuickAdd { get; set; } = true;
+    [Parameter] public bool ShowDailyBudget { get; set; }
+    [Parameter] public string EmptyTitle { get; set; } = "Задач пока нет";
+    [Parameter] public string EmptyDescription { get; set; } = "Добавьте первую задачу через быстрый ввод выше или откройте инспектор.";
+
+    private TaskListState _state = default!;
+    private bool _initialized;
+
+    protected override void OnInitialized()
+    {
+        _state = StateFactory.CreateTaskListState();
+        _state.StateChanged += OnStateChanged;
+        ShellState.SettingsChanged += OnSettingsChanged;
+        _initialized = true;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!_initialized) return;
+        _state.Configure(DefaultFilter, customTaskSource: null, showFilters: ShowFilters, showPagination: ShowPagination);
+        _state.FlushPendingRefresh();
+    }
+
+    private RenderFragment RenderTaskCard(TaskItem task, FfTaskCardViewMode viewMode, bool hideTitles) => __builder =>
+    {
+        <FfTaskCard @key="task.Id"
+                    Task="task"
+                    ViewMode="viewMode"
+                    HideTaskTitlesDefault="hideTitles"
+                    ReferenceDay="TodoDay.Today"
+                    ContextDay="ContextDay"
+                    OnToggleComplete="HandleToggleComplete"
+                    OnToggleFavorite="HandleToggleFavorite"
+                    OnEdit="t => Coordinator.OpenEditTask(t)"
+                    OnMakeIrrelevant="HandleMakeIrrelevantAsync"
+                    OnRestore="HandleRestore"
+                    OnDelete="HandleDeleteAsync"
+                    OnToggleSubtaskComplete="HandleToggleSubtaskComplete" />
+    };
+
+    private static (List<TaskItem> Col0, List<TaskItem> Col1) DistributeShortestColumn(IReadOnlyList<TaskItem> tasks)
+    {
+        List<TaskItem> col0 = [];
+        List<TaskItem> col1 = [];
+        var w0 = 0;
+        var w1 = 0;
+
+        foreach (var t in tasks)
+        {
+            var weight = EstimateCardWeight(t);
+            if (w0 <= w1)
+            {
+                col0.Add(t);
+                w0 += weight;
+            }
+            else
+            {
+                col1.Add(t);
+                w1 += weight;
+            }
+        }
+
+        return (col0, col1);
+    }
+
+    private static int EstimateCardWeight(TaskItem t)
+    {
+        var w = 3; // Header + base padding
+        if (!string.IsNullOrWhiteSpace(t.Description)) w += 2;
+        if (t.PriorityEscalations.Any(e => !e.IsApplied)) w += 1;
+        if (t.Conditions.Count > 0) w += 1;
+        if (t.Tags.Count > 0) w += 1;
+        if (t.TotalEstimatedMinutes > 0 || t.TotalComplexity > 0 || t.Interest.HasValue || t.Relations.Count > 0 || t.InverseRelations.Count > 0) w += 2;
+        if (t.Subtasks.Count > 0) w += 1;
+        return w;
+    }
+
+    private void OnStateChanged()
+    {
+        _ = InvokeAsync(() =>
+        {
+            _state.FlushPendingRefresh();
+            StateHasChanged();
+        });
+    }
+
+    private void OnSettingsChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleToggleComplete(TaskItem task)
+    {
+        if (task.Status == TaskStatus.Completed)
+        {
+            TaskActions.ReopenTask(task.Id);
+            ToastService.ShowInfo("Задача возвращена в план");
+            return;
+        }
+
+        var result = TaskActions.CompleteTask(task.Id);
+        if (result.UnblockedTasks.Count > 0)
+        {
+            var count = result.UnblockedTasks.Count;
+            ToastService.ShowActionable(
+                $"Задача выполнена! Разблокировано задач: {count}",
+                FfToastSeverity.Success,
+                "Настроить",
+                () => Coordinator.OpenUnblockedPanel(result.UnblockedTasks),
+                "Пропустить",
+                () => { });
+        }
+        else
+        {
+            ToastService.ShowSuccess("Задача выполнена");
+        }
+    }
+
+    private void HandleToggleFavorite(TaskItem task)
+    {
+        TaskActions.ToggleFavorite(task);
+    }
+
+    private void HandleToggleSubtaskComplete(SubtaskItem subtask)
+    {
+        var targetCompleted = subtask.Status != TaskStatus.Completed;
+        TaskActions.ToggleSubtaskStatus(subtask, targetCompleted);
+    }
+
+    private async Task HandleMakeIrrelevantAsync(TaskItem task)
+    {
+        var confirmed = await Coordinator.RequestConfirmAsync(
+            "Сделать задачу неактуальной?",
+            $"Задача «{task.Title}» будет скрыта из активного планирования. При необходимости её можно вернуть позже.",
+            confirmLabel: "В неактуальные",
+            cancelLabel: "Отмена");
+
+        if (!confirmed) return;
+
+        TaskActions.MarkIrrelevant(task.Id);
+        ToastService.ShowInfo("Задача отмечена как неактуальная");
+    }
+
+    private void HandleRestore(TaskItem task)
+    {
+        TaskActions.RestoreFromIrrelevant(task.Id);
+        ToastService.ShowSuccess("Задача возвращена из неактуальных");
+    }
+
+    private async Task HandleDeleteAsync(TaskItem task)
+    {
+        var confirmed = await Coordinator.RequestConfirmAsync(
+            "Удалить задачу?",
+            $"Задача «{task.Title}» будет удалена безвозвратно.",
+            confirmLabel: "Удалить",
+            cancelLabel: "Отмена",
+            isDanger: true);
+
+        if (!confirmed) return;
+
+        TaskActions.DeleteTask(task.Id);
+        ToastService.ShowInfo("Задача удалена");
+    }
+
+    private void ResetFilters()
+    {
+        _state.SetSearchQuery(string.Empty);
+        _state.SetDateRange(null);
+        _state.SetSelectedStatuses([TaskStatus.Planned, TaskStatus.NotConfigured, TaskStatus.Blocked]);
+        _state.SetDurationFilter(DurationFilter.All);
+        _state.SetSelectedTagIds([]);
+        _state.SetSelectedConditionIds([]);
+        _state.SetHideWithDates(false);
+        _state.SetOnlyFavorites(false);
+        _state.SetShowInactive(false);
+    }
+
+    private RenderFragment RenderInlineBudgetPills() => __builder =>
+    {
+        var active = _state.DisplayedTasks.Where(t => t.Status != TaskStatus.Irrelevant).ToList();
+        var count = active.Count;
+        var totalMinutes = active.Sum(t => t.TotalEstimatedMinutes);
+        var totalComplexity = active.Sum(t => t.TotalComplexity);
+        var settings = ShellState.Settings;
+
+        var countLimit = settings?.DailyTaskLimit;
+        var timeLimit = settings?.DailyTimeLimit;
+        var compLimit = settings?.DailyComplexityLimit;
+
+        <div class="ff-header-budget">
+            <span class="ff-budget-pill @(countLimit.HasValue && count > countLimit.Value ? "is-over" : null)">
+                <span>Задач</span>
+                <strong>@count@(countLimit.HasValue ? $" / {countLimit.Value}" : "")</strong>
+            </span>
+            <span class="ff-budget-pill @(timeLimit.HasValue && totalMinutes > timeLimit.Value ? "is-over" : null)">
+                <FfIcon Name="FfIconName.Clock" Size="12" />
+                <strong>@DurationFormatHelper.FormatMinutes(totalMinutes)@(timeLimit.HasValue ? $" / {DurationFormatHelper.FormatMinutes(timeLimit.Value)}" : "")</strong>
+            </span>
+            <span class="ff-budget-pill @(compLimit.HasValue && totalComplexity > compLimit.Value ? "is-over" : null)">
+                <FfIcon Name="FfIconName.Gauge" Size="12" />
+                <strong>@totalComplexity@(compLimit.HasValue ? $" / {compLimit.Value}" : "")</strong>
+            </span>
+        </div>
+    };
+
+    public void Dispose()
+    {
+        if (_initialized)
+        {
+            _state.StateChanged -= OnStateChanged;
+            _state.Dispose();
+        }
+        ShellState.SettingsChanged -= OnSettingsChanged;
+    }
+}

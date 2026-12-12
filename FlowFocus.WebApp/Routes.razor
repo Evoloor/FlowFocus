@@ -1,19 +1,19 @@
 ﻿@code {
     private static readonly System.Reflection.Assembly[] AdditionalAssemblies =
     [
-        typeof(MainLayout).Assembly
+        typeof(FfMainLayout).Assembly
     ];
 }
 
 <Router AppAssembly="@AppAssembly.Value" AdditionalAssemblies="@AdditionalAssemblies">
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        <RouteView RouteData="routeData" DefaultLayout="typeof(FfMainLayout)" />
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
     <NotFound>
-        <PageTitle>Not found</PageTitle>
-        <LayoutView Layout="typeof(MainLayout)">
-            <p role="alert">Sorry, there's nothing at this address.</p>
+        <PageTitle>Страница не найдена</PageTitle>
+        <LayoutView Layout="typeof(FfMainLayout)">
+            <p role="alert">По этому адресу ничего не найдено.</p>
         </LayoutView>
     </NotFound>
 </Router>

@@ -1,0 +1,106 @@
+@namespace FlowFocus.UI.Components.Dashboard
+
+<div class="ff-dash-grid-2">
+    <section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 14px;" data-testid="deep-stats-card">
+        <h3 style="margin: 0; font-size: var(--ff-text-base); font-weight: 700;">Глубокая статистика выборки</h3>
+
+        <div class="ff-stats-table">
+            <div class="ff-stat-tile">
+                <span class="ff-stat-tile__label">Задач в выборке</span>
+                <span class="ff-stat-tile__value">@Metrics.FilteredCount</span>
+            </div>
+
+            <div class="ff-stat-tile" title="@($"{Metrics.FilteredTotalTimeMinutes} мин")">
+                <span class="ff-stat-tile__label">Время (сумма)</span>
+                <span class="ff-stat-tile__value">@DurationFormatHelper.FormatMinutes(Metrics.FilteredTotalTimeMinutes)</span>
+            </div>
+
+            <div class="ff-stat-tile" title="@(Metrics.FilteredAvgTimeMinutes.HasValue ? $"{Math.Round(Metrics.FilteredAvgTimeMinutes.Value)} мин" : null)">
+                <span class="ff-stat-tile__label">Время (сред. / мин–макс)</span>
+                <span class="ff-stat-tile__value">
+                    @(Metrics.FilteredAvgTimeMinutes.HasValue ? DurationFormatHelper.FormatMinutes(Metrics.FilteredAvgTimeMinutes.Value) : "—")
+                </span>
+                @if (Metrics.FilteredMinTimeMinutes.HasValue && Metrics.FilteredMaxTimeMinutes.HasValue)
+                {
+                    <span class="ff-stat-tile__label">
+                        @DurationFormatHelper.FormatMinutes(Metrics.FilteredMinTimeMinutes.Value) – @DurationFormatHelper.FormatMinutes(Metrics.FilteredMaxTimeMinutes.Value)
+                    </span>
+                }
+            </div>
+
+            <div class="ff-stat-tile">
+                <span class="ff-stat-tile__label">Сложность (сред. / мин–макс)</span>
+                <span class="ff-stat-tile__value">
+                    @(Metrics.FilteredAvgComplexity.HasValue ? Metrics.FilteredAvgComplexity.Value.ToString("F1", CultureInfo.InvariantCulture) : "—")
+                </span>
+                @if (Metrics.FilteredMinComplexity.HasValue && Metrics.FilteredMaxComplexity.HasValue)
+                {
+                    <span class="ff-stat-tile__label">@Metrics.FilteredMinComplexity – @Metrics.FilteredMaxComplexity</span>
+                }
+            </div>
+
+            <div class="ff-stat-tile">
+                <span class="ff-stat-tile__label">Интерес (сред. / мин–макс)</span>
+                <span class="ff-stat-tile__value">
+                    @(Metrics.FilteredAvgInterest.HasValue ? Metrics.FilteredAvgInterest.Value.ToString("F1", CultureInfo.InvariantCulture) : "—")
+                </span>
+                @if (Metrics.FilteredMinInterest.HasValue && Metrics.FilteredMaxInterest.HasValue)
+                {
+                    <span class="ff-stat-tile__label">@Metrics.FilteredMinInterest – @Metrics.FilteredMaxInterest</span>
+                }
+            </div>
+
+            <div class="ff-stat-tile">
+                <span class="ff-stat-tile__label">Приоритет (сред.)</span>
+                <span class="ff-stat-tile__value" style="font-size: var(--ff-text-sm);">
+                    @(Metrics.FilteredAvgPriority ?? "—")
+                </span>
+                @if (!string.IsNullOrEmpty(Metrics.FilteredMinPriority) || !string.IsNullOrEmpty(Metrics.FilteredMaxPriority))
+                {
+                    <span class="ff-stat-tile__label">
+                        @(Metrics.FilteredMinPriority ?? "—") .. @(Metrics.FilteredMaxPriority ?? "—")
+                    </span>
+                }
+            </div>
+        </div>
+    </section>
+
+    <section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 14px;" data-testid="records-card">
+        <h3 style="margin: 0; font-size: var(--ff-text-base); font-weight: 700;">Рекорды</h3>
+
+        @{
+            var orderedRecords = Metrics.Records
+                .OrderByDescending(r => r.Date ?? DateTime.MinValue)
+                .ToList();
+        }
+
+        @if (orderedRecords.Count == 0)
+        {
+            <FfEmptyState Icon="FfIconName.Flame" Title="Рекорды ещё не зафиксированы" />
+        }
+        else
+        {
+            <div class="ff-records-list">
+                @foreach (var rec in orderedRecords)
+                {
+                    <div class="ff-record-item">
+                        <div style="min-width: 0;">
+                            <div style="font-weight: 600;">@rec.Title</div>
+                            @if (rec.Date.HasValue)
+                            {
+                                <div style="color: var(--ff-text-muted); font-size: 11px;">
+                                    @rec.Date.Value.ToString("dd.MM.yyyy")
+                                </div>
+                            }
+                        </div>
+                        <span class="ff-badge ff-tabular">@rec.Value</span>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter] public DashboardMetricsDto Metrics { get; set; } = new();
+}

@@ -1,0 +1,191 @@
+@namespace FlowFocus.UI.Components.Editor
+
+<section class="ff-editor-section">
+    <div class="ff-editor-section__head">
+        <h3 class="ff-editor-section__title">
+            <FfIcon Name="FfIconName.Repeat" Size="15" />
+            <span>Повторение</span>
+        </h3>
+
+        <label class="ff-switch">
+            <input type="checkbox"
+                   checked="@Editor.Task.IsRecurring"
+                   @onchange="HandleRecurringToggleAsync" />
+            <span>@(Editor.Task.IsRecurring ? "Включено" : "Выключено")</span>
+        </label>
+    </div>
+
+    @if (Editor.Task.IsRecurring)
+    {
+        <div class="ff-segmented" role="group" aria-label="Режим повторения">
+            <button type="button"
+                    class="ff-segmented__btn @(_draft.Choice == RecurrenceChoice.EveryN ? "is-active" : null)"
+                    @onclick="() => SelectChoiceAsync(RecurrenceChoice.EveryN)">
+                Каждые N
+            </button>
+            <button type="button"
+                    class="ff-segmented__btn @(_draft.Choice == RecurrenceChoice.Weekly ? "is-active" : null)"
+                    @onclick="() => SelectChoiceAsync(RecurrenceChoice.Weekly)">
+                По дням недели
+            </button>
+            <button type="button"
+                    class="ff-segmented__btn @(_draft.Choice == RecurrenceChoice.DayOfYear ? "is-active" : null)"
+                    @onclick="() => SelectChoiceAsync(RecurrenceChoice.DayOfYear)">
+                Ежегодно (дата)
+            </button>
+        </div>
+
+        @if (_draft.Choice == RecurrenceChoice.EveryN)
+        {
+            <div class="ff-form-grid-2">
+                <div class="ff-field">
+                    <label class="ff-field__label">Интервал (1–1000)</label>
+                    <input class="ff-input ff-input--sm"
+                           type="number"
+                           min="1"
+                           max="1000"
+                           value="@(_draft.Interval ?? 1)"
+                           @onchange="HandleIntervalChangeAsync" />
+                </div>
+
+                <div class="ff-field">
+                    <span class="ff-field__label">Единица</span>
+                    <FfSelect TValue="RecurrenceUnit"
+                              Options="UnitOptions"
+                              Value="@_draft.Unit"
+                              ValueChanged="HandleUnitSelectedAsync"
+                              AriaLabel="Единица повтора"
+                              FullWidth="true" />
+                </div>
+            </div>
+        }
+        else if (_draft.Choice == RecurrenceChoice.Weekly)
+        {
+            <div class="ff-chip-group">
+                @foreach (var wd in RecurrenceEditorModule.WeekDays)
+                {
+                    var selected = RecurrenceEditorModule.IsWeekDaySelected(Editor.Task, wd.Value);
+                    <button type="button"
+                            class="ff-filter-chip @(selected ? "is-active" : null)"
+                            @onclick="() => ToggleWeekDayAsync(wd.Value, !selected)">
+                        @wd.Name
+                    </button>
+                }
+            </div>
+        }
+        else if (_draft.Choice == RecurrenceChoice.DayOfYear)
+        {
+            var maxDays = RecurrenceEditorModule.MaxDaysInMonth(_draft.DoyMonth);
+            <div class="ff-form-grid-2">
+                <div class="ff-field">
+                    <span class="ff-field__label">Месяц</span>
+                    <FfSelect TValue="int"
+                              Options="MonthOptions"
+                              Value="@_draft.DoyMonth"
+                              ValueChanged="HandleDoyMonthSelectedAsync"
+                              AriaLabel="Месяц повтора"
+                              FullWidth="true" />
+                </div>
+
+                <div class="ff-field">
+                    <label class="ff-field__label">День (1–@maxDays)</label>
+                    <input class="ff-input ff-input--sm"
+                           type="number"
+                           min="1"
+                           max="@maxDays"
+                           value="@_draft.DoyDay"
+                           @onchange="HandleDoyDayChangeAsync" />
+                </div>
+            </div>
+        }
+
+        <div class="ff-alert ff-alert--info">
+            <div><strong>Расписание:</strong> @RecurrenceEditorModule.FormatSummary(Editor.Task, _draft.Choice, _draft.Unit, _draft.Interval, _draft.DoyMonth, _draft.DoyDay)</div>
+            <div class="ff-field__hint" style="margin-top: 4px;">
+                Повтор использует фиксированную авто-дату (вместо гибкой). Ежегодные эскалации доступны только в режиме «Ежегодно (дата)».
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public TaskEditorState Editor { get; set; } = default!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private RecurrenceDraftState _draft = new(false, RecurrenceChoice.EveryN, RecurrenceUnit.Days, 1, 1, 1);
+
+    protected override void OnParametersSet()
+    {
+        _draft = RecurrenceEditorModule.ReadFromTask(Editor.Task);
+    }
+
+    private async Task HandleRecurringToggleAsync(ChangeEventArgs e)
+    {
+        var enabled = e.Value is bool b && b;
+        Editor.SetRecurring(enabled);
+        if (enabled)
+        {
+            RecurrenceEditorModule.SetIsRecurring(Editor.Task, true);
+        }
+        _draft = RecurrenceEditorModule.ReadFromTask(Editor.Task);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task SelectChoiceAsync(RecurrenceChoice choice)
+    {
+        _draft = RecurrenceEditorModule.ApplyChoice(
+            Editor.Task,
+            choice,
+            _draft.Unit,
+            _draft.Interval,
+            _draft.DoyMonth,
+            _draft.DoyDay);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task HandleIntervalChangeAsync(ChangeEventArgs e)
+    {
+        var interval = int.TryParse(e.Value?.ToString(), out var v) ? Math.Clamp(v, 1, 1000) : 1;
+        var applied = RecurrenceEditorModule.ApplyEveryN(Editor.Task, _draft.Unit, interval);
+        _draft = _draft with { Interval = applied };
+        await OnChanged.InvokeAsync();
+    }
+
+    private static readonly IReadOnlyList<FfSelect<RecurrenceUnit>.SelectOption> UnitOptions =
+    [
+        new(RecurrenceUnit.Days, "Дней"),
+        new(RecurrenceUnit.Months, "Месяцев"),
+        new(RecurrenceUnit.Years, "Лет")
+    ];
+
+    private static readonly IReadOnlyList<FfSelect<int>.SelectOption> MonthOptions =
+        RecurrenceEditorModule.Months.Select(m => new FfSelect<int>.SelectOption(m.Number, m.Name)).ToList();
+
+    private async Task HandleUnitSelectedAsync(RecurrenceUnit unit)
+    {
+        var applied = RecurrenceEditorModule.ApplyEveryN(Editor.Task, unit, _draft.Interval);
+        _draft = _draft with { Unit = unit, Interval = applied };
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task ToggleWeekDayAsync(int dayValue, bool selected)
+    {
+        RecurrenceEditorModule.ToggleWeekDay(Editor.Task, dayValue, selected);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task HandleDoyMonthSelectedAsync(int month)
+    {
+        var (normMonth, normDay) = RecurrenceEditorModule.ApplyDayOfYear(Editor.Task, month, _draft.DoyDay);
+        _draft = _draft with { DoyMonth = normMonth, DoyDay = normDay };
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task HandleDoyDayChangeAsync(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var day)) return;
+        var (normMonth, normDay) = RecurrenceEditorModule.ApplyDayOfYear(Editor.Task, _draft.DoyMonth, day);
+        _draft = _draft with { DoyMonth = normMonth, DoyDay = normDay };
+        await OnChanged.InvokeAsync();
+    }
+}

@@ -1,0 +1,139 @@
+@namespace FlowFocus.UI.Components.Editor
+
+@if (Editor.ShouldShowEscalationTable)
+{
+    var canAdd = EscalationModule.CanAddEscalation(Editor.Task, Editor.Priorities, Editor.Escalations);
+    var canUseRecurring = EscalationModule.CanUseRecurringEscalation(Editor.Task);
+    var minEscalationDate = TodoDay.Today.Tomorrow.ToDateTime();
+
+    <section class="ff-editor-section">
+        <div class="ff-editor-section__head">
+            <h3 class="ff-editor-section__title">
+                <FfIcon Name="FfIconName.TrendingUp" Size="15" />
+                <span>Эскалации приоритета</span>
+            </h3>
+
+            <FfButton Variant="FfButtonVariant.Secondary"
+                      Size="FfButtonSize.Sm"
+                      Icon="FfIconName.Plus"
+                      Disabled="@(!canAdd)"
+                      Title="@(canAdd ? "Добавить правило повышения" : "Нет более высоких приоритетов для повышения")"
+                      OnClick="AddEscalationAsync">
+                Добавить
+            </FfButton>
+        </div>
+
+        @if (Editor.Task.IsRecurring && Editor.Escalations.Any(e => !e.IsApplied))
+        {
+            <div class="ff-alert ff-alert--warning">
+                Для повторяющихся задач неприменённые правила повышения будут удалены при сохранении.
+            </div>
+        }
+
+        @if (Editor.Escalations.Count == 0)
+        {
+            <p class="ff-field__hint" style="margin: 0;">
+                Запланируйте автоматическое повышение приоритета на будущую дату.
+            </p>
+        }
+        else
+        {
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+                @foreach (var esc in Editor.Escalations)
+                {
+                    if (esc.IsApplied)
+                    {
+                        <div class="ff-priority-row" style="justify-content: space-between; opacity: 0.78;">
+                            <div style="font-size: var(--ff-text-xs);">
+                                <strong>@EscalationModule.GetPriorityName(Editor.Priorities, esc.TargetPriorityId)</strong>
+                                · применено @(esc.EscalationDate?.ToString("dd.MM.yyyy") ?? "—")
+                            </div>
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.Trash"
+                                      IconOnly="true"
+                                      AriaLabel="Удалить эскалацию"
+                                      OnClick="() => RemoveEscalationAsync(esc)" />
+                        </div>
+                    }
+                    else
+                    {
+                        var available = EscalationModule.GetAvailablePriorities(Editor.Task, Editor.Priorities, Editor.Escalations, esc);
+                        var prioOpts = available.Select(p => new FfSelect<int>.SelectOption(p.Id, p.Name)).ToList();
+                        <div class="ff-priority-row" style="justify-content: space-between;">
+                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1;">
+                                <FfSelect TValue="int"
+                                          Options="prioOpts"
+                                          Value="@esc.TargetPriorityId"
+                                          ValueChanged="id => UpdateTargetPriorityAsync(esc, id)"
+                                          AriaLabel="Целевой приоритет"
+                                          Style="min-width: 145px;" />
+
+                                <FfDatePicker Value="@esc.EscalationDate"
+                                              ValueChanged="dt => UpdateDateAsync(esc, dt)"
+                                              MinDate="@minEscalationDate"
+                                              Clearable="false"
+                                              Placeholder="Выберите дату"
+                                              AriaLabel="Дата повышения"
+                                              FullWidth="false"
+                                              Style="width: 150px;" />
+
+                                <label class="ff-switch"
+                                       style="font-size: var(--ff-text-xs);"
+                                       title="@(canUseRecurring ? "Переносить повышение на следующий год" : "Ежегодная эскалация доступна только при повторе «Ежегодно (дата)»")">
+                                    <input type="checkbox"
+                                           checked="@esc.IsRecurring"
+                                           disabled="@(!canUseRecurring)"
+                                           @onchange="e => UpdateRecurringAsync(esc, e)" />
+                                    <span>Ежегодно</span>
+                                </label>
+                            </div>
+
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.Trash"
+                                      IconOnly="true"
+                                      AriaLabel="Удалить эскалацию"
+                                      OnClick="() => RemoveEscalationAsync(esc)" />
+                        </div>
+                    }
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public TaskEditorState Editor { get; set; } = default!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private async Task AddEscalationAsync()
+    {
+        EscalationModule.TryAddEscalation(Editor.Escalations, Editor.Task, Editor.Priorities);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task RemoveEscalationAsync(EscalationDto esc)
+    {
+        Editor.Escalations.Remove(esc);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task UpdateTargetPriorityAsync(EscalationDto esc, int id)
+    {
+        esc.TargetPriorityId = id;
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task UpdateDateAsync(EscalationDto esc, DateTime? dt)
+    {
+        esc.EscalationDate = dt?.Date;
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task UpdateRecurringAsync(EscalationDto esc, ChangeEventArgs e)
+    {
+        esc.IsRecurring = e.Value is bool b && b;
+        await OnChanged.InvokeAsync();
+    }
+}

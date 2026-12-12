@@ -62,11 +62,10 @@
         <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)"/>
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0"/>
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.10"/>
-        <PackageReference Include="MudBlazor" Version="8.15.0"/>
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\FlowFocus.Blazor\FlowFocus.Blazor.csproj" />
+        <ProjectReference Include="..\FlowFocus.UI\FlowFocus.UI.csproj" />
         <ProjectReference Include="..\FlowFocus.Core\FlowFocus.Core.csproj" />
         <ProjectReference Include="..\FlowFocus.Data\FlowFocus.Data.csproj" />
         <ProjectReference Include="..\FlowFocus.Presentation\FlowFocus.Presentation.csproj" />

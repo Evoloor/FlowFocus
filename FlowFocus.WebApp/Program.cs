@@ -1,25 +1,22 @@
-using FlowFocus.Blazor;
-using FlowFocus.Blazor.Layout;
 using FlowFocus.Core.Services;
 using FlowFocus.Data;
 using FlowFocus.Presentation;
+using FlowFocus.UI;
+using FlowFocus.UI.Layout;
 using FlowFocus.WebApp;
-using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-_ = builder.Services.AddMudServices()
-    .AddRazorComponents()
+builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 _ = builder.Services.AddDataLayer();
 _ = builder.Services.AddPresentationLayer();
+_ = builder.Services.AddFlowFocusUi();
 _ = builder.Services.AddHostedService<TodoDayRolloverHostedService>();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error");
@@ -31,9 +28,8 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
-    .AddAdditionalAssemblies(typeof(MainLayout).Assembly);
+    .AddAdditionalAssemblies(typeof(FfMainLayout).Assembly);
 
-// Кастомное заполнение БД
 app.Services.InitializeDatabase();
 app.Services.GetRequiredService<IAppInitializationService>().MarkInitialized();
 

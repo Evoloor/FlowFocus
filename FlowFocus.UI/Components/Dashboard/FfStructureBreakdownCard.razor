@@ -1,0 +1,45 @@
+@namespace FlowFocus.UI.Components.Dashboard
+
+<section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 14px;" data-testid="@TestId">
+    <h3 style="margin: 0; font-size: var(--ff-text-base); font-weight: 700;">@Title</h3>
+
+    @if (Items.Count == 0 || Total <= 0)
+    {
+        <FfEmptyState Icon="FfIconName.Layers" Title="Нет данных для распределения" />
+    }
+    else
+    {
+        <div class="ff-bar-list">
+            @foreach (var item in Items)
+            {
+                var pct = Total > 0 ? Math.Round(item.Value * 100.0 / Total, 1) : 0;
+                <div class="ff-bar-row">
+                    <div class="ff-bar-row__head">
+                        <span style="display: inline-flex; align-items: center; gap: 6px;">
+                            <span style="width: 8px; height: 8px; border-radius: 9999px; background: @item.Color;"></span>
+                            <span>@item.Label</span>
+                        </span>
+                        <span class="ff-tabular" title="@(AggregationMode == DashboardAggregationMode.TimeMinutes ? $"{item.Value} мин" : null)">
+                            @DurationFormatHelper.FormatMetricValue(item.Value, AggregationMode)
+                            <span style="color: var(--ff-text-muted);">(@pct.ToString("F1", CultureInfo.InvariantCulture)%)</span>
+                        </span>
+                    </div>
+                    <div class="ff-bar-track">
+                        <div class="ff-bar-fill" style="width: @pct.ToString("F1", CultureInfo.InvariantCulture)%; background: @item.Color;"></div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    public sealed record BreakdownRow(string Label, int Value, string Color);
+
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string TestId { get; set; } = "structure-breakdown-card";
+    [Parameter, EditorRequired] public IReadOnlyList<BreakdownRow> Items { get; set; } = [];
+    [Parameter] public DashboardAggregationMode AggregationMode { get; set; }
+
+    private int Total => Items.Sum(i => i.Value);
+}

@@ -1,0 +1,45 @@
+@namespace FlowFocus.UI.Components.Primitives
+
+@if (IsOpen)
+{
+    <div class="ff-dialog-backdrop"
+         role="presentation"
+         @onclick="HandleCancel"
+         @onkeydown="HandleKeyDown">
+        <div class="ff-dialog"
+             role="alertdialog"
+             aria-modal="true"
+             aria-label="@Title"
+             tabindex="-1"
+             @onclick:stopPropagation="true">
+            <h2 class="ff-dialog__title">@Title</h2>
+            <p class="ff-dialog__message">@Message</p>
+            <div class="ff-dialog__actions">
+                <FfButton Variant="FfButtonVariant.Ghost" OnClick="HandleCancel">
+                    @CancelLabel
+                </FfButton>
+                <FfButton Variant="@(IsDanger ? FfButtonVariant.Danger : FfButtonVariant.Primary)"
+                          OnClick="HandleConfirm">
+                    @ConfirmLabel
+                </FfButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public string Title { get; set; } = "Подтверждение";
+    [Parameter] public string Message { get; set; } = string.Empty;
+    [Parameter] public string ConfirmLabel { get; set; } = "Подтвердить";
+    [Parameter] public string CancelLabel { get; set; } = "Отмена";
+    [Parameter] public bool IsDanger { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private Task HandleConfirm() => OnConfirm.InvokeAsync();
+    private Task HandleCancel() => OnCancel.InvokeAsync();
+
+    private Task HandleKeyDown(KeyboardEventArgs e) =>
+        e.Key == "Escape" ? HandleCancel() : Task.CompletedTask;
+}

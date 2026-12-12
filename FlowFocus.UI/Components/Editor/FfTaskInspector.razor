@@ -1,0 +1,378 @@
+@namespace FlowFocus.UI.Components.Editor
+@inject IServiceProvider Services
+@inject LabelInputUseCase LabelUseCase
+@inject FfWorkspaceCoordinator Coordinator
+@inject FfToastService ToastService
+
+<FfDrawer IsOpen="true"
+          Title="@(_editor.IsEdit ? "Инспектор задачи" : "Новая задача")"
+          Subtitle="@(_editor.IsEdit ? _editor.Task.Title : "Настройте параметры — все изменения сохраняются разом")"
+          Width="680px"
+          OnClose="HandleClose">
+    <ChildContent>
+        @* === Базовые параметры === *@
+        <section class="ff-editor-section">
+            <div class="ff-field">
+                <label class="ff-field__label" for="ff-task-title">Название *</label>
+                <input id="ff-task-title"
+                       class="ff-input"
+                       type="text"
+                       placeholder="Что нужно сделать?"
+                       value="@_editor.Task.Title"
+                       @oninput="HandleTitleInput" />
+            </div>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 18px;">
+                <label class="ff-switch">
+                    <input type="checkbox"
+                           checked="@_editor.Task.IsFavorite"
+                           @onchange="e => _editor.Task.IsFavorite = e.Value is bool b && b" />
+                    <span>Избранное</span>
+                </label>
+
+                <label class="ff-switch">
+                    <input type="checkbox"
+                           checked="@_editor.Task.HideUnderSpoiler"
+                           @onchange="e => _editor.Task.HideUnderSpoiler = e.Value is bool b && b" />
+                    <span>Скрывать под спойлер</span>
+                </label>
+            </div>
+
+            <div class="ff-form-grid-2">
+                <div class="ff-field">
+                    <span class="ff-field__label">
+                        Дата назначения
+                        @if (!_editor.ScheduledDate.HasValue)
+                        {
+                            <span class="ff-tag-chip">Автоматически</span>
+                        }
+                    </span>
+                    <FfDatePicker Value="@_editor.ScheduledDate"
+                                  ValueChanged="HandleDatePicked"
+                                  Clearable="true"
+                                  Placeholder="Автоматически"
+                                  ClearText="Автоматически"
+                                  AriaLabel="Дата назначения"
+                                  FullWidth="true" />
+                </div>
+
+                <div class="ff-field">
+                    <span class="ff-field__label">Приоритет</span>
+                    <FfSelect TValue="int?"
+                              Options="BuildPriorityOptions()"
+                              Value="@_editor.Task.PriorityId"
+                              ValueChanged="HandlePriorityPicked"
+                              AriaLabel="Приоритет"
+                              FullWidth="true" />
+                </div>
+            </div>
+
+            <div class="ff-form-grid-3">
+                <div class="ff-field">
+                    <label class="ff-field__label" for="ff-task-interest">Интересность (1–10)</label>
+                    <input id="ff-task-interest"
+                           class="ff-input ff-input--sm"
+                           type="number"
+                           min="1"
+                           max="10"
+                           placeholder="1–10"
+                           value="@_editor.Task.Interest"
+                           @onchange="e => _editor.Task.Interest = ParseNullableInt(e.Value, 1, 10)" />
+                </div>
+
+                <div class="ff-field">
+                    <label class="ff-field__label" for="ff-task-complexity">Сложность (1–100)</label>
+                    <input id="ff-task-complexity"
+                           class="ff-input ff-input--sm"
+                           type="number"
+                           min="1"
+                           max="100"
+                           placeholder="1–100"
+                           value="@_editor.Task.Complexity"
+                           @onchange="e => _editor.Task.Complexity = ParseNullableInt(e.Value, 1, 100)" />
+                </div>
+
+                <div class="ff-field">
+                    <label class="ff-field__label" for="ff-task-time">Время</label>
+                    <div style="display: flex; gap: 6px;">
+                        <input id="ff-task-time"
+                               class="ff-input ff-input--sm"
+                               type="number"
+                               min="1"
+                               placeholder="мин/ч"
+                               value="@_editor.EstimatedValue"
+                               @onchange="e => _editor.EstimatedValue = ParseNullableInt(e.Value, 1, 100000)" />
+                        <FfSelect TValue="TimeFormat"
+                                  Options="TimeFormatOptions"
+                                  Value="@_editor.TimeFormat"
+                                  ValueChanged="tf => _editor.TimeFormat = tf"
+                                  AriaLabel="Единица времени"
+                                  Style="width: 78px; flex-shrink: 0;" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="ff-field">
+                <span class="ff-field__label">Теги</span>
+                <FfLabelAutocomplete TLabel="Tag"
+                                     SelectedItems="_editor.SelectedTags"
+                                     SuggestedItems="_editor.SuggestedTags"
+                                     SearchFunc="q => LabelUseCase.SearchAvailableTags(q, _editor.SelectedTagIds)"
+                                     ResolveOrDraftFunc="q => LabelUseCase.ResolveOrDraftTag(q, _editor.SelectedTags)"
+                                     DisplayPrefix="#"
+                                     Placeholder="Поиск или создание тега..."
+                                     AddAriaLabel="Добавить тег"
+                                     OnAdd="t => _editor.AddTag(t)"
+                                     OnRemove="t => _editor.RemoveTag(t)" />
+            </div>
+        </section>
+
+        @* === Описание === *@
+        <section class="ff-editor-section">
+            <div class="ff-field">
+                <label class="ff-field__label" for="ff-task-desc">Описание</label>
+                <textarea id="ff-task-desc"
+                          class="ff-textarea"
+                          placeholder="Контекст, ссылки, заметки..."
+                          @onchange="e => _editor.Task.Description = e.Value?.ToString()">@_editor.Task.Description</textarea>
+            </div>
+        </section>
+
+        @* === Внешние условия === *@
+        <section class="ff-editor-section">
+            <h3 class="ff-editor-section__title">
+                <FfIcon Name="FfIconName.SlidersHorizontal" Size="15" />
+                <span>Внешние условия</span>
+            </h3>
+
+            <FfLabelAutocomplete TLabel="ExternalCondition"
+                                 SelectedItems="_editor.SelectedConditions"
+                                 SuggestedItems="_editor.SuggestedConditions"
+                                 SearchFunc="q => LabelUseCase.SearchAvailableConditions(q, _editor.SelectedConditionIds)"
+                                 ResolveOrDraftFunc="q => LabelUseCase.ResolveOrDraftCondition(q, _editor.SelectedConditions)"
+                                 Placeholder="Поиск или создание условия..."
+                                 AddAriaLabel="Добавить условие"
+                                 OnAdd="c => _editor.AddCondition(c)"
+                                 OnRemove="c => _editor.RemoveCondition(c)">
+                <ItemTemplate Context="cond">
+                    @{
+                        var reqActive = _editor.ConditionRequirements.GetValueOrDefault(cond.Id, true);
+                        var satisfied = cond.IsActive == reqActive;
+                        var statusWord = cond.IsActive ? "вкл." : "выкл.";
+                    }
+                    <span class="ff-badge @(satisfied ? "ff-badge--cond-ok" : "ff-badge--cond-blocking")">
+                        <span class="ff-cond-dot" aria-hidden="true"></span>
+                        <button type="button"
+                                style="background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0;"
+                                title="Нажмите, чтобы переключить требование (Когда вкл. / НЕ)"
+                                @onclick="() => _editor.SetConditionRequirement(cond.Id, !reqActive)">
+                            @(reqActive ? "Когда вкл.: " : "НЕ: ")@cond.Name (@statusWord)
+                        </button>
+                        <button type="button"
+                                class="ff-icon-toggle"
+                                style="inline-size: 18px; block-size: 18px;"
+                                aria-label="Удалить условие @cond.Name"
+                                @onclick="() => _editor.RemoveCondition(cond)">
+                            <FfIcon Name="FfIconName.X" Size="11" />
+                        </button>
+                    </span>
+                </ItemTemplate>
+                <OptionMetaTemplate Context="cond">
+                    <span class="ff-tag-chip">@(cond.IsActive ? "вкл." : "выкл.")</span>
+                </OptionMetaTemplate>
+            </FfLabelAutocomplete>
+        </section>
+
+        @* === Подзадачи (Inline-аккордеон) === *@
+        <FfSubtasksEditorSection Subtasks="_editor.Subtasks" OnChanged="ClearPreSaveState" />
+
+        @* === Повтор === *@
+        <FfRecurrenceEditorSection Editor="_editor" OnChanged="ClearPreSaveState" />
+
+        @* === Эскалации === *@
+        <FfEscalationsEditorSection Editor="_editor" OnChanged="ClearPreSaveState" />
+
+        @* === Связи === *@
+        <FfRelationsEditorSection Editor="_editor" OnChanged="ClearPreSaveState" />
+    </ChildContent>
+
+    <Footer>
+        @if (_errors.Count > 0)
+        {
+            <div class="ff-alert ff-alert--error" role="alert">
+                @foreach (var err in _errors)
+                {
+                    <div>• @err</div>
+                }
+            </div>
+        }
+
+        @if (_pendingConfirmations.Count > 0)
+        {
+            <div class="ff-inline-confirm" data-testid="inspector-inline-confirm">
+                <div style="font-weight: 600; font-size: var(--ff-text-sm);">
+                    Подтвердите последствия сохранения:
+                </div>
+                <ul class="ff-inline-confirm__list">
+                    @foreach (var conf in _pendingConfirmations)
+                    {
+                        <li><strong>@conf.Title:</strong> @conf.Message</li>
+                    }
+                </ul>
+                <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              OnClick="() => _pendingConfirmations.Clear()">
+                        Назад
+                    </FfButton>
+                    <FfButton Variant="FfButtonVariant.Primary"
+                              Size="FfButtonSize.Sm"
+                              OnClick="ConfirmAndSave">
+                        Подтвердить и сохранить
+                    </FfButton>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                <FfButton Variant="FfButtonVariant.Ghost" OnClick="HandleClose">
+                    Отмена
+                </FfButton>
+                <FfButton Variant="FfButtonVariant.Primary"
+                          Icon="FfIconName.Check"
+                          OnClick="TrySave">
+                    @(_editor.IsEdit ? "Сохранить изменения" : "Создать задачу")
+                </FfButton>
+            </div>
+        }
+    </Footer>
+</FfDrawer>
+
+@code {
+    private TaskEditorState _editor = default!;
+    private List<string> _errors = [];
+    private List<TaskSaveConfirmation> _pendingConfirmations = [];
+
+    protected override void OnInitialized()
+    {
+        _editor = Services.GetRequiredService<TaskEditorState>();
+        _editor.Initialize(Coordinator.EditingTask, Coordinator.InspectorInitialTitle);
+    }
+
+    private void ClearPreSaveState()
+    {
+        _errors.Clear();
+        _pendingConfirmations.Clear();
+    }
+
+    private static readonly IReadOnlyList<FfSelect<TimeFormat>.SelectOption> TimeFormatOptions =
+    [
+        new(TimeFormat.Minutes, "мин"),
+        new(TimeFormat.Hours, "ч")
+    ];
+
+    private IReadOnlyList<FfSelect<int?>.SelectOption> BuildPriorityOptions()
+    {
+        var opts = new List<FfSelect<int?>.SelectOption> { new(null, "Без приоритета") };
+        opts.AddRange(_editor.Priorities.Select(p => new FfSelect<int?>.SelectOption(p.Id, p.Name)));
+        return opts;
+    }
+
+    private void HandleTitleInput(ChangeEventArgs e)
+    {
+        _editor.Task.Title = e.Value?.ToString() ?? string.Empty;
+        ClearPreSaveState();
+    }
+
+    private void HandleDatePicked(DateTime? dt)
+    {
+        _editor.SetScheduledDate(dt);
+        ClearPreSaveState();
+    }
+
+    private void HandlePriorityPicked(int? id)
+    {
+        _editor.Task.PriorityId = id;
+        ClearPreSaveState();
+    }
+
+    private void TrySave()
+    {
+        _errors.Clear();
+        var analysis = _editor.AnalyzeBeforeSave();
+
+        if (!analysis.IsValid)
+        {
+            _errors = analysis.ValidationErrors.ToList();
+            _pendingConfirmations.Clear();
+            return;
+        }
+
+        if (analysis.RequiresConfirmation)
+        {
+            _pendingConfirmations = analysis.Confirmations.ToList();
+            return;
+        }
+
+        ExecuteSave(TaskSaveConfirmations.None);
+    }
+
+    private void ConfirmAndSave()
+    {
+        var flags = new TaskSaveConfirmations(
+            RemoveRecurringUnappliedEscalations: _pendingConfirmations.Any(c => c.Kind == TaskSaveConfirmationKind.RemoveRecurringUnappliedEscalations),
+            RemoveRedundantUnappliedEscalations: _pendingConfirmations.Any(c => c.Kind == TaskSaveConfirmationKind.RemoveRedundantUnappliedEscalations),
+            CompleteRetroactively: _pendingConfirmations.Any(c => c.Kind == TaskSaveConfirmationKind.CompleteRetroactively));
+
+        ExecuteSave(flags);
+    }
+
+    private void ExecuteSave(TaskSaveConfirmations confirmations)
+    {
+        var result = _editor.Save(confirmations);
+        if (!result.Success)
+        {
+            if (result.ValidationErrors is { Count: > 0 })
+            {
+                _errors = result.ValidationErrors.ToList();
+            }
+            else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                _errors = [result.ErrorMessage];
+            }
+            _pendingConfirmations.Clear();
+            return;
+        }
+
+        if (result.Warnings is { Count: > 0 })
+        {
+            ToastService.ShowWarning(string.Join("; ", result.Warnings));
+        }
+
+        if (result.CompletedRetroactively)
+        {
+            ToastService.ShowSuccess("Задача сохранена и отмечена выполненной выбранной датой");
+        }
+        else
+        {
+            ToastService.ShowSuccess(_editor.IsEdit ? "Задача обновлена" : "Задача создана");
+        }
+
+        Coordinator.CloseOverlay();
+    }
+
+    private void HandleClose()
+    {
+        Coordinator.CloseOverlay();
+    }
+
+    private static int? ParseNullableInt(object? value, int min, int max)
+    {
+        if (int.TryParse(value?.ToString(), out var num))
+        {
+            return Math.Clamp(num, min, max);
+        }
+        return null;
+    }
+}

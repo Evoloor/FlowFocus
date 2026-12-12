@@ -1,0 +1,160 @@
+@namespace FlowFocus.UI.Components.Primitives
+
+<div class="ff-dropdown @(FullWidth ? "ff-dropdown--full" : null)" style="@Style">
+    @if (_open)
+    {
+        <div class="ff-dropdown__backdrop" @onclick="Close"></div>
+    }
+
+    <button type="button"
+            class="ff-dropdown__trigger ff-dropdown__trigger--sm @(_open ? "is-open" : null)"
+            aria-label="@AriaLabel"
+            aria-haspopup="dialog"
+            aria-expanded="@(_open ? "true" : "false")"
+            @onclick="ToggleOpen"
+            @onkeydown="HandleKeyDown">
+        <span style="display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex: 1;">
+            <FfIcon Name="FfIconName.Calendar" Size="13" />
+            <span class="ff-dropdown__value @(!Value.HasValue ? "is-placeholder" : null)">
+                @(Value.HasValue ? Value.Value.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : Placeholder)
+            </span>
+        </span>
+
+        @if (Clearable && Value.HasValue)
+        {
+            <span role="button"
+                  tabindex="-1"
+                  class="ff-icon-toggle"
+                  style="inline-size: 18px; block-size: 18px;"
+                  title="Очистить дату"
+                  aria-label="Очистить дату"
+                  @onclick:stopPropagation="true"
+                  @onclick="ClearAsync">
+                <FfIcon Name="FfIconName.X" Size="11" />
+            </span>
+        }
+    </button>
+
+    @if (_open)
+    {
+        var todayDate = TodoDay.Today.ToDateTime().Date;
+        var monthStart = new DateTime(_viewMonth.Year, _viewMonth.Month, 1);
+        var offset = ((int)monthStart.DayOfWeek + 6) % 7; // Monday = 0
+        var gridStart = monthStart.AddDays(-offset);
+
+        <div class="ff-dropdown__menu ff-datepicker-pop @(AlignRight ? "ff-dropdown__menu--right" : null)"
+             role="dialog"
+             aria-label="Выбор даты"
+             @onkeydown="HandleKeyDown">
+            <div class="ff-cal-header">
+                <FfButton Variant="FfButtonVariant.Ghost"
+                          Size="FfButtonSize.Sm"
+                          Icon="FfIconName.ChevronLeft"
+                          IconOnly="true"
+                          AriaLabel="Предыдущий месяц"
+                          OnClick="PrevMonth" />
+                <span>@_viewMonth.ToString("MMMM yyyy", RuCulture)</span>
+                <FfButton Variant="FfButtonVariant.Ghost"
+                          Size="FfButtonSize.Sm"
+                          Icon="FfIconName.ChevronRight"
+                          IconOnly="true"
+                          AriaLabel="Следующий месяц"
+                          OnClick="NextMonth" />
+            </div>
+
+            <div class="ff-cal-grid">
+                @foreach (var wd in WeekDays)
+                {
+                    <div class="ff-cal-weekday">@wd</div>
+                }
+
+                @for (var i = 0; i < 42; i++)
+                {
+                    var day = gridStart.AddDays(i);
+                    var isOutside = day.Month != _viewMonth.Month;
+                    var isToday = day == todayDate;
+                    var isSelected = Value.HasValue && day == Value.Value.Date;
+                    var isDisabled = MinDate.HasValue && day < MinDate.Value.Date;
+
+                    <button type="button"
+                            class="ff-cal-day @(isOutside ? "is-outside" : null) @(isToday ? "is-today" : null) @(isSelected ? "is-selected" : null)"
+                            disabled="@isDisabled"
+                            @onclick="() => SelectDateAsync(day)">
+                        @day.Day
+                    </button>
+                }
+            </div>
+
+            <div class="ff-cal-quick">
+                @if (!MinDate.HasValue || todayDate >= MinDate.Value.Date)
+                {
+                    <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" OnClick="() => SelectDateAsync(todayDate)">
+                        Сегодня
+                    </FfButton>
+                }
+                @if (!MinDate.HasValue || todayDate.AddDays(1) >= MinDate.Value.Date)
+                {
+                    <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" OnClick="() => SelectDateAsync(todayDate.AddDays(1))">
+                        Завтра
+                    </FfButton>
+                }
+                @if (Clearable)
+                {
+                    <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" OnClick="ClearAsync">
+                        @ClearText
+                    </FfButton>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly CultureInfo RuCulture = new("ru-RU");
+    private static readonly string[] WeekDays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+    [Parameter] public DateTime? Value { get; set; }
+    [Parameter] public EventCallback<DateTime?> ValueChanged { get; set; }
+    [Parameter] public DateTime? MinDate { get; set; }
+    [Parameter] public bool Clearable { get; set; } = true;
+    [Parameter] public string Placeholder { get; set; } = "Автоматически";
+    [Parameter] public string ClearText { get; set; } = "Авто";
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public bool FullWidth { get; set; } = true;
+    [Parameter] public bool AlignRight { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    private bool _open;
+    private DateTime _viewMonth = TodoDay.Today.ToDateTime().Date;
+
+    private void ToggleOpen()
+    {
+        _open = !_open;
+        if (_open)
+        {
+            var anchor = Value ?? MinDate ?? TodoDay.Today.ToDateTime();
+            _viewMonth = new DateTime(anchor.Year, anchor.Month, 1);
+        }
+    }
+
+    private void Close() => _open = false;
+    private void PrevMonth() => _viewMonth = _viewMonth.AddMonths(-1);
+    private void NextMonth() => _viewMonth = _viewMonth.AddMonths(1);
+
+    private async Task SelectDateAsync(DateTime date)
+    {
+        _open = false;
+        await ValueChanged.InvokeAsync(date.Date);
+    }
+
+    private async Task ClearAsync()
+    {
+        _open = false;
+        await ValueChanged.InvokeAsync(null);
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") _open = false;
+    }
+}

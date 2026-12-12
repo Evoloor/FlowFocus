@@ -32,6 +32,7 @@ public sealed class TaskPageQuery
     public IReadOnlyCollection<int>? ConditionIds { get; init; }
     public bool IncludeUnconditioned { get; init; }
     public bool HideWithDates { get; init; }
+    public bool OnlyFavorites { get; init; }
     public SortType SortType { get; init; } = SortType.Relevance;
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = 25;

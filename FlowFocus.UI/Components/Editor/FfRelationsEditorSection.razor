@@ -1,0 +1,191 @@
+@namespace FlowFocus.UI.Components.Editor
+
+@{
+    var hasCandidates = RelationModule.GetCandidateTasks(Editor.AvailableTasks, Editor.Task.Id).Count > 0;
+}
+
+@if (hasCandidates || Editor.Relations.Count > 0)
+{
+    var remainingCandidates = RelationModule.GetRemainingUnlinkedCandidates(Editor.AvailableTasks, Editor.Relations, Editor.Task);
+    var canAdd = Editor.Relations.Count < AppConfig.MaxTaskRelations && remainingCandidates.Count > 0;
+
+    <section class="ff-editor-section">
+        <div class="ff-editor-section__head">
+            <h3 class="ff-editor-section__title">
+                <FfIcon Name="FfIconName.GitBranch" Size="15" />
+                <span>Связи (@Editor.Relations.Count / @AppConfig.MaxTaskRelations)</span>
+            </h3>
+
+            <FfButton Variant="FfButtonVariant.Secondary"
+                      Size="FfButtonSize.Sm"
+                      Icon="FfIconName.Plus"
+                      Disabled="@(!canAdd)"
+                      Title="@(canAdd ? "Добавить связь" : "Достигнут лимит или нет доступных задач")"
+                      OnClick="AddRelationAsync">
+                Добавить
+            </FfButton>
+        </div>
+
+        @if (Editor.Relations.Count > 0)
+        {
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                @foreach (var rel in Editor.Relations)
+                {
+                    var showScope = RelationModule.ShowScopeSelector(Editor.Task, rel);
+                    var conflictHint = BuildPreventiveConflictHint(rel);
+                    var query = _queries.GetValueOrDefault(rel, rel.TargetTask?.Title ?? string.Empty);
+
+                    <div style="display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--ff-radius-md); background: var(--ff-glass-subtask-bg); border: 1px solid var(--ff-rim-side);">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                            <FfSelect TValue="RelationType"
+                                      Options="RelationTypeOptions"
+                                      Value="@rel.Type"
+                                      ValueChanged="t => UpdateTypeAsync(rel, t)"
+                                      AriaLabel="Тип связи"
+                                      Style="width: 155px;" />
+
+                            <div class="ff-autocomplete" style="flex: 1 1 200px;">
+                                <input class="ff-input ff-input--sm"
+                                       type="text"
+                                       placeholder="Поиск задачи..."
+                                       value="@query"
+                                       @oninput="e => HandleCandidateInput(rel, e)"
+                                       @onfocus="() => _openRelation = rel" />
+
+                                @if (ReferenceEquals(_openRelation, rel))
+                                {
+                                    var matches = RelationModule.SearchCandidateTasks(
+                                        Editor.AvailableTasks,
+                                        Editor.Relations,
+                                        Editor.Task,
+                                        _queries.GetValueOrDefault(rel),
+                                        rel);
+                                    if (matches.Count > 0)
+                                    {
+                                        <div class="ff-autocomplete__dropdown">
+                                            @foreach (var cand in matches)
+                                            {
+                                                <button type="button"
+                                                        class="ff-autocomplete__option"
+                                                        @onclick="() => SelectCandidateAsync(rel, cand)">
+                                                    <span>@cand.Title</span>
+                                                    @if (cand.IsRecurring)
+                                                    {
+                                                        <span class="ff-tag-chip">Повтор</span>
+                                                    }
+                                                </button>
+                                            }
+                                        </div>
+                                    }
+                                }
+                            </div>
+
+                            @if (showScope)
+                            {
+                                var selfRec = Editor.Task.IsRecurring;
+                                var targetRec = rel.TargetTask?.IsRecurring == true;
+                                <FfSelect TValue="RelationScope"
+                                          Options="BuildScopeOptions(selfRec, targetRec)"
+                                          Value="@rel.Scope"
+                                          ValueChanged="s => UpdateScopeAsync(rel, s)"
+                                          AriaLabel="Область повторения"
+                                          AlignRight="true"
+                                          Style="width: 165px;" />
+                            }
+
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.Trash"
+                                      IconOnly="true"
+                                      AriaLabel="Удалить связь"
+                                      OnClick="() => RemoveRelationAsync(rel)" />
+                        </div>
+
+                        @if (!string.IsNullOrEmpty(conflictHint))
+                        {
+                            <div class="ff-alert ff-alert--warning">@conflictHint</div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public TaskEditorState Editor { get; set; } = default!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private readonly Dictionary<RelationDto, string> _queries = new();
+    private RelationDto? _openRelation;
+
+    private async Task AddRelationAsync()
+    {
+        var added = RelationModule.TryAddRelation(Editor.Relations, Editor.AvailableTasks, Editor.Task);
+        if (added is not null)
+        {
+            _openRelation = added;
+        }
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task RemoveRelationAsync(RelationDto rel)
+    {
+        _queries.Remove(rel);
+        if (ReferenceEquals(_openRelation, rel)) _openRelation = null;
+        Editor.RemoveRelation(rel);
+        await OnChanged.InvokeAsync();
+    }
+
+    private static readonly IReadOnlyList<FfSelect<RelationType>.SelectOption> RelationTypeOptions =
+    [
+        new(RelationType.RelatedTo, "Связана с"),
+        new(RelationType.Blocks, "Блокирует"),
+        new(RelationType.BlockedBy, "Блокирована")
+    ];
+
+    private static IReadOnlyList<FfSelect<RelationScope>.SelectOption> BuildScopeOptions(bool selfRec, bool targetRec)
+    {
+        var opts = new List<FfSelect<RelationScope>.SelectOption>
+        {
+            new(RelationScope.InstanceOnly, "1:1 (экземпляры)")
+        };
+        if (selfRec && !targetRec) opts.Add(new(RelationScope.SourceSeries, "M:1 (серия → цель)"));
+        if (!selfRec && targetRec) opts.Add(new(RelationScope.TargetSeries, "1:M (задача → серия)"));
+        if (selfRec && targetRec) opts.Add(new(RelationScope.BothSeries, "M:M (обе серии)"));
+        return opts;
+    }
+
+    private async Task UpdateTypeAsync(RelationDto rel, RelationType type)
+    {
+        rel.Type = type;
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task UpdateScopeAsync(RelationDto rel, RelationScope scope)
+    {
+        rel.Scope = scope;
+        await OnChanged.InvokeAsync();
+    }
+
+    private void HandleCandidateInput(RelationDto rel, ChangeEventArgs e)
+    {
+        _queries[rel] = e.Value?.ToString() ?? string.Empty;
+        _openRelation = rel;
+    }
+
+    private async Task SelectCandidateAsync(RelationDto rel, TaskItem cand)
+    {
+        RelationModule.ApplyTargetTask(rel, Editor.Task, cand);
+        _queries[rel] = cand.Title;
+        _openRelation = null;
+        await OnChanged.InvokeAsync();
+    }
+
+    private string? BuildPreventiveConflictHint(RelationDto rel)
+    {
+        if (rel.TargetTask is null || rel.Type == RelationType.RelatedTo) return null;
+        var validation = TaskEditValidator.ValidateRelations([rel], Editor.Task, Editor.Priorities);
+        return validation.IsValid ? null : string.Join(" ", validation.Errors);
+    }
+}

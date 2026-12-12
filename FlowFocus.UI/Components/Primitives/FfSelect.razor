@@ -1,0 +1,90 @@
+@namespace FlowFocus.UI.Components.Primitives
+@typeparam TValue
+
+<div class="ff-dropdown @(FullWidth ? "ff-dropdown--full" : null)" style="@Style">
+    @if (_open)
+    {
+        <div class="ff-dropdown__backdrop" @onclick="Close"></div>
+    }
+
+    <button type="button"
+            class="ff-dropdown__trigger @(Size == FfButtonSize.Sm ? "ff-dropdown__trigger--sm" : null) @(_open ? "is-open" : null)"
+            aria-label="@AriaLabel"
+            aria-haspopup="listbox"
+            aria-expanded="@(_open ? "true" : "false")"
+            disabled="@Disabled"
+            @onclick="Toggle"
+            @onkeydown="HandleKeyDown">
+        <span class="ff-dropdown__value @(SelectedOption is null ? "is-placeholder" : null)">
+            @(SelectedOption?.Label ?? Placeholder)
+        </span>
+        <FfIcon Name="FfIconName.ChevronDown" Size="14" />
+    </button>
+
+    @if (_open)
+    {
+        <div class="ff-dropdown__menu @(AlignRight ? "ff-dropdown__menu--right" : null)"
+             role="listbox"
+             aria-label="@AriaLabel"
+             @onkeydown="HandleKeyDown">
+            <div class="ff-dropdown__list">
+                @foreach (var opt in Options)
+                {
+                    var isSelected = EqualityComparer<TValue>.Default.Equals(opt.Value, Value);
+                    <button type="button"
+                            class="ff-dropdown__item @(isSelected ? "is-selected" : null)"
+                            role="option"
+                            aria-selected="@(isSelected ? "true" : "false")"
+                            disabled="@opt.Disabled"
+                            title="@opt.Tooltip"
+                            @onclick="() => SelectAsync(opt)">
+                        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@opt.Label</span>
+                        @if (isSelected)
+                        {
+                            <FfIcon Name="FfIconName.Check" Size="13" />
+                        }
+                    </button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    public sealed record SelectOption(TValue Value, string Label, bool Disabled = false, string? Tooltip = null);
+
+    [Parameter, EditorRequired] public IReadOnlyList<SelectOption> Options { get; set; } = [];
+    [Parameter] public TValue? Value { get; set; }
+    [Parameter] public EventCallback<TValue?> ValueChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Выберите...";
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public FfButtonSize Size { get; set; } = FfButtonSize.Sm;
+    [Parameter] public bool FullWidth { get; set; }
+    [Parameter] public bool AlignRight { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    private bool _open;
+
+    private SelectOption? SelectedOption =>
+        Options.FirstOrDefault(o => EqualityComparer<TValue>.Default.Equals(o.Value, Value));
+
+    private void Toggle()
+    {
+        if (!Disabled) _open = !_open;
+    }
+
+    private void Close() => _open = false;
+
+    private async Task SelectAsync(SelectOption opt)
+    {
+        if (opt.Disabled) return;
+        _open = false;
+        await ValueChanged.InvokeAsync(opt.Value);
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") _open = false;
+    }
+}

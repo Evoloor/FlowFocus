@@ -1,0 +1,82 @@
+@namespace FlowFocus.UI.Components.Primitives
+
+<button type="@Type"
+        class="@BuildCssClass()"
+        title="@Title"
+        aria-label="@AriaLabel"
+        aria-pressed="@(IsSelected ? "true" : null)"
+        disabled="@(Disabled || IsLoading)"
+        @onclick="HandleClick">
+    @if (IsLoading)
+    {
+        <span class="ff-btn__spinner" aria-hidden="true"></span>
+    }
+    else if (Icon.HasValue)
+    {
+        <FfIcon Name="@Icon.Value" Size="@ResolveIconSize()" />
+    }
+
+    @if (!IconOnly && ChildContent is not null)
+    {
+        <span>@ChildContent</span>
+    }
+</button>
+
+@code {
+    [Parameter] public FfButtonVariant Variant { get; set; } = FfButtonVariant.Secondary;
+    [Parameter] public FfButtonSize Size { get; set; } = FfButtonSize.Md;
+    [Parameter] public FfIconName? Icon { get; set; }
+    [Parameter] public bool IconOnly { get; set; }
+    [Parameter] public bool IsSelected { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+    [Parameter] public bool HasError { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string Type { get; set; } = "button";
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public string? CssClass { get; set; }
+    [Parameter] public EventCallback<MouseEventArgs> OnClick { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private async Task HandleClick(MouseEventArgs args)
+    {
+        if (Disabled || IsLoading) return;
+        await OnClick.InvokeAsync(args);
+    }
+
+    private int ResolveIconSize() => Size switch
+    {
+        FfButtonSize.Sm => 14,
+        FfButtonSize.Lg => 18,
+        _ => 16
+    };
+
+    private string BuildCssClass()
+    {
+        var variant = Variant switch
+        {
+            FfButtonVariant.Primary => "ff-btn--primary",
+            FfButtonVariant.Secondary => "ff-btn--secondary",
+            FfButtonVariant.Outline => "ff-btn--outline",
+            FfButtonVariant.Ghost => "ff-btn--ghost",
+            FfButtonVariant.Danger => "ff-btn--danger",
+            _ => "ff-btn--secondary"
+        };
+
+        var size = Size switch
+        {
+            FfButtonSize.Sm => "ff-btn--sm",
+            FfButtonSize.Lg => "ff-btn--lg",
+            _ => "ff-btn--md"
+        };
+
+        var list = new List<string> { "ff-btn", variant, size };
+        if (IconOnly) list.Add("ff-btn--icon");
+        if (IsSelected) list.Add("is-selected");
+        if (IsLoading) list.Add("is-loading");
+        if (HasError) list.Add("is-error");
+        if (!string.IsNullOrWhiteSpace(CssClass)) list.Add(CssClass);
+
+        return string.Join(' ', list);
+    }
+}

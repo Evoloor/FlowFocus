@@ -456,6 +456,11 @@ public class TaskRepository : BaseRepository<TaskItem>, ITaskRepository
             q = q.Where(t => t.DateSource == DateSource.AutoFlexible);
         }
 
+        if (query.OnlyFavorites)
+        {
+            q = q.Where(t => t.IsFavorite);
+        }
+
         return q;
     }
 

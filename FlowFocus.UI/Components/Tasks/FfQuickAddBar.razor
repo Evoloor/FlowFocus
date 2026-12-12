@@ -1,0 +1,98 @@
+@namespace FlowFocus.UI.Components.Tasks
+@inject QuickAddTaskUseCase QuickAddUseCase
+@inject FfWorkspaceCoordinator Coordinator
+@inject FfToastService ToastService
+
+<div class="@(Embedded ? "ff-command-deck__quick" : "ff-glass-group ff-quick-add")">
+    <div style="flex: 1 1 280px; max-width: 560px;">
+        <input @ref="_inputRef"
+               class="ff-input ff-input--sm"
+               type="text"
+               value="@_title"
+               placeholder="Быстрая задача: введите название и нажмите Enter..."
+               aria-label="Быстрый ввод задачи"
+               @oninput="HandleInput"
+               @onkeydown="HandleKeyDown" />
+    </div>
+
+    <div class="ff-quick-add__actions">
+        <FfButton Variant="FfButtonVariant.Primary"
+                  Size="FfButtonSize.Sm"
+                  Icon="FfIconName.Plus"
+                  Disabled="@string.IsNullOrWhiteSpace(_title)"
+                  Title="Добавить в «Ненастроенные» (Enter)"
+                  OnClick="QuickCreateAsync">
+            Быстро добавить
+        </FfButton>
+
+        <FfButton Variant="FfButtonVariant.Secondary"
+                  Size="FfButtonSize.Sm"
+                  Icon="FfIconName.SlidersHorizontal"
+                  Disabled="@string.IsNullOrWhiteSpace(_title)"
+                  Title="Открыть инспектор задачи с этим названием"
+                  OnClick="OpenWithSettingsAsync">
+            С настройками
+        </FfButton>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool Embedded { get; set; }
+
+    private ElementReference _inputRef;
+    private string _title = string.Empty;
+
+    private void HandleInput(ChangeEventArgs e)
+    {
+        _title = e.Value?.ToString() ?? string.Empty;
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await QuickCreateAsync();
+        }
+        else if (e.Key == "Escape")
+        {
+            _title = string.Empty;
+            await FocusInputSafeAsync();
+        }
+    }
+
+    private async Task QuickCreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_title)) return;
+
+        var result = QuickAddUseCase.AddUnconfigured(_title);
+        if (!result.Added) return;
+
+        ToastService.ShowSuccess(
+            result.Recalculated
+                ? "Задача добавлена в «Ненастроенные» и план пересчитан"
+                : "Задача добавлена в «Ненастроенные»");
+
+        _title = string.Empty;
+        await FocusInputSafeAsync();
+    }
+
+    private async Task OpenWithSettingsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_title)) return;
+        var title = _title.Trim();
+        _title = string.Empty;
+        Coordinator.OpenCreateTask(title);
+        await Task.CompletedTask;
+    }
+
+    private async Task FocusInputSafeAsync()
+    {
+        try
+        {
+            await _inputRef.FocusAsync();
+        }
+        catch
+        {
+        }
+    }
+}

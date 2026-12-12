@@ -1,0 +1,54 @@
+@namespace FlowFocus.UI.Components.Workflows
+@inject ShellState ShellState
+@inject FfWorkspaceCoordinator Coordinator
+
+<FfDrawer IsOpen="true"
+          Title="Разблокированные задачи"
+          Subtitle="Эти задачи перешли в план после снятия блокировки"
+          Width="520px"
+          OnClose="() => Coordinator.CloseOverlay()">
+    <ChildContent>
+        @if (Coordinator.UnblockedTasks.Count == 0)
+        {
+            <FfEmptyState Icon="FfIconName.CheckCircle"
+                          Title="Нет разблокированных задач" />
+        }
+        else
+        {
+            var hideTitles = ShellState.Settings?.HideTaskTitlesDefault ?? false;
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                @foreach (var task in Coordinator.UnblockedTasks)
+                {
+                    var title = hideTitles && task.HideUnderSpoiler ? PrivacyHelper.MaskText(task.Title) : task.Title;
+                    <div class="ff-glass-card" style="padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                        <div style="min-width: 0; flex: 1;">
+                            <div style="font-weight: 600; font-size: var(--ff-text-sm);">@title</div>
+                            <div style="font-size: var(--ff-text-xs); color: var(--ff-text-secondary); margin-top: 2px;">
+                                @(task.ScheduledDate.HasValue ? $"Дата: {task.ScheduledDate.Value:dd.MM.yyyy}" : "Без назначенной даты")
+                                @if (task.Priority is not null)
+                                {
+                                    <span> · @task.Priority.Name</span>
+                                }
+                            </div>
+                        </div>
+
+                        <FfButton Variant="FfButtonVariant.Primary"
+                                  Size="FfButtonSize.Sm"
+                                  Icon="FfIconName.SlidersHorizontal"
+                                  OnClick="() => Coordinator.OpenEditTask(task)">
+                            Настроить
+                        </FfButton>
+                    </div>
+                }
+            </div>
+        }
+    </ChildContent>
+
+    <Footer>
+        <div style="display: flex; justify-content: flex-end;">
+            <FfButton Variant="FfButtonVariant.Ghost" OnClick="() => Coordinator.CloseOverlay()">
+                Пропустить
+            </FfButton>
+        </div>
+    </Footer>
+</FfDrawer>

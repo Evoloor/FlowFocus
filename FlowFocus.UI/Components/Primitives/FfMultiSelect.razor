@@ -1,0 +1,159 @@
+@namespace FlowFocus.UI.Components.Primitives
+@typeparam TValue
+
+<div class="ff-dropdown @(FullWidth ? "ff-dropdown--full" : null)" style="@Style">
+    @if (_open)
+    {
+        <div class="ff-dropdown__backdrop" @onclick="Close"></div>
+    }
+
+    <button type="button"
+            class="ff-dropdown__trigger ff-dropdown__trigger--sm @(_open ? "is-open" : null)"
+            aria-label="@AriaLabel"
+            aria-haspopup="listbox"
+            aria-expanded="@(_open ? "true" : "false")"
+            @onclick="() => _open = !_open"
+            @onkeydown="HandleKeyDown">
+        <span class="ff-dropdown__value @(SelectedValues.Count == 0 ? "is-placeholder" : null)">
+            @TriggerLabel
+        </span>
+
+        <span style="display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;">
+            @if (SelectedValues.Count > 0)
+            {
+                <span class="ff-nav-badge" style="min-inline-size: 18px; block-size: 18px; font-size: 10.5px;">
+                    @SelectedValues.Count
+                </span>
+            }
+            <FfIcon Name="FfIconName.ChevronDown" Size="14" />
+        </span>
+    </button>
+
+    @if (_open)
+    {
+        <div class="ff-dropdown__menu @(AlignRight ? "ff-dropdown__menu--right" : null)"
+             style="width: 260px;"
+             role="listbox"
+             aria-multiselectable="true"
+             aria-label="@AriaLabel"
+             @onkeydown="HandleKeyDown">
+            <input class="ff-input ff-input--sm"
+                   type="search"
+                   placeholder="Поиск..."
+                   value="@_search"
+                   @oninput="e => _search = e.Value?.ToString() ?? string.Empty" />
+
+            <div class="ff-dropdown__head-actions">
+                <button type="button"
+                        class="ff-btn ff-btn--ghost ff-btn--sm"
+                        style="padding-inline: 8px; block-size: 28px;"
+                        @onclick="ToggleSelectAllAsync">
+                    @(AreAllSelected ? "Снять все" : "Выбрать все")
+                </button>
+
+                @if (SelectedValues.Count > 0)
+                {
+                    <button type="button"
+                            class="ff-btn ff-btn--ghost ff-btn--sm"
+                            style="padding-inline: 8px; block-size: 28px;"
+                            @onclick="ClearAllAsync">
+                        Очистить
+                    </button>
+                }
+            </div>
+
+            <div class="ff-dropdown__list">
+                @foreach (var opt in FilteredOptions)
+                {
+                    var isSelected = SelectedValues.Any(v => EqualityComparer<TValue>.Default.Equals(v, opt.Value));
+                    <button type="button"
+                            class="ff-dropdown__item @(isSelected ? "is-selected" : null)"
+                            role="option"
+                            aria-selected="@(isSelected ? "true" : "false")"
+                            @onclick="() => ToggleItemAsync(opt.Value)">
+                        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@opt.Label</span>
+                        @if (isSelected)
+                        {
+                            <FfIcon Name="FfIconName.Check" Size="13" />
+                        }
+                    </button>
+                }
+
+                @if (!FilteredOptions.Any())
+                {
+                    <div class="ff-field__hint" style="padding: 8px; text-align: center;">Ничего не найдено</div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    public sealed record MultiOption(TValue Value, string Label);
+
+    [Parameter, EditorRequired] public IReadOnlyList<MultiOption> Options { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyCollection<TValue> SelectedValues { get; set; } = [];
+    [Parameter] public EventCallback<IReadOnlyCollection<TValue>> SelectedValuesChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Все";
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public bool FullWidth { get; set; }
+    [Parameter] public bool AlignRight { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    private bool _open;
+    private string _search = string.Empty;
+
+    private IEnumerable<MultiOption> FilteredOptions =>
+        string.IsNullOrWhiteSpace(_search)
+            ? Options
+            : Options.Where(o => o.Label.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private bool AreAllSelected =>
+        Options.Count > 0 && Options.All(o => SelectedValues.Any(v => EqualityComparer<TValue>.Default.Equals(v, o.Value)));
+
+    private string TriggerLabel
+    {
+        get
+        {
+            if (SelectedValues.Count == 0) return Placeholder;
+            if (SelectedValues.Count == 1)
+            {
+                var first = SelectedValues.First();
+                return Options.FirstOrDefault(o => EqualityComparer<TValue>.Default.Equals(o.Value, first))?.Label ?? Placeholder;
+            }
+            return $"{Placeholder}: {SelectedValues.Count}";
+        }
+    }
+
+    private void Close() => _open = false;
+
+    private async Task ToggleItemAsync(TValue val)
+    {
+        var list = SelectedValues.ToList();
+        var existingIdx = list.FindIndex(v => EqualityComparer<TValue>.Default.Equals(v, val));
+        if (existingIdx >= 0)
+            list.RemoveAt(existingIdx);
+        else
+            list.Add(val);
+
+        await SelectedValuesChanged.InvokeAsync(list);
+    }
+
+    private async Task ToggleSelectAllAsync()
+    {
+        IReadOnlyCollection<TValue> next = AreAllSelected
+            ? []
+            : Options.Select(o => o.Value).ToList();
+        await SelectedValuesChanged.InvokeAsync(next);
+    }
+
+    private async Task ClearAllAsync()
+    {
+        await SelectedValuesChanged.InvokeAsync([]);
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") _open = false;
+    }
+}

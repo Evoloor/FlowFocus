@@ -1,0 +1,252 @@
+@namespace FlowFocus.UI.Components.Editor
+@inject SubtaskEditorState SubtaskEditor
+
+<section class="ff-editor-section">
+    <div class="ff-editor-section__head">
+        <h3 class="ff-editor-section__title">
+            <FfIcon Name="FfIconName.ListChecks" Size="15" />
+            <span>Подзадачи (@ActiveSubtasks.Count)</span>
+        </h3>
+    </div>
+
+    <div style="display: flex; gap: 8px; align-items: center;">
+        <input class="ff-input ff-input--sm"
+               type="text"
+               value="@_newTitle"
+               placeholder="Быстро добавить подзадачу..."
+               aria-label="Название новой подзадачи"
+               @oninput="e => _newTitle = e.Value?.ToString() ?? string.Empty"
+               @onkeydown="HandleNewKeyDown" />
+        <FfButton Variant="FfButtonVariant.Secondary"
+                  Size="FfButtonSize.Sm"
+                  Icon="FfIconName.Plus"
+                  Disabled="@string.IsNullOrWhiteSpace(_newTitle)"
+                  OnClick="AddDraft">
+            Добавить
+        </FfButton>
+    </div>
+
+    @if (ActiveSubtasks.Count > 0)
+    {
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+            @foreach (var sub in ActiveSubtasks)
+            {
+                var isEditing = ReferenceEquals(_editingTarget, sub);
+                <div class="ff-subtask-editor-item">
+                    <div class="ff-subtask-editor-item__row">
+                        <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
+                            <span style="font-size: var(--ff-text-sm); font-weight: 500; overflow: hidden; text-overflow: ellipsis;">
+                                @sub.Title
+                            </span>
+                            @if (sub.HideUnderSpoiler)
+                            {
+                                <span class="ff-tag-chip">Скрыто</span>
+                            }
+                            @if (sub.IsFavorite)
+                            {
+                                <FfIcon Name="FfIconName.Star" Size="12" Fill="true" CssClass="is-favorite" />
+                            }
+                            @if (sub.EstimatedMinutes is > 0)
+                            {
+                                <span class="ff-metric-sub ff-tabular" style="font-size: var(--ff-text-xs);">
+                                    @DurationFormatHelper.FormatMinutes(sub.EstimatedMinutes.Value)
+                                </span>
+                            }
+                        </div>
+
+                        <div style="display: inline-flex; align-items: center; gap: 4px;">
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="@(isEditing ? FfIconName.ChevronUp : FfIconName.Pencil)"
+                                      IconOnly="true"
+                                      AriaLabel="@(isEditing ? "Свернуть подзадачу" : "Редактировать подзадачу")"
+                                      Title="@(isEditing ? "Свернуть" : "Редактировать")"
+                                      OnClick="() => ToggleInlineEdit(sub)" />
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.Trash"
+                                      IconOnly="true"
+                                      AriaLabel="Удалить подзадачу"
+                                      Title="Удалить"
+                                      OnClick="() => RemoveSubtask(sub)" />
+                        </div>
+                    </div>
+
+                    @if (isEditing)
+                    {
+                        <div class="ff-subtask-editor-item__inline">
+                            <div class="ff-field">
+                                <label class="ff-field__label">Название *</label>
+                                <input class="ff-input ff-input--sm"
+                                       type="text"
+                                       value="@SubtaskEditor.Subtask.Title"
+                                       @oninput="e => SubtaskEditor.Subtask.Title = e.Value?.ToString() ?? string.Empty" />
+                            </div>
+
+                            <div class="ff-field">
+                                <label class="ff-field__label">Описание</label>
+                                <textarea class="ff-textarea"
+                                          style="min-height: 60px;"
+                                          @onchange="e => SubtaskEditor.Subtask.Description = e.Value?.ToString()">@SubtaskEditor.Subtask.Description</textarea>
+                            </div>
+
+                            <div class="ff-form-grid-3">
+                                <div class="ff-field">
+                                    <label class="ff-field__label">Интерес (1–10)</label>
+                                    <input class="ff-input ff-input--sm"
+                                           type="number"
+                                           min="1"
+                                           max="10"
+                                           value="@SubtaskEditor.Subtask.Interest"
+                                           @onchange="e => SubtaskEditor.Subtask.Interest = ParseNullableInt(e.Value, 1, 10)" />
+                                </div>
+                                <div class="ff-field">
+                                    <label class="ff-field__label">Сложность (1–100)</label>
+                                    <input class="ff-input ff-input--sm"
+                                           type="number"
+                                           min="1"
+                                           max="100"
+                                           value="@SubtaskEditor.Subtask.Complexity"
+                                           @onchange="e => SubtaskEditor.Subtask.Complexity = ParseNullableInt(e.Value, 1, 100)" />
+                                </div>
+                                <div class="ff-field">
+                                    <label class="ff-field__label">Время</label>
+                                    <div style="display: flex; gap: 4px;">
+                                        <input class="ff-input ff-input--sm"
+                                               type="number"
+                                               min="1"
+                                               value="@SubtaskEditor.EstimatedValue"
+                                               @onchange="e => SubtaskEditor.EstimatedValue = ParseNullableInt(e.Value, 1, 10000)" />
+                                        <FfSelect TValue="TimeFormat"
+                                                  Options="TimeFormatOptions"
+                                                  Value="@SubtaskEditor.TimeFormat"
+                                                  ValueChanged="tf => SubtaskEditor.TimeFormat = tf"
+                                                  AriaLabel="Единица времени подзадачи"
+                                                  Style="width: 76px; flex-shrink: 0;" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div style="display: flex; flex-wrap: wrap; gap: 16px;">
+                                <label class="ff-switch" style="font-size: var(--ff-text-xs);">
+                                    <input type="checkbox"
+                                           checked="@SubtaskEditor.Subtask.IsFavorite"
+                                           @onchange="e => SubtaskEditor.Subtask.IsFavorite = e.Value is bool b && b" />
+                                    <span>Избранное</span>
+                                </label>
+                                <label class="ff-switch" style="font-size: var(--ff-text-xs);">
+                                    <input type="checkbox"
+                                           checked="@SubtaskEditor.Subtask.HideUnderSpoiler"
+                                           @onchange="e => SubtaskEditor.Subtask.HideUnderSpoiler = e.Value is bool b && b" />
+                                    <span>Скрывать под спойлер</span>
+                                </label>
+                            </div>
+
+                            @if (_subtaskErrors.Count > 0)
+                            {
+                                <div class="ff-alert ff-alert--error">
+                                    @string.Join(" ", _subtaskErrors)
+                                </div>
+                            }
+
+                            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                                <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" OnClick="CancelInlineEdit">
+                                    Отмена
+                                </FfButton>
+                                <FfButton Variant="FfButtonVariant.Primary" Size="FfButtonSize.Sm" OnClick="SaveInlineEditAsync">
+                                    Применить
+                                </FfButton>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public List<SubtaskDto> Subtasks { get; set; } = [];
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private string _newTitle = string.Empty;
+    private SubtaskDto? _editingTarget;
+    private List<string> _subtaskErrors = [];
+
+    private List<SubtaskDto> ActiveSubtasks => Subtasks.Where(s => !s.IsDeleted).ToList();
+
+    private async Task HandleNewKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await AddDraft();
+        }
+    }
+
+    private async Task AddDraft()
+    {
+        if (!SubtaskEditorState.TryAddDraft(Subtasks, _newTitle)) return;
+        _newTitle = string.Empty;
+        await OnChanged.InvokeAsync();
+    }
+
+    private void ToggleInlineEdit(SubtaskDto sub)
+    {
+        _subtaskErrors.Clear();
+        if (ReferenceEquals(_editingTarget, sub))
+        {
+            _editingTarget = null;
+            return;
+        }
+
+        _editingTarget = sub;
+        SubtaskEditor.Initialize(sub);
+    }
+
+    private void CancelInlineEdit()
+    {
+        _editingTarget = null;
+        _subtaskErrors.Clear();
+    }
+
+    private async Task SaveInlineEditAsync()
+    {
+        if (_editingTarget is null) return;
+        var res = SubtaskEditor.BuildResult();
+        if (!res.Success || res.Subtask is null)
+        {
+            _subtaskErrors = res.ValidationErrors.ToList();
+            return;
+        }
+
+        SubtaskEditorState.ReplaceDraft(Subtasks, _editingTarget, res.Subtask);
+        _editingTarget = null;
+        _subtaskErrors.Clear();
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task RemoveSubtask(SubtaskDto sub)
+    {
+        if (ReferenceEquals(_editingTarget, sub))
+        {
+            _editingTarget = null;
+        }
+        SubtaskEditorState.RemoveDraft(Subtasks, sub);
+        await OnChanged.InvokeAsync();
+    }
+
+    private static readonly IReadOnlyList<FfSelect<TimeFormat>.SelectOption> TimeFormatOptions =
+    [
+        new(TimeFormat.Minutes, "мин"),
+        new(TimeFormat.Hours, "ч")
+    ];
+
+    private static int? ParseNullableInt(object? value, int min, int max)
+    {
+        if (int.TryParse(value?.ToString(), out var num))
+        {
+            return Math.Clamp(num, min, max);
+        }
+        return null;
+    }
+}

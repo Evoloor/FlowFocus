@@ -1,5 +1,6 @@
+using Bunit;
 using FluentAssertions;
-using FlowFocus.Blazor.Helpers;
+using FlowFocus.UI.Components.TaskCard;
 using FlowFocus.Presentation.Models;
 using FlowFocus.Presentation.State;
 using FlowFocus.Core;
@@ -482,49 +483,34 @@ public class UiAndUxEngineTests : IntegrationTestBase
     }
 
     /// <summary>
-    /// Verifies that WorkItemStyleHelper calculates unified CSS classes for both TaskItem and SubtaskItem.
+    /// Verifies that FfTaskCard applies unified CSS classes for Planned, Completed, Blocked, Irrelevant, and Compact modes.
     /// </summary>
     [Fact]
-    public void WorkItemStyleHelper_GetCardClass_AppliesCorrectClassesForTaskAndSubtask()
+    public void FfTaskCard_AppliesCorrectClassesForStatusesAndCompactMode()
     {
-        // 1. Regular planned task
-        var plannedTask = new TaskItemBuilder().WithStatus(TaskStatus.Planned).Build();
-        var plannedClasses = WorkItemStyleHelper.GetCardClass(plannedTask);
-        plannedClasses.Should().Be("task-card");
+        using BunitContext ctx = new();
 
-        // 2. Completed nested subtask
-        var completedSubtask = new SubtaskItemBuilder().WithStatus(TaskStatus.Completed).Build();
-        var subtaskClasses = WorkItemStyleHelper.GetCardClass(completedSubtask, isNested: true, displayMode: FlowFocus.Core.Enums.DisplayMode.Compact);
-        subtaskClasses.Should().Contain("task-card");
-        subtaskClasses.Should().Contain("task-card-completed");
-        subtaskClasses.Should().Contain("task-card-nested");
-        subtaskClasses.Should().Contain("task-card-compact");
+        var plannedTask = new TaskItemBuilder().WithTitle("План").WithStatus(TaskStatus.Planned).Build();
+        var cutPlanned = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, plannedTask));
+        cutPlanned.Find("article").ClassList.Should().Contain("ff-task-card");
 
-        // 3. Blocked task
-        var blockedTask = new TaskItemBuilder().WithStatus(TaskStatus.Blocked).Build();
-        WorkItemStyleHelper.GetCardClass(blockedTask).Should().Contain("task-card-blocked");
+        var completedTask = new TaskItemBuilder().WithTitle("Готово").WithStatus(TaskStatus.Completed).Build();
+        var cutCompact = ctx.Render<FfTaskCard>(p => p
+            .Add(x => x.Task, completedTask)
+            .Add(x => x.ViewMode, FfTaskCardViewMode.Compact));
+        cutCompact.Find("article").ClassList.Should().Contain("ff-task-row");
+        cutCompact.Find("article").ClassList.Should().Contain("ff-task-row--completed");
 
-        // 4. Irrelevant subtask
-        var irrelevantSubtask = new SubtaskItemBuilder().WithStatus(TaskStatus.Irrelevant).Build();
-        WorkItemStyleHelper.GetCardClass(irrelevantSubtask).Should().Contain("task-card-irrelevant");
-    }
+        var blockedTask = new TaskItemBuilder().WithTitle("Блок").WithStatus(TaskStatus.Blocked).Build();
+        var cutBlocked = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, blockedTask));
+        cutBlocked.Find("article").ClassList.Should().Contain("ff-task-card--blocked");
 
-    /// <summary>
-    /// Verifies that WorkItemStyleHelper calculates unified title classes for work items.
-    /// </summary>
-    [Fact]
-    public void WorkItemStyleHelper_GetTitleClass_AppliesCorrectTitleClasses()
-    {
-        var completedSub = new SubtaskItemBuilder().WithStatus(TaskStatus.Completed).Build();
-        WorkItemStyleHelper.GetTitleClass(completedSub).Should().Be("title-completed");
+        var irrelevantTask = new TaskItemBuilder().WithTitle("Неактуально").WithStatus(TaskStatus.Irrelevant).Build();
+        var cutIrrelevant = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, irrelevantTask));
+        cutIrrelevant.Find("article").ClassList.Should().Contain("ff-task-card--irrelevant");
 
-        var plannedTask = new TaskItemBuilder().WithStatus(TaskStatus.Planned).Build();
-        WorkItemStyleHelper.GetTitleClass(plannedTask).Should().BeEmpty();
-
-        var irrelevantTask = new TaskItemBuilder().WithStatus(TaskStatus.Irrelevant).Build();
-        WorkItemStyleHelper.GetTitleClass(irrelevantTask).Should().Be("title-irrelevant");
-
-        var notConfiguredTask = new TaskItemBuilder().WithStatus(TaskStatus.NotConfigured).Build();
-        WorkItemStyleHelper.GetTitleClass(notConfiguredTask).Should().Be("title-not-configured");
+        var notConfiguredTask = new TaskItemBuilder().WithTitle("Черновик").WithStatus(TaskStatus.NotConfigured).Build();
+        var cutNc = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, notConfiguredTask));
+        cutNc.Find("article").ClassList.Should().Contain("ff-task-card--not-configured");
     }
 }

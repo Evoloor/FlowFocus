@@ -15,7 +15,8 @@ public partial class PresentationArchitectureLinterTests
         "Microsoft.EntityFrameworkCore",
         "Microsoft.Maui",
         "FlowFocus.Data",
-        "FlowFocus.Blazor"
+        "FlowFocus.Blazor",
+        "FlowFocus.UI"
     ];
 
     [GeneratedRegex(@"//.*$|/\*[\s\S]*?\*/", RegexOptions.Multiline)]
@@ -118,18 +119,25 @@ public partial class PresentationArchitectureLinterTests
             name.Contains("Microsoft.EntityFrameworkCore", StringComparison.OrdinalIgnoreCase) ||
             name.Contains("Microsoft.Maui", StringComparison.OrdinalIgnoreCase) ||
             name.Contains("FlowFocus.Data", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("FlowFocus.Blazor", StringComparison.OrdinalIgnoreCase));
+            name.Contains("FlowFocus.Blazor", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("FlowFocus.UI", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public void BlazorCsproj_ShouldNotReferenceDataLayer()
+    public void UiCsproj_ShouldNotReferenceDataLayerOrMudBlazor()
     {
-        var blazorCsproj = Path.Combine(FindRepoRoot(), "FlowFocus.Blazor", "FlowFocus.Blazor.csproj");
-        var doc = XDocument.Parse(File.ReadAllText(blazorCsproj));
+        var uiCsproj = Path.Combine(FindRepoRoot(), "FlowFocus.UI", "FlowFocus.UI.csproj");
+        var doc = XDocument.Parse(File.ReadAllText(uiCsproj));
         var projectRefs = doc.Descendants("ProjectReference")
             .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
             .ToList();
 
         projectRefs.Should().NotContain(p => p.Contains("FlowFocus.Data", StringComparison.OrdinalIgnoreCase));
+
+        var packageRefs = doc.Descendants("PackageReference")
+            .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
+            .ToList();
+
+        packageRefs.Should().NotContain(p => p.Contains("MudBlazor", StringComparison.OrdinalIgnoreCase));
     }
 }

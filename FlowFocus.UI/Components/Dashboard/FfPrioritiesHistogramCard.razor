@@ -1,0 +1,118 @@
+@namespace FlowFocus.UI.Components.Dashboard
+
+<section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 14px;" data-testid="priorities-histogram-card">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+        <h3 style="margin: 0; font-size: var(--ff-text-base); font-weight: 700;">Аналитика приоритетов</h3>
+
+        <FfSelect TValue="HistogramMetricType"
+                  Options="MetricOptions"
+                  Value="@_metric"
+                  ValueChanged="m => _metric = m"
+                  AriaLabel="Метрика приоритетов"
+                  AlignRight="true"
+                  Style="min-width: 185px;" />
+    </div>
+
+    @if (_metric == HistogramMetricType.InterestPriority)
+    {
+        if (Metrics.PriorityInterestHistogram.Count == 0)
+        {
+            <FfEmptyState Icon="FfIconName.BarChart" Title="Нет данных по интересу и приоритетам" />
+        }
+        else
+        {
+            <div class="ff-bar-list">
+                @foreach (var pi in Metrics.PriorityInterestHistogram)
+                {
+                    var pct = Math.Clamp(pi.AverageInterest / 10.0 * 100.0, 0, 100);
+                    <div class="ff-bar-row" title="Задач в группе: @pi.TaskCount">
+                        <div class="ff-bar-row__head">
+                            <span style="display: inline-flex; align-items: center; gap: 6px;">
+                                <span style="width: 8px; height: 8px; border-radius: 9999px; background: @pi.Color;"></span>
+                                <span>@pi.PriorityName</span>
+                            </span>
+                            <span class="ff-tabular">@pi.AverageInterest.ToString("F1", CultureInfo.InvariantCulture) / 10</span>
+                        </div>
+                        <div class="ff-bar-track">
+                            <div class="ff-bar-fill" style="width: @pct.ToString("F1", CultureInfo.InvariantCulture)%; background: @pi.Color;"></div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+    else
+    {
+        var maxVal = Metrics.PriorityHistogram.Values.DefaultIfEmpty(0).Max();
+        if (Metrics.PriorityHistogram.Count == 0 || maxVal == 0)
+        {
+            <FfEmptyState Icon="FfIconName.BarChart" Title="Нет данных по приоритетам" />
+        }
+        else
+        {
+            var colorMap = Metrics.PriorityInterestHistogram.ToDictionary(x => x.PriorityName, x => x.Color);
+            var scale = DurationFormatHelper.ResolveCompactScale(Metrics.PriorityHistogram.Values);
+
+            <div class="ff-bar-list">
+                @foreach (var kv in Metrics.PriorityHistogram)
+                {
+                    var pct = maxVal > 0 ? Math.Round(kv.Value * 100.0 / maxVal, 1) : 0;
+                    var color = colorMap.GetValueOrDefault(kv.Key, "var(--ff-accent)");
+                    var displayValue = Metrics.AggregationMode == DashboardAggregationMode.TimeMinutes
+                        ? DurationFormatHelper.FormatCompact(kv.Value, scale, "0 мин")
+                        : $"{kv.Value} задач";
+                    var tooltip = Metrics.AggregationMode == DashboardAggregationMode.TimeMinutes
+                        ? DurationFormatHelper.FormatMinutes(kv.Value)
+                        : null;
+
+                    <div class="ff-bar-row">
+                        <div class="ff-bar-row__head">
+                            <span style="display: inline-flex; align-items: center; gap: 6px;">
+                                <span style="width: 8px; height: 8px; border-radius: 9999px; background: @color;"></span>
+                                <span>@kv.Key</span>
+                            </span>
+                            <span class="ff-tabular" title="@tooltip">@displayValue</span>
+                        </div>
+                        <div class="ff-bar-track">
+                            <div class="ff-bar-fill" style="width: @pct.ToString("F1", CultureInfo.InvariantCulture)%; background: @color;"></div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public DashboardMetricsDto Metrics { get; set; } = new();
+
+    private HistogramMetricType _metric = HistogramMetricType.Priority;
+
+    private bool IsPriorityDisabled => Metrics.PriorityHistogram.Values.All(v => v == 0);
+    private bool IsInterestDisabled => Metrics.PriorityInterestHistogram.Count == 0;
+
+    private string PriorityMetricLabel => Metrics.AggregationMode == DashboardAggregationMode.TimeMinutes
+        ? "Сумма времени"
+        : "Количество задач";
+
+    private IReadOnlyList<FfSelect<HistogramMetricType>.SelectOption> MetricOptions =>
+        new List<FfSelect<HistogramMetricType>.SelectOption>
+        {
+            new(HistogramMetricType.Priority, PriorityMetricLabel, IsPriorityDisabled),
+            new(HistogramMetricType.InterestPriority, "Средняя интересность", IsInterestDisabled)
+        }
+        .OrderBy(o => o.Disabled ? 1 : 0)
+        .ToList();
+
+    protected override void OnParametersSet()
+    {
+        if (_metric == HistogramMetricType.Priority && IsPriorityDisabled && !IsInterestDisabled)
+        {
+            _metric = HistogramMetricType.InterestPriority;
+        }
+        else if (_metric == HistogramMetricType.InterestPriority && IsInterestDisabled && !IsPriorityDisabled)
+        {
+            _metric = HistogramMetricType.Priority;
+        }
+    }
+}

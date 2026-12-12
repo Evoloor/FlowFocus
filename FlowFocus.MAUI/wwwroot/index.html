@@ -1,11 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
     <title>FlowFocus</title>
     <base href="/" />
-    <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+    <link href="_content/FlowFocus.UI/css/tokens.css" rel="stylesheet" />
+    <link href="_content/FlowFocus.UI/css/components.css" rel="stylesheet" />
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="FlowFocus.MAUI.styles.css" />
     <link rel="icon" href="data:,">
@@ -15,7 +17,9 @@
 
     <div class="status-bar-safe-area"></div>
 
-    <div id="app" style="display:flex;align-items:center;justify-content:center;min-height:100vh;background:#1a1a27;color:#b2b0bf;font-family:'Segoe UI',system-ui,sans-serif;">Загрузка...</div>
+    <div id="app">
+        <div style="display:flex;align-items:center;justify-content:center;width:100%;min-height:100vh;background:#0B0E14;color:#A6B2C4;font-family:'Segoe UI',system-ui,sans-serif;">Загрузка...</div>
+    </div>
 
     <div id="blazor-error-ui" data-nosnippet>
         An unhandled error has occurred.
@@ -24,7 +28,6 @@
     </div>
 
     <script src="_framework/blazor.webview.js" autostart="false"></script>
-    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
 
 </body>
 

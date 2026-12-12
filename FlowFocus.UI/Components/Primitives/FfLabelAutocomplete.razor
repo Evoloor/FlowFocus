@@ -1,0 +1,154 @@
+@namespace FlowFocus.UI.Components.Primitives
+@typeparam TLabel where TLabel : TaskLabelBase
+
+<div class="ff-autocomplete">
+    @if (SelectedItems.Count > 0)
+    {
+        <div class="ff-chip-group">
+            @foreach (var item in SelectedItems)
+            {
+                @if (ItemTemplate is not null)
+                {
+                    @ItemTemplate(item)
+                }
+                else
+                {
+                    <span class="ff-badge">
+                        <span>@DisplayPrefix@item.Name</span>
+                        <button type="button"
+                                class="ff-icon-toggle"
+                                style="inline-size: 18px; block-size: 18px;"
+                                aria-label="Удалить @item.Name"
+                                @onclick="() => OnRemove.InvokeAsync(item)">
+                            <FfIcon Name="FfIconName.X" Size="11" />
+                        </button>
+                    </span>
+                }
+            }
+        </div>
+    }
+
+    <div style="display: flex; gap: 8px; align-items: center;">
+        <input class="ff-input ff-input--sm"
+               type="text"
+               value="@_query"
+               placeholder="@Placeholder"
+               @oninput="HandleInput"
+               @onfocus="() => _isOpen = true"
+               @onkeydown="HandleKeyDown" />
+        <FfButton Variant="FfButtonVariant.Secondary"
+                  Size="FfButtonSize.Sm"
+                  Icon="FfIconName.Plus"
+                  Disabled="@string.IsNullOrWhiteSpace(_query)"
+                  AriaLabel="@AddAriaLabel"
+                  OnClick="CommitCustomAsync">
+            Добавить
+        </FfButton>
+    </div>
+
+    @if (_isOpen && !string.IsNullOrWhiteSpace(_query))
+    {
+        var matches = SearchFunc?.Invoke(_query) ?? [];
+        var trimmed = _query.Trim();
+        var hasExact = matches.Any(m => m.Name.Equals(trimmed, StringComparison.OrdinalIgnoreCase)) ||
+                       SelectedItems.Any(s => s.Name.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
+
+        @if (matches.Count > 0 || !hasExact)
+        {
+            <div class="ff-autocomplete__dropdown" role="listbox">
+                @foreach (var match in matches)
+                {
+                    <button type="button"
+                            class="ff-autocomplete__option"
+                            @onclick="() => SelectMatchAsync(match)">
+                        <span>@DisplayPrefix@match.Name</span>
+                        @if (OptionMetaTemplate is not null)
+                        {
+                            @OptionMetaTemplate(match)
+                        }
+                    </button>
+                }
+                @if (!hasExact && ResolveOrDraftFunc is not null)
+                {
+                    <button type="button"
+                            class="ff-autocomplete__option"
+                            style="color: var(--ff-accent);"
+                            @onclick="CommitCustomAsync">
+                        <span>Создать «@trimmed»</span>
+                        <FfIcon Name="FfIconName.Plus" Size="12" />
+                    </button>
+                }
+            </div>
+        }
+    }
+
+    @if (SuggestedItems.Count > 0)
+    {
+        <div class="ff-chip-group">
+            @foreach (var sug in SuggestedItems)
+            {
+                <button type="button"
+                        class="ff-filter-chip"
+                        title="Быстро добавить «@sug.Name»"
+                        @onclick="() => SelectMatchAsync(sug)">
+                    <FfIcon Name="FfIconName.Plus" Size="11" />
+                    <span>@DisplayPrefix@sug.Name</span>
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TLabel> SelectedItems { get; set; } = [];
+    [Parameter] public IReadOnlyList<TLabel> SuggestedItems { get; set; } = [];
+    [Parameter] public Func<string?, List<TLabel>>? SearchFunc { get; set; }
+    [Parameter] public Func<string?, TLabel?>? ResolveOrDraftFunc { get; set; }
+    [Parameter] public EventCallback<TLabel> OnAdd { get; set; }
+    [Parameter] public EventCallback<TLabel> OnRemove { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Поиск или создание...";
+    [Parameter] public string DisplayPrefix { get; set; } = string.Empty;
+    [Parameter] public string AddAriaLabel { get; set; } = "Добавить метку";
+    [Parameter] public RenderFragment<TLabel>? ItemTemplate { get; set; }
+    [Parameter] public RenderFragment<TLabel>? OptionMetaTemplate { get; set; }
+
+    private string _query = string.Empty;
+    private bool _isOpen;
+
+    private void HandleInput(ChangeEventArgs e)
+    {
+        _query = e.Value?.ToString() ?? string.Empty;
+        _isOpen = !string.IsNullOrWhiteSpace(_query);
+    }
+
+    private async Task SelectMatchAsync(TLabel item)
+    {
+        _query = string.Empty;
+        _isOpen = false;
+        await OnAdd.InvokeAsync(item);
+    }
+
+    private async Task CommitCustomAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_query) || ResolveOrDraftFunc is null) return;
+        var resolved = ResolveOrDraftFunc(_query);
+        if (resolved is null) return;
+
+        _query = string.Empty;
+        _isOpen = false;
+        await OnAdd.InvokeAsync(resolved);
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await CommitCustomAsync();
+        }
+        else if (e.Key == "Escape")
+        {
+            _query = string.Empty;
+            _isOpen = false;
+        }
+    }
+}

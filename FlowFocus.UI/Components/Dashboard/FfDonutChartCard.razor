@@ -1,0 +1,95 @@
+@namespace FlowFocus.UI.Components.Dashboard
+
+@{
+    var grouped = PieChartGroupingHelper.GroupSmallSlices(Data, otherLabel: "Другое", maxSlices: 10, thresholdPercent: 0.025);
+    var total = grouped.Values.Sum();
+}
+
+@if (grouped.Count >= 2 && total > 0)
+{
+    var entries = grouped.ToList();
+    const double r = 46.0;
+    var circumference = 2.0 * Math.PI * r;
+    var offset = 0.0;
+
+    <section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 14px;" data-testid="@TestId">
+        <h3 style="margin: 0; font-size: var(--ff-text-base); font-weight: 700;">@Title</h3>
+
+        <div class="ff-donut-layout">
+            <svg width="136" height="136" viewBox="0 0 120 120" role="img" aria-label="@Title" style="flex-shrink: 0;">
+                <circle cx="60" cy="60" r="@r.ToString("F1", CultureInfo.InvariantCulture)"
+                        fill="none"
+                        stroke="var(--ff-glass-chip-bg)"
+                        stroke-width="18" />
+
+                @for (var i = 0; i < entries.Count; i++)
+                {
+                    var kv = entries[i];
+                    var fraction = (double)kv.Value / total;
+                    var dash = fraction * circumference;
+                    var color = SliceColors[i % SliceColors.Length];
+                    var dashArray = $"{dash.ToString("F2", CultureInfo.InvariantCulture)} {(circumference - dash).ToString("F2", CultureInfo.InvariantCulture)}";
+                    var dashOffset = (-offset).ToString("F2", CultureInfo.InvariantCulture);
+                    offset += dash;
+
+                    <circle cx="60" cy="60" r="@r.ToString("F1", CultureInfo.InvariantCulture)"
+                            fill="none"
+                            stroke="@color"
+                            stroke-width="18"
+                            stroke-dasharray="@dashArray"
+                            stroke-dashoffset="@dashOffset"
+                            transform="rotate(-90 60 60)">
+                        <title>@kv.Key: @DurationFormatHelper.FormatMetricValue(kv.Value, AggregationMode)</title>
+                    </circle>
+                }
+            </svg>
+
+            <div class="ff-donut-legend">
+                @for (var i = 0; i < entries.Count; i++)
+                {
+                    var kv = entries[i];
+                    var pct = Math.Round(kv.Value * 100.0 / total, 1);
+                    var color = SliceColors[i % SliceColors.Length];
+                    <div class="ff-donut-legend__row">
+                        <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0;">
+                            <span style="width: 8px; height: 8px; border-radius: 9999px; background: @color; flex-shrink: 0;"></span>
+                            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@kv.Key</span>
+                        </span>
+                        <span class="ff-tabular" title="@(AggregationMode == DashboardAggregationMode.TimeMinutes ? $"{kv.Value} мин" : null)">
+                            @DurationFormatHelper.FormatMetricValue(kv.Value, AggregationMode)
+                            <span style="color: var(--ff-text-muted);">(@pct.ToString("F1", CultureInfo.InvariantCulture)%)</span>
+                        </span>
+                    </div>
+                }
+
+                @if (ShowUntaggedRow && UntaggedTasksCount > 0)
+                {
+                    <div class="ff-donut-legend__row" style="border-top: 1px solid var(--ff-divider-subtle); padding-top: 6px; margin-top: 2px; color: var(--ff-text-secondary);">
+                        <span>Без тегов (@UntaggedTasksCount задач)</span>
+                        <span class="ff-tabular" title="@(AggregationMode == DashboardAggregationMode.TimeMinutes ? $"{UntaggedTasksValue} мин" : null)">
+                            @DurationFormatHelper.FormatMetricValue(UntaggedTasksValue, AggregationMode)
+                            <span style="color: var(--ff-text-muted);">(@UntaggedTasksPercentage.ToString("F1", CultureInfo.InvariantCulture)%)</span>
+                        </span>
+                    </div>
+                }
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string TestId { get; set; } = "donut-chart-card";
+    [Parameter, EditorRequired] public Dictionary<string, int> Data { get; set; } = new();
+    [Parameter] public DashboardAggregationMode AggregationMode { get; set; }
+    [Parameter] public bool ShowUntaggedRow { get; set; }
+    [Parameter] public int UntaggedTasksCount { get; set; }
+    [Parameter] public int UntaggedTasksValue { get; set; }
+    [Parameter] public double UntaggedTasksPercentage { get; set; }
+
+    private static readonly string[] SliceColors =
+    [
+        "#7AA2D6", "#64AC92", "#E0A84B", "#9E8CE0", "#E58A6E",
+        "#38BDF8", "#F472B6", "#34D399", "#FBBF24", "#94A3B8"
+    ];
+}

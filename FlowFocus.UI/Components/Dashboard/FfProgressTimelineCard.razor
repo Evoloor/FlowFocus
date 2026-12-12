@@ -1,0 +1,656 @@
+@namespace FlowFocus.UI.Components.Dashboard
+
+<section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 16px;" data-testid="progress-timeline-card">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+        <div style="display: inline-flex; align-items: center; gap: 8px;">
+            <FfIcon Name="FfIconName.TrendingUp" Size="18" />
+            <h2 style="margin: 0; font-size: var(--ff-text-lg); font-weight: 700;">@CardTitle</h2>
+            <span title="@InfoTooltipText" style="color: var(--ff-text-muted); display: inline-flex; cursor: help;">
+                <FfIcon Name="FfIconName.Info" Size="15" />
+            </span>
+        </div>
+
+        @if (Data.ShowProgressLine)
+        {
+            <div class="ff-segmented" role="group" aria-label="Режим линии прогресса">
+                <button type="button"
+                        class="ff-segmented__btn @(_lineMode == ProgressLineMode.CompletionRate ? "is-active" : null)"
+                        data-testid="line-mode-rate"
+                        @onclick="() => _lineMode = ProgressLineMode.CompletionRate">
+                    % выполнения
+                </button>
+                <button type="button"
+                        class="ff-segmented__btn @(_lineMode == ProgressLineMode.ActiveBacklog ? "is-active" : null)"
+                        data-testid="line-mode-backlog"
+                        @onclick="() => _lineMode = ProgressLineMode.ActiveBacklog">
+                    Бэклог
+                </button>
+            </div>
+        }
+    </div>
+
+    @if (HasAnyKpiCells)
+    {
+        <div class="ff-hero-kpi-strip">
+            @if (ShowActivity)
+            {
+                <div class="ff-hero-kpi-cell" data-kpi="activity">
+                    <div class="ff-hero-kpi-label">
+                        <span>Активность</span>
+                        <span title="Процент дней за период, в которые выполнена хотя бы одна задача">
+                            <FfIcon Name="FfIconName.Info" Size="12" />
+                        </span>
+                    </div>
+                    <div class="ff-hero-kpi-value-row">
+                        <span class="ff-hero-kpi-value">@Metrics.ActivityPercentage.ToString("F1", CultureInfo.InvariantCulture)%</span>
+                    </div>
+                    <div class="ff-hero-kpi-sub">дней с выполненными делами</div>
+                </div>
+            }
+
+            @if (ShowTotal)
+            {
+                var totalMinutes = Metrics.FilteredTotalTimeMinutes;
+                var scale = DurationFormatHelper.ResolveCompactScale(totalMinutes);
+                <div class="ff-hero-kpi-cell" data-kpi="total">
+                    <div class="ff-hero-kpi-label">
+                        <span>@(AggregationMode == DashboardAggregationMode.TimeMinutes ? "Суммарное время" : "Общее количество")</span>
+                    </div>
+                    <div class="ff-hero-kpi-value-row">
+                        @if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+                        {
+                            <span class="ff-hero-kpi-value" title="@DurationFormatHelper.FormatMinutes(totalMinutes)">
+                                @DurationFormatHelper.FormatCompact(totalMinutes, scale, "0 мин")
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="ff-hero-kpi-value">@Metrics.TotalTasksCount</span>
+                            <span class="ff-hero-kpi-sub">задач</span>
+                        }
+                    </div>
+                    <div class="ff-hero-kpi-sub">
+                        @(AggregationMode == DashboardAggregationMode.TimeMinutes
+                            ? $"С оценкой: {Metrics.TasksWithTimeEstimateCount} из {Metrics.TotalTasksCount}"
+                            : $"Подзадач: {Metrics.TotalSubtasksCount}")
+                    </div>
+                </div>
+            }
+            else if (ShowCreated)
+            {
+                var comp = Metrics.PeriodComparison;
+                var periodDays = comp.PeriodDays > 0 ? comp.PeriodDays : PeriodDays;
+                var hasComparison = comp.CreatedTasksCount.HasAnyData;
+                var count = hasComparison
+                    ? (int)Math.Round(comp.CreatedTasksCount.CurrentValue ?? 0)
+                    : (Metrics.CreatedTasksCount ?? 0);
+                var prevCount = (int)Math.Round(comp.CreatedTasksCount.PreviousValue ?? 0);
+                var minutes = hasComparison
+                    ? (int)Math.Round(comp.CreatedTimeMinutes.CurrentValue ?? 0)
+                    : (Metrics.CreatedTasksTimeMinutes ?? 0);
+                var prevMinutes = (int)Math.Round(comp.CreatedTimeMinutes.PreviousValue ?? 0);
+                var scale = DurationFormatHelper.ResolveCompactScale([minutes, prevMinutes]);
+                var activeCreatedMetric = AggregationMode == DashboardAggregationMode.TimeMinutes
+                    ? comp.CreatedTimeMinutes
+                    : comp.CreatedTasksCount;
+                var deltaBadgeText = hasComparison ? FormatComparisonDeltaBadge(activeCreatedMetric) : string.Empty;
+                var prevText = AggregationMode == DashboardAggregationMode.TimeMinutes
+                    ? DurationFormatHelper.FormatCompact(prevMinutes, scale, "0 мин")
+                    : $"{prevCount} задач";
+
+                <div class="ff-hero-kpi-cell" data-kpi="created">
+                    <div class="ff-hero-kpi-label">
+                        <span>Создано за @periodDays дн.</span>
+                    </div>
+                    <div class="ff-hero-kpi-value-row">
+                        @if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+                        {
+                            <span class="ff-hero-kpi-value" title="@DurationFormatHelper.FormatMinutes(minutes)">
+                                @DurationFormatHelper.FormatCompact(minutes, scale, "0 мин")
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="ff-hero-kpi-value">@count</span>
+                        }
+                        @if (!string.IsNullOrEmpty(deltaBadgeText))
+                        {
+                            <span class="ff-delta-badge delta-neutral">@deltaBadgeText</span>
+                        }
+                    </div>
+                    <div class="ff-hero-kpi-sub">
+                        @(hasComparison ? $"Пред. {periodDays} дн.: {prevText}" : $"за последние {periodDays} дн.")
+                    </div>
+                </div>
+            }
+
+            @if (ShowDynamics)
+            {
+                var comp = Metrics.PeriodComparison;
+                var periodDays = comp.PeriodDays > 0 ? comp.PeriodDays : 14;
+                var isPulse = comp.IsFallbackPulse || IsAllTime;
+                var activeMetric = AggregationMode == DashboardAggregationMode.TimeMinutes
+                    ? comp.CompletedTimeMinutes
+                    : comp.CompletedTasksCount;
+                var curTasks = (int)Math.Round(comp.CompletedTasksCount.CurrentValue ?? 0);
+                var prevTasks = (int)Math.Round(comp.CompletedTasksCount.PreviousValue ?? 0);
+                var curMinutes = (int)Math.Round(comp.CompletedTimeMinutes.CurrentValue ?? 0);
+                var prevMinutes = (int)Math.Round(comp.CompletedTimeMinutes.PreviousValue ?? 0);
+                var timeScale = DurationFormatHelper.ResolveCompactScale([curMinutes, prevMinutes]);
+                var deltaNumeric = activeMetric.AbsoluteDelta ?? 0;
+                var deltaClass = deltaNumeric > 0 ? "delta-positive" : deltaNumeric < 0 ? "delta-negative" : "delta-neutral";
+                var deltaBadgeText = FormatComparisonDeltaBadge(activeMetric);
+                var prevText = AggregationMode == DashboardAggregationMode.TimeMinutes
+                    ? DurationFormatHelper.FormatCompact(prevMinutes, timeScale, "0 мин")
+                    : $"{prevTasks} задач";
+
+                <div class="ff-hero-kpi-cell" data-kpi="dynamics">
+                    <div class="ff-hero-kpi-label">
+                        <span>@(isPulse ? $"Динамика за {periodDays} дн." : $"Выполнено за {periodDays} дн.")</span>
+                    </div>
+                    <div class="ff-hero-kpi-value-row">
+                        @if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+                        {
+                            <span class="ff-hero-kpi-value" title="@DurationFormatHelper.FormatMinutes(curMinutes)">
+                                @DurationFormatHelper.FormatCompact(curMinutes, timeScale, "0 мин")
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="ff-hero-kpi-value">@curTasks</span>
+                        }
+                        @if (!string.IsNullOrEmpty(deltaBadgeText))
+                        {
+                            <span class="ff-delta-badge @deltaClass">@deltaBadgeText</span>
+                        }
+                    </div>
+                    <div class="ff-hero-kpi-sub">Пред. @periodDays дн.: @prevText</div>
+                </div>
+            }
+
+            @if (ShowProgress)
+            {
+                var isRateMode = _lineMode == ProgressLineMode.CompletionRate;
+                <div class="ff-hero-kpi-cell" data-kpi="progress">
+                    <div class="ff-hero-kpi-label">
+                        <span>@(isRateMode ? "Прогресс (разовые)" : "Активный бэклог")</span>
+                    </div>
+
+                    @if (isRateMode)
+                    {
+                        <div class="ff-hero-kpi-value-row">
+                            <span class="ff-hero-kpi-value">
+                                @(Data.CurrentCompletionRatePercentage.HasValue
+                                    ? $"{Data.CurrentCompletionRatePercentage.Value.ToString("F1", CultureInfo.InvariantCulture)}%"
+                                    : "—")
+                            </span>
+                            @if (!IsAllTime && Data.CompletionRateDeltaPp.HasValue)
+                            {
+                                var deltaPp = Data.CompletionRateDeltaPp.Value;
+                                var deltaClass = deltaPp > 0 ? "delta-positive" : deltaPp < 0 ? "delta-negative" : "delta-neutral";
+                                <span class="ff-delta-badge @deltaClass">@FormatSignedPp(deltaPp)</span>
+                            }
+                        </div>
+                        <div class="ff-hero-kpi-sub">
+                            @(Data.CurrentTotalOneOffWeight > 0
+                                ? $"{FormatTooltipValue(Data.CurrentCompletedOneOffWeight)} из {FormatTooltipValue(Data.CurrentTotalOneOffWeight)}"
+                                : "Нет разовых задач")
+                        </div>
+                    }
+                    else
+                    {
+                        var backlogScale = DurationFormatHelper.ResolveCompactScale(Data.CurrentActiveBacklogValue);
+                        <div class="ff-hero-kpi-value-row">
+                            @if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+                            {
+                                <span class="ff-hero-kpi-value" title="@DurationFormatHelper.FormatMinutes(Data.CurrentActiveBacklogValue)">
+                                    @DurationFormatHelper.FormatCompact(Data.CurrentActiveBacklogValue, backlogScale, "0 мин")
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="ff-hero-kpi-value">@Data.CurrentActiveBacklogValue</span>
+                            }
+                            @if (!IsAllTime && Data.ActiveBacklogDelta.HasValue)
+                            {
+                                var delta = Data.ActiveBacklogDelta.Value;
+                                var deltaClass = delta < 0 ? "delta-positive" : delta > 0 ? "delta-negative" : "delta-neutral";
+                                <span class="ff-delta-badge @deltaClass" data-testid="backlog-delta-badge">@FormatSignedBacklogDelta(delta)</span>
+                            }
+                        </div>
+                        <div class="ff-hero-kpi-sub">активных разовых дел</div>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    @if (IsEmptyChart)
+    {
+        <FfEmptyState Icon="FfIconName.BarChart" Title="@EmptyStateMessage" />
+    }
+    else
+    {
+        var points = Data.Points;
+        var pointCount = points.Count;
+        const double padLeft = 56.0;
+        var padRight = Data.ShowProgressLine ? 56.0 : 24.0;
+        const double padTop = 20.0;
+        const double padBottom = 42.0;
+        const double svgWidth = 920.0;
+        const double svgHeight = 290.0;
+        var plotWidth = svgWidth - padLeft - padRight;
+        var plotHeight = svgHeight - padTop - padBottom;
+        var baselineY = padTop + plotHeight;
+        var niceMaxFlow = ComputeNiceMax(Data.MaxFlowValue, AggregationMode);
+        var niceMaxBacklog = ComputeNiceMax(Data.MaxBacklogValue, AggregationMode);
+        var slotWidth = plotWidth / pointCount;
+        var groupWidth = Math.Min(42.0, slotWidth * 0.68);
+        var barGap = Math.Clamp(groupWidth * 0.12, 2.0, 5.0);
+        var barWidth = Math.Max(4.0, (groupWidth - barGap) / 2.0);
+        var labelStep = pointCount <= 14 ? 1 : (int)Math.Ceiling(pointCount / 10.0);
+        var lineColor = ActiveLineColor;
+        var lineSegments = Data.ShowProgressLine
+            ? BuildLineSegments(points, padLeft, padTop, plotWidth, plotHeight, niceMaxBacklog)
+            : [];
+
+        <div class="ff-svg-wrap" @onmouseleave="() => _hoveredIndex = null">
+            <svg viewBox="0 0 920 290" class="ff-svg-chart" role="img" aria-label="@CardTitle">
+                <defs>
+                    <linearGradient id="@_areaGradientId" x1="0%" y1="0%" x2="0%" y2="100%">
+                        <stop offset="0%" stop-color="@lineColor" stop-opacity="0.20" />
+                        <stop offset="100%" stop-color="@lineColor" stop-opacity="0.0" />
+                    </linearGradient>
+                </defs>
+
+                @for (var stepIdx = 0; stepIdx <= 4; stepIdx++)
+                {
+                    var fraction = stepIdx / 4.0;
+                    var y = baselineY - fraction * plotHeight;
+                    var leftTickValue = (int)Math.Round(niceMaxFlow * fraction);
+                    var leftLabel = DurationFormatHelper.FormatCompactMetricValue(
+                        leftTickValue,
+                        AggregationMode,
+                        DurationFormatHelper.ResolveCompactScale(niceMaxFlow),
+                        "0");
+
+                    <line x1="@Fmt(padLeft)" y1="@Fmt(y)" x2="@Fmt(padLeft + plotWidth)" y2="@Fmt(y)"
+                          stroke="@(stepIdx == 0 ? "var(--ff-chart-axis)" : "var(--ff-chart-grid)")"
+                          stroke-width="1"
+                          stroke-dasharray="@(stepIdx == 0 ? "none" : "3 4")" />
+
+                    @RenderSvgText(padLeft - 8, y + 4, "end", "ff-svg-axis-label", leftLabel)
+
+                    @if (Data.ShowProgressLine)
+                    {
+                        var rightLabel = _lineMode == ProgressLineMode.CompletionRate
+                            ? $"{(int)Math.Round(fraction * 100)}%"
+                            : DurationFormatHelper.FormatCompactMetricValue(
+                                (int)Math.Round(niceMaxBacklog * fraction),
+                                AggregationMode,
+                                DurationFormatHelper.ResolveCompactScale(niceMaxBacklog),
+                                "0");
+
+                        @RenderSvgText(padLeft + plotWidth + 8, y + 4, "start", "ff-svg-axis-label", rightLabel, lineColor)
+                    }
+                }
+
+                @if (_hoveredIndex is >= 0 && _hoveredIndex.Value < pointCount)
+                {
+                    var hX = padLeft + _hoveredIndex.Value * slotWidth;
+                    <rect x="@Fmt(hX)" y="@Fmt(padTop)" width="@Fmt(slotWidth)" height="@Fmt(plotHeight)"
+                          rx="4" fill="var(--ff-glass-chip-bg)" />
+                }
+
+                @for (var i = 0; i < pointCount; i++)
+                {
+                    var pt = points[i];
+                    var slotCenterX = padLeft + (i + 0.5) * slotWidth;
+                    var isHovered = _hoveredIndex == i;
+
+                    var createdH = pt.CreatedValue > 0
+                        ? Math.Max(2.0, (double)pt.CreatedValue / niceMaxFlow * plotHeight)
+                        : 0.0;
+                    var completedH = pt.CompletedValue > 0
+                        ? Math.Max(2.0, (double)pt.CompletedValue / niceMaxFlow * plotHeight)
+                        : 0.0;
+
+                    var createdX = slotCenterX - barGap / 2.0 - barWidth;
+                    var completedX = slotCenterX + barGap / 2.0;
+
+                    if (createdH > 0)
+                    {
+                        <rect x="@Fmt(createdX)"
+                              y="@Fmt(baselineY - createdH)"
+                              width="@Fmt(barWidth)"
+                              height="@Fmt(createdH)"
+                              rx="3"
+                              fill="var(--ff-chart-created)"
+                              fill-opacity="@(isHovered ? "0.92" : "0.56")" />
+                    }
+
+                    if (completedH > 0)
+                    {
+                        <rect x="@Fmt(completedX)"
+                              y="@Fmt(baselineY - completedH)"
+                              width="@Fmt(barWidth)"
+                              height="@Fmt(completedH)"
+                              rx="3"
+                              fill="var(--ff-chart-completed)"
+                              fill-opacity="@(isHovered ? "0.95" : "0.66")" />
+                    }
+
+                    @if (ShouldShowXAxisLabel(i, pointCount, labelStep))
+                    {
+                        @RenderSvgText(slotCenterX, baselineY + 20, "middle", isHovered ? "ff-svg-x-label is-active" : "ff-svg-x-label", pt.Label)
+                    }
+                }
+
+                @if (Data.ShowProgressLine)
+                {
+                    @foreach (var segment in lineSegments)
+                    {
+                        var chartPoints = segment.Select(s => s.Point).ToList();
+                        if (chartPoints.Count >= 2)
+                        {
+                            var areaPath = SvgSplineHelper.BuildMonotoneAreaPath(chartPoints, baselineY, padTop, baselineY);
+                            var linePath = SvgSplineHelper.BuildMonotonePath(chartPoints, padTop, baselineY);
+                            <path d="@areaPath" fill="url(#@_areaGradientId)" />
+                            <path d="@linePath"
+                                  fill="none"
+                                  stroke="@lineColor"
+                                  stroke-width="2.6"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round" />
+                        }
+
+                        @foreach (var item in segment)
+                        {
+                            var isHovered = _hoveredIndex == item.Index;
+                            <circle cx="@Fmt(item.Point.X)"
+                                    cy="@Fmt(item.Point.Y)"
+                                    r="@(isHovered ? "5.2" : "3.2")"
+                                    fill="@(isHovered ? "var(--ff-text-primary)" : lineColor)"
+                                    stroke="@lineColor"
+                                    stroke-width="@(isHovered ? "2.4" : "1.5")" />
+                        }
+                    }
+                }
+
+                @for (var i = 0; i < pointCount; i++)
+                {
+                    var idx = i;
+                    var hitX = padLeft + idx * slotWidth;
+                    <rect x="@Fmt(hitX)" y="@Fmt(padTop)" width="@Fmt(slotWidth)" height="@Fmt(plotHeight + 24)"
+                          fill="transparent"
+                          style="cursor: pointer;"
+                          @onmouseenter="() => _hoveredIndex = idx" />
+                }
+            </svg>
+
+            @if (_hoveredIndex is >= 0 && _hoveredIndex.Value < pointCount)
+            {
+                var hovered = points[_hoveredIndex.Value];
+                var anchorPercent = ((padLeft + (_hoveredIndex.Value + 0.5) * slotWidth) / svgWidth) * 100.0;
+                var tooltipStyle = anchorPercent > 62.0
+                    ? $"right: {(100.0 - anchorPercent).ToString("F1", CultureInfo.InvariantCulture)}%;"
+                    : $"left: {anchorPercent.ToString("F1", CultureInfo.InvariantCulture)}%;";
+                var netDelta = hovered.CompletedValue - hovered.CreatedValue;
+
+                <div class="ff-chart-tooltip" style="@tooltipStyle">
+                    <div style="font-weight: 700;">@hovered.TooltipRangeLabel</div>
+                    <div class="ff-chart-tooltip__row">
+                        <span>Создано (все):</span>
+                        <strong>@FormatTooltipValue(hovered.CreatedValue)</strong>
+                    </div>
+                    <div class="ff-chart-tooltip__row">
+                        <span>Выполнено (все):</span>
+                        <strong>@FormatTooltipValue(hovered.CompletedValue)</strong>
+                    </div>
+                    <div class="ff-chart-tooltip__row">
+                        <span>Баланс потока:</span>
+                        <strong style="color: @(netDelta > 0 ? "var(--ff-status-completed)" : netDelta < 0 ? "var(--ff-danger)" : "var(--ff-text-secondary)")">
+                            @FormatSignedValue(netDelta)
+                        </strong>
+                    </div>
+
+                    @if (Data.ShowProgressLine)
+                    {
+                        <div style="border-top: 1px solid var(--ff-divider-subtle); margin: 2px 0;"></div>
+                        <div class="ff-chart-tooltip__row">
+                            <span>Выполнено (разовые):</span>
+                            <strong>
+                                @(hovered.CompletionRatePercentage.HasValue
+                                    ? $"{hovered.CompletionRatePercentage.Value.ToString("F1", CultureInfo.InvariantCulture)}%"
+                                    : "—")
+                            </strong>
+                        </div>
+                        <div class="ff-chart-tooltip__row">
+                            <span>Активный бэклог:</span>
+                            <strong>@FormatTooltipValue(hovered.ActiveBacklogValue)</strong>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="ff-chart-legend">
+            <div style="display: flex; flex-wrap: wrap; gap: 14px;">
+                <span style="display: inline-flex; align-items: center; gap: 6px;">
+                    <span style="width: 10px; height: 10px; border-radius: 3px; background: var(--ff-chart-created);"></span>
+                    <span>Создано (все)</span>
+                </span>
+                <span style="display: inline-flex; align-items: center; gap: 6px;">
+                    <span style="width: 10px; height: 10px; border-radius: 3px; background: var(--ff-chart-completed);"></span>
+                    <span>Выполнено (все)</span>
+                </span>
+                @if (Data.ShowProgressLine)
+                {
+                    <span style="display: inline-flex; align-items: center; gap: 6px;">
+                        <span style="width: 16px; height: 3px; border-radius: 999px; background: @lineColor;"></span>
+                        <span>@ActiveLineLegendText</span>
+                    </span>
+                }
+            </div>
+            <span class="ff-tag-chip">@GranularityLabel</span>
+        </div>
+    }
+</section>
+
+@code {
+    private enum ProgressLineMode { CompletionRate, ActiveBacklog }
+    private sealed record SegmentNode(int Index, ChartPoint Point);
+
+    private readonly string _areaGradientId = $"ff-area-{Guid.NewGuid():N}";
+    private ProgressLineMode _lineMode = ProgressLineMode.CompletionRate;
+    private int? _hoveredIndex;
+
+    [Parameter] public DashboardMetricsDto Metrics { get; set; } = new();
+    [Parameter] public DashboardFilter Filter { get; set; } = new();
+
+    private ProgressTimelineDto Data => Metrics.ProgressTimeline;
+    private DashboardAggregationMode AggregationMode => Metrics.AggregationMode;
+    private bool IsAllTime => Filter.DateRange == DateRangeMode.AllTime;
+    private bool IsActiveOrCompleted => Filter.Scope is EntityScopeType.Active or EntityScopeType.Completed;
+    private int PeriodDays => Filter.DateRange == DateRangeMode.Representative ? 90 : 14;
+
+    private bool ShowTotal => IsAllTime;
+    private bool ShowActivity => !IsActiveOrCompleted;
+    private bool ShowCreated => !IsAllTime && (Metrics.CreatedTasksCount.HasValue || Metrics.PeriodComparison.CreatedTasksCount.HasAnyData);
+    private bool ShowDynamics => Filter.Scope != EntityScopeType.Active;
+    private bool ShowProgress => !IsActiveOrCompleted;
+    private bool HasAnyKpiCells => ShowTotal || ShowActivity || ShowCreated || ShowDynamics || ShowProgress;
+
+    private string ActiveLineColor => _lineMode == ProgressLineMode.CompletionRate
+        ? "var(--ff-chart-rate)"
+        : "var(--ff-chart-backlog)";
+
+    private string CardTitle => AggregationMode == DashboardAggregationMode.TimeMinutes
+        ? "Прогресс и поток времени"
+        : "Прогресс и поток задач";
+
+    private string InfoTooltipText =>
+        "Столбцы показывают поток всех созданных и выполненных дел (включая повторяющиеся). Линия отражает прогресс только по разовым задачам.";
+
+    private string EmptyStateMessage => AggregationMode == DashboardAggregationMode.TimeMinutes
+        ? "Нет задач с оценкой времени для построения динамики"
+        : "Нет данных для построения графика прогресса";
+
+    private string ActiveLineLegendText => _lineMode == ProgressLineMode.CompletionRate
+        ? "% выполненных (разовые)"
+        : "Активный бэклог (разовые)";
+
+    private string GranularityLabel => Data.Granularity switch
+    {
+        ProgressBucketGranularity.Week => "Шаг: по неделям",
+        ProgressBucketGranularity.Month => "Шаг: по месяцам",
+        ProgressBucketGranularity.Quarter => "Шаг: по кварталам",
+        _ => "Шаг: по дням"
+    };
+
+    private bool HasAnyLineValues => Data.ShowProgressLine && Data.Points.Any(p =>
+        _lineMode == ProgressLineMode.CompletionRate
+            ? p.CompletionRatePercentage.HasValue
+            : p.TotalOneOffWeight > 0 || p.ActiveBacklogValue > 0);
+
+    private bool IsEmptyChart => Data.Points.Count == 0 || (Data.MaxFlowValue == 0 && !HasAnyLineValues);
+
+    private List<List<SegmentNode>> BuildLineSegments(
+        List<ProgressTimelinePointDto> points,
+        double padLeft,
+        double padTop,
+        double plotWidth,
+        double plotHeight,
+        int niceMaxBacklog)
+    {
+        var count = points.Count;
+        var slotWidth = plotWidth / count;
+        var baselineY = padTop + plotHeight;
+        List<List<SegmentNode>> segments = [];
+        List<SegmentNode> current = [];
+
+        for (var i = 0; i < count; i++)
+        {
+            var pt = points[i];
+            double? rawValue = _lineMode == ProgressLineMode.CompletionRate
+                ? pt.CompletionRatePercentage
+                : (pt.TotalOneOffWeight > 0 || Data.MaxBacklogValue > 0 ? pt.ActiveBacklogValue : null);
+
+            if (!rawValue.HasValue)
+            {
+                if (current.Count > 0)
+                {
+                    segments.Add(current);
+                    current = [];
+                }
+                continue;
+            }
+
+            var maxScale = _lineMode == ProgressLineMode.CompletionRate ? 100.0 : Math.Max(1.0, niceMaxBacklog);
+            var ratio = Math.Clamp(rawValue.Value / maxScale, 0.0, 1.0);
+            var x = padLeft + (i + 0.5) * slotWidth;
+            var y = baselineY - ratio * plotHeight;
+            current.Add(new SegmentNode(i, new ChartPoint(x, y)));
+        }
+
+        if (current.Count > 0) segments.Add(current);
+        return segments;
+    }
+
+    private static bool ShouldShowXAxisLabel(int index, int totalCount, int step)
+    {
+        if (step <= 1 || index == totalCount - 1) return true;
+        if (index % step != 0) return false;
+        var minGapToLast = Math.Max(1, (int)Math.Ceiling(step * 0.6));
+        return (totalCount - 1 - index) >= minGapToLast;
+    }
+
+    private static int ComputeNiceMax(int rawMax, DashboardAggregationMode mode)
+    {
+        if (rawMax <= 0) return mode == DashboardAggregationMode.TimeMinutes ? 60 : 4;
+        if (mode == DashboardAggregationMode.TimeMinutes && rawMax >= 60)
+        {
+            var rawStepHours = Math.Ceiling((rawMax / 4.0) / 60.0);
+            return (int)Math.Max(1, rawStepHours) * 60 * 4;
+        }
+
+        var rawStep = rawMax / 4.0;
+        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(rawStep)));
+        var normalized = rawStep / magnitude;
+        double niceNorm = normalized switch
+        {
+            <= 1.0 => 1.0,
+            <= 2.0 => 2.0,
+            <= 3.0 when magnitude < 10 => 3.0,
+            <= 5.0 => 5.0,
+            _ => 10.0
+        };
+        return (int)Math.Max(1, Math.Ceiling(niceNorm * magnitude)) * 4;
+    }
+
+    private string FormatComparisonDeltaBadge(MetricPeriodComparison metric)
+    {
+        if (!metric.AbsoluteDelta.HasValue) return string.Empty;
+        var delta = (int)Math.Round(metric.AbsoluteDelta.Value);
+        var absPart = AggregationMode == DashboardAggregationMode.TimeMinutes
+            ? DurationFormatHelper.FormatSignedMinutes(delta)
+            : (delta > 0 ? $"+{delta}" : delta.ToString(CultureInfo.InvariantCulture));
+        return metric.PercentDelta.HasValue
+            ? $"{absPart} ({FormatSignedPercent(metric.PercentDelta.Value)})"
+            : absPart;
+    }
+
+    private string FormatSignedBacklogDelta(int delta)
+    {
+        if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+            return DurationFormatHelper.FormatSignedMinutes(delta);
+        return delta > 0 ? $"+{delta}" : delta.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatSignedPp(double deltaPp)
+    {
+        var rounded = Math.Round(deltaPp, 1);
+        var absFormatted = Math.Abs(rounded).ToString("0.0", CultureInfo.InvariantCulture);
+        if (rounded > 0) return $"+{absFormatted} п.п.";
+        if (rounded < 0) return $"-{absFormatted} п.п.";
+        return "0.0 п.п.";
+    }
+
+    private static string FormatSignedPercent(double percent)
+    {
+        var rounded = Math.Round(percent, 1);
+        var formatted = Math.Abs(rounded) % 1 == 0
+            ? Math.Abs(rounded).ToString("F0", CultureInfo.InvariantCulture)
+            : Math.Abs(rounded).ToString("F1", CultureInfo.InvariantCulture);
+        if (rounded > 0) return $"+{formatted}%";
+        if (rounded < 0) return $"-{formatted}%";
+        return "0%";
+    }
+
+    private string FormatTooltipValue(int value) => AggregationMode == DashboardAggregationMode.TimeMinutes
+        ? DurationFormatHelper.FormatMinutes(value)
+        : $"{value} задач";
+
+    private string FormatSignedValue(int delta)
+    {
+        if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+            return DurationFormatHelper.FormatSignedMinutes(delta);
+        if (delta > 0) return $"+{delta} задач";
+        if (delta < 0) return $"{delta} задач";
+        return "0 задач";
+    }
+
+    private static string Fmt(double value) => value.ToString("F2", CultureInfo.InvariantCulture);
+
+    private static RenderFragment RenderSvgText(double x, double y, string textAnchor, string cssClass, string content, string? fill = null) => builder =>
+    {
+        builder.OpenElement(0, "text");
+        builder.AddAttribute(1, "x", Fmt(x));
+        builder.AddAttribute(2, "y", Fmt(y));
+        builder.AddAttribute(3, "text-anchor", textAnchor);
+        builder.AddAttribute(4, "class", cssClass);
+        if (!string.IsNullOrEmpty(fill)) builder.AddAttribute(5, "fill", fill);
+        builder.AddContent(6, content);
+        builder.CloseElement();
+    };
+}

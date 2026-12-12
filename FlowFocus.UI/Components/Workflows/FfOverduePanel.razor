@@ -1,0 +1,143 @@
+@namespace FlowFocus.UI.Components.Workflows
+@inject OverdueTasksUseCase OverdueUseCase
+@inject TaskActionsUseCase TaskActions
+@inject ShellState ShellState
+@inject FfWorkspaceCoordinator Coordinator
+@inject FfToastService ToastService
+
+<FfDrawer IsOpen="true"
+          Title="Просроченные задачи"
+          Subtitle="@($"Осталось разобрать: {_tasks.Count}")"
+          Width="560px"
+          OnClose="() => Coordinator.CloseOverlay()">
+    <ChildContent>
+        @if (_tasks.Count == 0)
+        {
+            <FfEmptyState Icon="FfIconName.CheckCircle"
+                          Title="Просроченных задач не осталось"
+                          Description="Все просроченные задачи разобраны." />
+        }
+        else
+        {
+            var hideTitles = ShellState.Settings?.HideTaskTitlesDefault ?? false;
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                @foreach (var task in _tasks)
+                {
+                    var title = hideTitles && task.HideUnderSpoiler ? PrivacyHelper.MaskText(task.Title) : task.Title;
+                    <div class="ff-glass-card" style="padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;">
+                        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
+                            <div style="min-width: 0; flex: 1;">
+                                <div style="font-weight: 600; font-size: var(--ff-text-sm);">@title</div>
+                                <div style="font-size: var(--ff-text-xs); color: var(--ff-status-overdue); margin-top: 2px;">
+                                    Срок: @(task.ScheduledDate?.ToString("dd.MM.yyyy") ?? "—")
+                                    @if (task.IsRecurring)
+                                    {
+                                        <span> · Повтор</span>
+                                    }
+                                </div>
+                            </div>
+
+                            @if (task.Priority is not null)
+                            {
+                                <span class="ff-badge">@task.Priority.Name</span>
+                            }
+                        </div>
+
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                            <FfButton Variant="FfButtonVariant.Primary"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.Pencil"
+                                      OnClick="() => Coordinator.OpenEditTask(task)">
+                                Настроить
+                            </FfButton>
+                            <FfButton Variant="FfButtonVariant.Secondary"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.Check"
+                                      Disabled="@(task.IsBlocked || task.Status == TaskStatus.NotConfigured)"
+                                      OnClick="() => CompleteTask(task)">
+                                Выполнена
+                            </FfButton>
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.Archive"
+                                      OnClick="() => MarkIrrelevant(task)">
+                                Неактуальна
+                            </FfButton>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </ChildContent>
+
+    <Footer>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+            <FfButton Variant="FfButtonVariant.Ghost" OnClick="() => Coordinator.SnoozeOverdue()">
+                Напомнить позже
+            </FfButton>
+
+            <FfButton Variant="FfButtonVariant.Primary"
+                      Icon="FfIconName.RefreshCw"
+                      Disabled="@(_tasks.Count == 0)"
+                      OnClick="AutoDistributeAll">
+                Перераспределить автоматически
+            </FfButton>
+        </div>
+    </Footer>
+</FfDrawer>
+
+@code {
+    private List<TaskItem> _tasks = [];
+
+    protected override void OnInitialized()
+    {
+        Reload();
+    }
+
+    private void Reload()
+    {
+        _tasks = OverdueUseCase.GetOverdueTasks();
+        if (_tasks.Count == 0)
+        {
+            Coordinator.CloseOverlay();
+        }
+    }
+
+    private void CompleteTask(TaskItem task)
+    {
+        var result = TaskActions.CompleteTask(task.Id);
+        if (result.UnblockedTasks.Count > 0)
+        {
+            ToastService.ShowActionable(
+                $"Задача выполнена! Разблокировано: {result.UnblockedTasks.Count}",
+                FfToastSeverity.Success,
+                "Настроить",
+                () => Coordinator.OpenUnblockedPanel(result.UnblockedTasks));
+        }
+        else
+        {
+            ToastService.ShowSuccess("Задача выполнена");
+        }
+        Reload();
+    }
+
+    private void MarkIrrelevant(TaskItem task)
+    {
+        TaskActions.MarkIrrelevant(task.Id);
+        ToastService.ShowInfo("Задача отмечена как неактуальная");
+        Reload();
+    }
+
+    private void AutoDistributeAll()
+    {
+        if (OverdueUseCase.AutoDistributeOverdue())
+        {
+            ToastService.ShowSuccess("Просроченные задачи перераспределены");
+        }
+        else
+        {
+            ToastService.ShowWarning("Не удалось перераспределить: проверьте настройки");
+        }
+        Reload();
+    }
+}

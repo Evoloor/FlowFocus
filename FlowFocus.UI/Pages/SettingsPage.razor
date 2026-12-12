@@ -1,0 +1,366 @@
+@page "/settings"
+@inject SettingsUseCase SettingsUseCase
+@inject FfWorkspaceCoordinator Coordinator
+@inject FfToastService ToastService
+
+<PageTitle>Настройки — FlowFocus</PageTitle>
+
+<header class="ff-page-header">
+    <div>
+        <h1 class="ff-page-header__title">Настройки</h1>
+        <p class="ff-page-header__subtitle">Дневные лимиты, внешние условия, приватность и шкала приоритетов</p>
+    </div>
+</header>
+
+<div class="ff-settings-grid">
+    @* === 1. Время и дневные лимиты === *@
+    <section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 14px;">
+        <h2 style="margin: 0; font-size: var(--ff-text-lg); font-weight: 700;">Время и дневные лимиты</h2>
+
+        <div class="ff-form-grid-2">
+            <div class="ff-field">
+                <label class="ff-field__label" for="ff-set-daystart">Начало логического дня (0–23 ч)</label>
+                <input id="ff-set-daystart"
+                       class="ff-input"
+                       type="number"
+                       min="0"
+                       max="23"
+                       value="@_settings.DayStartHour"
+                       @onchange="e => _settings.DayStartHour = ClampInt(e.Value, 0, 23, _settings.DayStartHour)" />
+                <span class="ff-field__hint">Определяет, когда календарно наступает новый туду-день.</span>
+            </div>
+
+            <div class="ff-field">
+                <label class="ff-field__label" for="ff-set-tasklimit">Лимит задач в день (1–100)</label>
+                <input id="ff-set-tasklimit"
+                       class="ff-input"
+                       type="number"
+                       min="1"
+                       max="100"
+                       value="@_settings.DailyTaskLimit"
+                       @onchange="e => _settings.DailyTaskLimit = ClampInt(e.Value, 1, 100, _settings.DailyTaskLimit)" />
+            </div>
+
+            <div class="ff-field">
+                <label class="ff-field__label" for="ff-set-complimit">Лимит сложности в день (1–1000)</label>
+                <input id="ff-set-complimit"
+                       class="ff-input"
+                       type="number"
+                       min="1"
+                       max="1000"
+                       value="@_settings.DailyComplexityLimit"
+                       @onchange="e => _settings.DailyComplexityLimit = ClampInt(e.Value, 1, 1000, _settings.DailyComplexityLimit)" />
+            </div>
+
+            <div class="ff-field">
+                <label class="ff-field__label" for="ff-set-timelimit">Дневной бюджет времени (1–24 ч)</label>
+                <input id="ff-set-timelimit"
+                       class="ff-input"
+                       type="number"
+                       min="1"
+                       max="24"
+                       value="@_dailyTimeHours"
+                       @onchange="e => _dailyTimeHours = ClampInt(e.Value, 1, 24, _dailyTimeHours)" />
+            </div>
+        </div>
+    </section>
+
+    @* === 2. Приватность === *@
+    <section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 12px;">
+        <h2 style="margin: 0; font-size: var(--ff-text-lg); font-weight: 700;">Приватность</h2>
+
+        <label class="ff-switch">
+            <input type="checkbox"
+                   checked="@_settings.HideTaskTitlesDefault"
+                   @onchange="HandlePrivacyChanged" />
+            <span>Маскировать названия и описания задач под спойлером</span>
+        </label>
+        <p class="ff-field__hint" style="margin: 0;">
+            При активной настройке задачи с включённым спойлером скрываются в списках и панелях, но их можно временно раскрыть локальной кнопкой.
+        </p>
+    </section>
+
+    @* === 3. Внешние условия === *@
+    <section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 14px;">
+        <div>
+            <h2 style="margin: 0; font-size: var(--ff-text-lg); font-weight: 700;">Внешние условия</h2>
+            <p class="ff-field__hint" style="margin: 4px 0 0;">
+                Переключение состояния условия сразу переводит привязанные задачи в блокировку или возвращает их в план.
+            </p>
+        </div>
+
+        <div style="display: flex; gap: 8px; align-items: center;">
+            <input class="ff-input ff-input--sm"
+                   type="text"
+                   placeholder="Новое внешнее условие (например: «Есть интернет» или «Офис»)..."
+                   value="@_newConditionName"
+                   @oninput="e => _newConditionName = e.Value?.ToString() ?? string.Empty"
+                   @onkeydown="HandleConditionKeyDown" />
+            <FfButton Variant="FfButtonVariant.Secondary"
+                      Size="FfButtonSize.Sm"
+                      Icon="FfIconName.Plus"
+                      Disabled="@string.IsNullOrWhiteSpace(_newConditionName)"
+                      OnClick="AddCondition">
+                Добавить
+            </FfButton>
+        </div>
+
+        @if (_conditions.Count == 0)
+        {
+            <p class="ff-field__hint" style="margin: 0;">Условий пока нет.</p>
+        }
+        else
+        {
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+                @foreach (var cond in _conditions)
+                {
+                    <div class="ff-priority-row" style="justify-content: space-between;">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <label class="ff-switch">
+                                <input type="checkbox"
+                                       checked="@cond.IsActive"
+                                       @onchange="e => ToggleConditionActive(cond, e.Value is bool b && b)" />
+                                <span style="font-weight: 500;">@cond.Name</span>
+                            </label>
+                            <span class="ff-badge @(cond.IsActive ? "ff-badge--cond-ok" : "ff-badge--cond-blocking")">
+                                <span class="ff-cond-dot"></span>
+                                <span>@(cond.IsActive ? "вкл." : "выкл.")</span>
+                            </span>
+                        </div>
+
+                        <FfButton Variant="FfButtonVariant.Ghost"
+                                  Size="FfButtonSize.Sm"
+                                  Icon="FfIconName.Trash"
+                                  IconOnly="true"
+                                  AriaLabel="@($"Удалить условие {cond.Name}")"
+                                  OnClick="() => DeleteConditionAsync(cond)" />
+                    </div>
+                }
+            </div>
+        }
+    </section>
+
+    @* === 4. Приоритеты === *@
+    <section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+            <div>
+                <h2 style="margin: 0; font-size: var(--ff-text-lg); font-weight: 700;">Приоритеты (@_priorities.Count / 20)</h2>
+                <p class="ff-field__hint" style="margin: 4px 0 0;">
+                    Первый элемент в списке — высший приоритет (обходит дневные лимиты при авто-распределении).
+                </p>
+            </div>
+
+            <FfButton Variant="FfButtonVariant.Secondary"
+                      Size="FfButtonSize.Sm"
+                      Icon="FfIconName.Plus"
+                      Disabled="@(_priorities.Count >= 20)"
+                      OnClick="AddPriority">
+                Добавить приоритет
+            </FfButton>
+        </div>
+
+        <div class="ff-field" style="max-width: 340px;">
+            <span class="ff-field__label">Приоритет по умолчанию для новых задач</span>
+            <FfSelect TValue="int?"
+                      Options="BuildDefaultPriorityOptions()"
+                      Value="@_settings.DefaultPriorityId"
+                      ValueChanged="id => _settings.DefaultPriorityId = id"
+                      AriaLabel="Приоритет по умолчанию"
+                      FullWidth="true" />
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+            @for (var idx = 0; idx < _priorities.Count; idx++)
+            {
+                var i = idx;
+                var item = _priorities[i];
+                <div class="ff-priority-row">
+                    <span class="ff-mono" style="width: 24px; color: var(--ff-text-muted); font-size: var(--ff-text-xs);">
+                        #@(i + 1)
+                    </span>
+
+                    <div style="display: inline-flex; gap: 2px;">
+                        <FfButton Variant="FfButtonVariant.Ghost"
+                                  Size="FfButtonSize.Sm"
+                                  Icon="FfIconName.ChevronUp"
+                                  IconOnly="true"
+                                  Disabled="@(i == 0)"
+                                  AriaLabel="Выше"
+                                  OnClick="() => SettingsUseCase.ReorderPriorities(_priorities, item, i - 1)" />
+                        <FfButton Variant="FfButtonVariant.Ghost"
+                                  Size="FfButtonSize.Sm"
+                                  Icon="FfIconName.ChevronDown"
+                                  IconOnly="true"
+                                  Disabled="@(i == _priorities.Count - 1)"
+                                  AriaLabel="Ниже"
+                                  OnClick="() => SettingsUseCase.ReorderPriorities(_priorities, item, i + 1)" />
+                    </div>
+
+                    <input class="ff-input ff-input--sm"
+                           style="flex: 1 1 180px;"
+                           type="text"
+                           value="@item.Name"
+                           aria-label="Название приоритета"
+                           @oninput="e => item.Name = e.Value?.ToString() ?? string.Empty" />
+
+                    <FfColorPicker Value="@item.Color"
+                                   ValueChanged="c => item.Color = c"
+                                   AriaLabel="@($"Цвет приоритета {item.Name}")" />
+
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.Trash"
+                              IconOnly="true"
+                              Disabled="@(_priorities.Count <= 1)"
+                              Title="@(_priorities.Count <= 1 ? "Нельзя удалить последний приоритет" : "Удалить приоритет")"
+                              AriaLabel="Удалить приоритет"
+                              OnClick="() => DeletePriority(item)" />
+                </div>
+            }
+        </div>
+    </section>
+
+    <div class="ff-sticky-save">
+        <FfButton Variant="FfButtonVariant.Ghost"
+                  Icon="FfIconName.RotateCcw"
+                  OnClick="ResetToDefaults">
+            Сбросить по умолчанию
+        </FfButton>
+
+        <FfButton Variant="FfButtonVariant.Primary"
+                  Icon="FfIconName.Check"
+                  OnClick="SaveSettings">
+            Сохранить настройки
+        </FfButton>
+    </div>
+</div>
+
+@code {
+    private static readonly string[] ColorPalette =
+    [
+        "#EF4444", "#F97316", "#EAB308", "#10B981", "#06B6D4", "#3B82F6", "#8B5CF6", "#EC4899"
+    ];
+
+    private UserSettings _settings = new();
+    private int _dailyTimeHours = 8;
+    private List<PriorityDraft> _priorities = [];
+    private List<ExternalCondition> _conditions = [];
+    private string _newConditionName = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        LoadSnapshot();
+    }
+
+    private void LoadSnapshot()
+    {
+        var snap = SettingsUseCase.Load();
+        _settings = snap.Settings;
+        _dailyTimeHours = snap.DailyTimeHours;
+        _priorities = snap.Priorities;
+        _conditions = snap.Conditions;
+    }
+
+    private void HandlePrivacyChanged(ChangeEventArgs e)
+    {
+        var hide = e.Value is bool b && b;
+        var res = SettingsUseCase.UpdatePrivacyMode(_settings, hide);
+        if (!res.Success)
+        {
+            ToastService.ShowError(res.ErrorMessage ?? "Ошибка обновления приватности");
+        }
+    }
+
+    private async Task HandleConditionKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            AddCondition();
+            await Task.CompletedTask;
+        }
+    }
+
+    private void AddCondition()
+    {
+        var created = SettingsUseCase.AddCondition(_newConditionName);
+        if (created is null) return;
+        _newConditionName = string.Empty;
+        _conditions = SettingsUseCase.GetConditions();
+        ToastService.ShowSuccess($"Условие «{created.Name}» добавлено");
+    }
+
+    private void ToggleConditionActive(ExternalCondition cond, bool isActive)
+    {
+        SettingsUseCase.ToggleConditionActive(cond.Id, isActive);
+        _conditions = SettingsUseCase.GetConditions();
+        ToastService.ShowInfo(isActive
+            ? $"Условие «{cond.Name}» включено — зависимые задачи обновлены"
+            : $"Условие «{cond.Name}» выключено — зависимые задачи обновлены");
+    }
+
+    private async Task DeleteConditionAsync(ExternalCondition cond)
+    {
+        var confirmed = await Coordinator.RequestConfirmAsync(
+            "Удалить внешнее условие?",
+            $"Условие «{cond.Name}» будет удалено у всех задач.",
+            confirmLabel: "Удалить",
+            isDanger: true);
+
+        if (!confirmed) return;
+
+        SettingsUseCase.DeleteCondition(cond.Id);
+        _conditions = SettingsUseCase.GetConditions();
+        ToastService.ShowInfo($"Условие «{cond.Name}» удалено");
+    }
+
+    private void AddPriority()
+    {
+        if (_priorities.Count >= 20) return;
+        SettingsUseCase.AddPriority(_priorities, ColorPalette);
+    }
+
+    private void DeletePriority(PriorityDraft item)
+    {
+        var res = SettingsUseCase.DeletePriority(_settings, _priorities, item);
+        if (!res.Deleted && !string.IsNullOrEmpty(res.BlockReason))
+        {
+            ToastService.ShowWarning(res.BlockReason);
+        }
+    }
+
+    private IReadOnlyList<FfSelect<int?>.SelectOption> BuildDefaultPriorityOptions()
+    {
+        var opts = new List<FfSelect<int?>.SelectOption> { new(null, "Не выбран") };
+        opts.AddRange(_priorities.Select(p => new FfSelect<int?>.SelectOption(p.Id, p.Name)));
+        return opts;
+    }
+
+    private void ResetToDefaults()
+    {
+        SettingsUseCase.ResetToDefaults(_settings, out _dailyTimeHours);
+        ToastService.ShowInfo("Значения сброшены (нажмите «Сохранить настройки» для применения)");
+    }
+
+    private void SaveSettings()
+    {
+        var result = SettingsUseCase.Save(_settings, _dailyTimeHours, _priorities);
+        if (result.Success)
+        {
+            ToastService.ShowSuccess("Настройки сохранены");
+        }
+        else
+        {
+            ToastService.ShowError(result.ErrorMessage ?? "Ошибка сохранения настроек");
+        }
+    }
+
+    private static int ClampInt(object? value, int min, int max, int fallback) =>
+        int.TryParse(value?.ToString(), out var num) ? Math.Clamp(num, min, max) : fallback;
+
+    private static string NormalizeHex(string? raw, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        var trimmed = raw.Trim();
+        return trimmed.StartsWith('#') ? trimmed : "#" + trimmed;
+    }
+}

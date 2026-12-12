@@ -1,0 +1,72 @@
+@namespace FlowFocus.UI.Components.Primitives
+
+@if (IsOpen)
+{
+    <div class="ff-drawer-backdrop"
+         role="presentation"
+         @onclick="HandleBackdropClick"
+         @onkeydown="HandleKeyDown">
+        <aside class="ff-drawer"
+               style="@($"width: min({Width}, 100vw);")"
+               role="dialog"
+               aria-modal="true"
+               aria-label="@Title"
+               tabindex="-1"
+               @onclick:stopPropagation="true">
+            <header class="ff-drawer__header">
+                <div style="min-width: 0; flex: 1;">
+                    <h2 class="ff-drawer__title">@Title</h2>
+                    @if (!string.IsNullOrWhiteSpace(Subtitle))
+                    {
+                        <p class="ff-drawer__subtitle">@Subtitle</p>
+                    }
+                </div>
+
+                <div style="display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                    @if (HeaderActions is not null)
+                    {
+                        @HeaderActions
+                    }
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.X"
+                              IconOnly="true"
+                              AriaLabel="Закрыть панель"
+                              Title="Закрыть (Esc)"
+                              OnClick="Close" />
+                </div>
+            </header>
+
+            <div class="ff-drawer__body">
+                @ChildContent
+            </div>
+
+            @if (Footer is not null)
+            {
+                <footer class="ff-drawer__footer">
+                    @Footer
+                </footer>
+            }
+        </aside>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public string Width { get; set; } = "640px";
+    [Parameter] public bool CloseOnBackdropClick { get; set; } = true;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? HeaderActions { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    private Task HandleBackdropClick() =>
+        CloseOnBackdropClick ? Close() : Task.CompletedTask;
+
+    private Task HandleKeyDown(KeyboardEventArgs e) =>
+        e.Key == "Escape" ? Close() : Task.CompletedTask;
+}

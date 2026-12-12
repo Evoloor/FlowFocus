@@ -1,0 +1,259 @@
+@page "/dashboard"
+@inject IPresentationStateFactory StateFactory
+@implements IDisposable
+
+<PageTitle>Дашборд — FlowFocus</PageTitle>
+
+<header class="ff-page-header">
+    <div>
+        <h1 class="ff-page-header__title">Аналитический дашборд</h1>
+        <p class="ff-page-header__subtitle">Динамика потока, параметры, структура задач и рекорды</p>
+    </div>
+</header>
+
+<div class="ff-glass-group ff-dash-filters">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+        <div class="ff-segmented" role="group" aria-label="Режим агрегации">
+            <button type="button"
+                    class="ff-segmented__btn @(_state.Filter.AggregationMode == DashboardAggregationMode.TaskCount ? "is-active" : null)"
+                    data-testid="agg-mode-count"
+                    @onclick="() => _state.SetAggregationMode(DashboardAggregationMode.TaskCount)">
+                Количество задач
+            </button>
+            <button type="button"
+                    class="ff-segmented__btn @(_state.Filter.AggregationMode == DashboardAggregationMode.TimeMinutes ? "is-active" : null)"
+                    data-testid="agg-mode-time"
+                    @onclick="() => _state.SetAggregationMode(DashboardAggregationMode.TimeMinutes)">
+                Сумма времени
+            </button>
+        </div>
+
+        <FfSelect TValue="DateRangeMode"
+                  Options="DateRangeOptions"
+                  Value="@_state.Filter.DateRange"
+                  ValueChanged="mode => _state.SetDateRange(mode)"
+                  AriaLabel="Диапазон дат"
+                  Style="min-width: 220px;" />
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+        <FfSelect TValue="EntityScopeType"
+                  Options="ScopeOptions"
+                  Value="@_state.Filter.Scope"
+                  ValueChanged="HandleScopeSelected"
+                  AriaLabel="Срез сущностей"
+                  AlignRight="@(_state.Filter.Scope is not (EntityScopeType.Tag or EntityScopeType.Condition))"
+                  Style="min-width: 170px;" />
+
+        @if (_state.Filter.Scope == EntityScopeType.Tag)
+        {
+            var tagValue = _state.Filter.TagFilterMode == TagFilterMode.Untagged
+                ? "__untagged__"
+                : (_state.Filter.TagId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty);
+
+            <FfSelect TValue="string"
+                      Options="BuildTagScopeOptions()"
+                      Value="@tagValue"
+                      ValueChanged="HandleTagSelection"
+                      AriaLabel="Выбор тега"
+                      AlignRight="true"
+                      Style="min-width: 200px;" />
+        }
+        else if (_state.Filter.Scope == EntityScopeType.Condition)
+        {
+            <FfSelect TValue="int?"
+                      Options="BuildConditionScopeOptions()"
+                      Value="@_state.Filter.ConditionId"
+                      ValueChanged="HandleConditionSelection"
+                      AriaLabel="Выбор условия"
+                      AlignRight="true"
+                      Style="min-width: 200px;" />
+        }
+    </div>
+</div>
+
+@if (_state.IsLoading)
+{
+    <div class="ff-glass-group ff-empty-state">
+        <span class="ff-btn__spinner" style="inline-size: 26px; block-size: 26px;"></span>
+        <p class="ff-empty-state__desc">Загрузка аналитики...</p>
+    </div>
+}
+else
+{
+    <FfProgressTimelineCard Metrics="_state.Metrics" Filter="_state.Filter" />
+
+    <h2 class="ff-dash-section-title">
+        <FfIcon Name="FfIconName.BarChart" Size="14" />
+        <span>Аналитические гистограммы</span>
+    </h2>
+
+    <div class="ff-dash-grid-3">
+        <FfParametersHistogramCard Metrics="_state.Metrics" />
+        <FfPrioritiesHistogramCard Metrics="_state.Metrics" />
+        @if (_state.Filter.Scope != EntityScopeType.Active)
+        {
+            <FfWeekdayActivityCard Data="_state.Metrics.WeekdayAverages"
+                                   AggregationMode="_state.Metrics.AggregationMode" />
+        }
+    </div>
+
+    <h2 class="ff-dash-section-title">
+        <FfIcon Name="FfIconName.Layers" Size="14" />
+        <span>Структура и категории</span>
+    </h2>
+
+    <div class="ff-dash-grid-2">
+        @if (_state.Filter.Scope != EntityScopeType.Active && _state.Filter.Scope != EntityScopeType.Completed)
+        {
+            <FfStructureBreakdownCard Title="Распределение по статусам"
+                                      TestId="status-distribution-card"
+                                      Items="BuildStatusRows()"
+                                      AggregationMode="_state.Metrics.AggregationMode" />
+        }
+
+        <FfStructureBreakdownCard Title="Источники дат"
+                                  TestId="datesource-distribution-card"
+                                  Items="BuildDateSourceRows()"
+                                  AggregationMode="_state.Metrics.AggregationMode" />
+
+        @if (_state.Filter.Scope != EntityScopeType.Tag)
+        {
+            <FfDonutChartCard Title="Распределение по тегам"
+                              TestId="tags-donut-card"
+                              Data="_state.Metrics.TagsDistribution"
+                              AggregationMode="_state.Metrics.AggregationMode"
+                              ShowUntaggedRow="true"
+                              UntaggedTasksCount="_state.Metrics.UntaggedTasksCount"
+                              UntaggedTasksValue="_state.Metrics.UntaggedTasksValue"
+                              UntaggedTasksPercentage="_state.Metrics.UntaggedTasksPercentage" />
+        }
+
+        @if (_state.Filter.Scope != EntityScopeType.Condition)
+        {
+            <FfDonutChartCard Title="Распределение по внешним условиям"
+                              TestId="conditions-donut-card"
+                              Data="_state.Metrics.ConditionsDistribution"
+                              AggregationMode="_state.Metrics.AggregationMode" />
+        }
+    </div>
+
+    <h2 class="ff-dash-section-title">
+        <FfIcon Name="FfIconName.Flame" Size="14" />
+        <span>Глубокая статистика и рекорды</span>
+    </h2>
+
+    <FfDeepStatsAndRecordsCard Metrics="_state.Metrics" />
+}
+
+@code {
+    private static readonly IReadOnlyList<FfSelect<DateRangeMode>.SelectOption> DateRangeOptions =
+    [
+        new(DateRangeMode.AllTime, "За всё время"),
+        new(DateRangeMode.Recent, "Недавние (14 дн / 100 дел)"),
+        new(DateRangeMode.Representative, "Показательные (3 мес / 300 дел)")
+    ];
+
+    private static readonly IReadOnlyList<FfSelect<EntityScopeType>.SelectOption> ScopeOptions =
+    [
+        new(EntityScopeType.All, "Все задачи"),
+        new(EntityScopeType.Active, "Активные"),
+        new(EntityScopeType.Completed, "Завершённые"),
+        new(EntityScopeType.Tag, "По тегу"),
+        new(EntityScopeType.Condition, "По условию")
+    ];
+
+    private DashboardState _state = default!;
+    private bool _initialized;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _state = StateFactory.CreateDashboardState();
+        _state.StateChanged += OnStateChanged;
+        _initialized = true;
+        await _state.LoadAsync();
+    }
+
+    private void OnStateChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private IReadOnlyList<FfSelect<string>.SelectOption> BuildTagScopeOptions()
+    {
+        var sortedTags = DashboardFilterHelper.SortTags(_state.Tags, _state.TagTaskCounts);
+        var opts = new List<FfSelect<string>.SelectOption>
+        {
+            new("__untagged__", $"Без тегов ({_state.UntaggedTaskCount})")
+        };
+        opts.AddRange(sortedTags.Select(tag =>
+            new FfSelect<string>.SelectOption(
+                tag.Id.ToString(CultureInfo.InvariantCulture),
+                $"{tag.Name} ({_state.TagTaskCounts.GetValueOrDefault(tag.Id, 0)})")));
+        return opts;
+    }
+
+    private IReadOnlyList<FfSelect<int?>.SelectOption> BuildConditionScopeOptions()
+    {
+        var sortedConds = DashboardFilterHelper.SortConditions(_state.Conditions, _state.ConditionTaskCounts);
+        return sortedConds
+            .Select(cond => new FfSelect<int?>.SelectOption(
+                cond.Id,
+                $"{cond.Name} ({_state.ConditionTaskCounts.GetValueOrDefault(cond.Id, 0)})"))
+            .ToList();
+    }
+
+    private void HandleScopeSelected(EntityScopeType scope)
+    {
+        var sortedTags = DashboardFilterHelper.SortTags(_state.Tags, _state.TagTaskCounts);
+        var sortedConds = DashboardFilterHelper.SortConditions(_state.Conditions, _state.ConditionTaskCounts);
+        var next = DashboardFilterHelper.WithScope(_state.Filter, scope, sortedTags, sortedConds);
+        _state.SetFilter(next);
+    }
+
+    private void HandleTagSelection(string? raw)
+    {
+        var selection = raw == "__untagged__"
+            ? new TagFilterSelection(TagFilterMode.Untagged, null)
+            : new TagFilterSelection(TagFilterMode.SpecificTag, int.TryParse(raw, out var id) ? id : null);
+        _state.SetFilter(DashboardFilterHelper.WithTagSelection(_state.Filter, selection));
+    }
+
+    private void HandleConditionSelection(int? condId)
+    {
+        _state.SetFilter(DashboardFilterHelper.WithCondition(_state.Filter, condId));
+    }
+
+    private List<FfStructureBreakdownCard.BreakdownRow> BuildStatusRows()
+    {
+        var dist = _state.Metrics.StatusDistribution;
+        return new List<FfStructureBreakdownCard.BreakdownRow>
+        {
+            new("В плане", dist.GetCount(TaskStatus.Planned), "#7AA2D6"),
+            new("Выполнена", dist.GetCount(TaskStatus.Completed), "#64AC92"),
+            new("Заблокирована", dist.GetCount(TaskStatus.Blocked), "#E0A84B"),
+            new("Не настроена", dist.GetCount(TaskStatus.NotConfigured), "#9E8CE0"),
+            new("Неактуальна", dist.GetCount(TaskStatus.Irrelevant), "#8896AB")
+        }.Where(r => r.Value > 0).ToList();
+    }
+
+    private List<FfStructureBreakdownCard.BreakdownRow> BuildDateSourceRows()
+    {
+        var dist = _state.Metrics.DateSourceDistribution;
+        return new List<FfStructureBreakdownCard.BreakdownRow>
+        {
+            new("Ручная дата", dist.GetCount(DateSource.Manual), "#7AA2D6"),
+            new("Фиксированная авто-дата", dist.GetCount(DateSource.AutoFixed), "#E0A84B"),
+            new("Гибкая авто-дата", dist.GetCount(DateSource.AutoFlexible), "#64AC92")
+        }.Where(r => r.Value > 0).ToList();
+    }
+
+    public void Dispose()
+    {
+        if (_initialized)
+        {
+            _state.StateChanged -= OnStateChanged;
+            _state.Dispose();
+        }
+    }
+}

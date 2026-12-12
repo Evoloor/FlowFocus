@@ -54,6 +54,7 @@ public sealed class TaskListState : IDisposable
     public IReadOnlyCollection<int?> SelectedTagIds { get; private set; } = [];
     public IReadOnlyCollection<int?> SelectedConditionIds { get; private set; } = [];
     public bool HideWithDates { get; private set; }
+    public bool OnlyFavorites { get; private set; }
     public bool ShowInactive { get; private set; }
 
     public int CurrentPage { get; private set; } = 1;
@@ -69,6 +70,7 @@ public sealed class TaskListState : IDisposable
         SelectedTagIds.Count > 0 ||
         SelectedConditionIds.Count > 0 ||
         HideWithDates ||
+        OnlyFavorites ||
         ShowInactive;
 
     public bool AreAllTagsSelected => SelectedTagIds.Count >= AvailableTags.Count + 1;
@@ -135,7 +137,8 @@ public sealed class TaskListState : IDisposable
                 DurationFilter,
                 SelectedTagIds,
                 HideWithDates,
-                SelectedConditionIds);
+                SelectedConditionIds,
+                OnlyFavorites);
             var allFiltered = TaskFilterEvaluator.ApplySort(tasks, SortType).ToList();
 
             lock (_syncRoot)
@@ -292,6 +295,14 @@ public sealed class TaskListState : IDisposable
         Refresh();
     }
 
+    public void SetOnlyFavorites(bool value)
+    {
+        if (OnlyFavorites == value) return;
+        OnlyFavorites = value;
+        CurrentPage = 1;
+        Refresh();
+    }
+
     public void SetPage(int page)
     {
         CurrentPage = Math.Max(1, page);
@@ -374,6 +385,7 @@ public sealed class TaskListState : IDisposable
             ConditionIds = conditionIds,
             IncludeUnconditioned = includeUnconditioned,
             HideWithDates = HideWithDates,
+            OnlyFavorites = OnlyFavorites,
             SortType = SortType,
             Page = page,
             PageSize = _showPagination ? PageSize : int.MaxValue

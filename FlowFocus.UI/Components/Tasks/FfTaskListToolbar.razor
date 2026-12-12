@@ -1,0 +1,319 @@
+@namespace FlowFocus.UI.Components.Tasks
+
+<div class="@(Embedded ? null : "ff-glass-group ff-toolbar")" style="display: flex; flex-direction: column; gap: 10px;">
+    <div class="@(Embedded ? "ff-command-deck__bar" : "ff-toolbar__main")" style="justify-content: flex-start;">
+        <div class="ff-toolbar__search" style="flex: 0 1 250px; min-width: 180px;">
+            <span class="ff-toolbar__search-icon">
+                <FfIcon Name="FfIconName.Search" Size="14" />
+            </span>
+            <input class="ff-input ff-input--sm"
+                   type="search"
+                   value="@State.SearchQuery"
+                   placeholder="Поиск задач..."
+                   aria-label="Поиск задач"
+                   @oninput="HandleSearchInputAsync" />
+        </div>
+
+        @if (ShowSortDropdown)
+        {
+            <FfSelect TValue="SortType"
+                      Options="SortSelectOptions"
+                      Value="@State.SortType"
+                      ValueChanged="HandleSortChangedAsync"
+                      AriaLabel="Сортировка"
+                      Style="min-width: 185px;" />
+        }
+
+        <div class="ff-segmented" role="group" aria-label="Режим отображения">
+            <button type="button"
+                    class="ff-segmented__btn ff-grid-mode-btn @(State.DisplayMode == DisplayMode.Grid ? "is-active" : null)"
+                    title="Сетка карточек"
+                    aria-label="Сетка"
+                    @onclick="() => OnDisplayModeChanged(DisplayMode.Grid)">
+                <FfIcon Name="FfIconName.LayoutGrid" Size="14" />
+            </button>
+            <button type="button"
+                    class="ff-segmented__btn @(State.DisplayMode == DisplayMode.List ? "is-active" : null)"
+                    title="Список карточек"
+                    aria-label="Список"
+                    @onclick="() => OnDisplayModeChanged(DisplayMode.List)">
+                <FfIcon Name="FfIconName.LayoutList" Size="14" />
+            </button>
+            <button type="button"
+                    class="ff-segmented__btn @(State.DisplayMode == DisplayMode.Compact ? "is-active" : null)"
+                    title="Компактные строки"
+                    aria-label="Компактно"
+                    @onclick="() => OnDisplayModeChanged(DisplayMode.Compact)">
+                <FfIcon Name="FfIconName.Rows" Size="14" />
+            </button>
+        </div>
+
+        <FfButton Variant="FfButtonVariant.Outline"
+                  Size="FfButtonSize.Sm"
+                  Icon="FfIconName.Star"
+                  IsSelected="@State.OnlyFavorites"
+                  Title="Только избранные"
+                  AriaLabel="Только избранные"
+                  OnClick="ToggleFavoritesAsync">
+            Избранные
+        </FfButton>
+
+        @if (ShowInactiveToggle && !ShowFilters)
+        {
+            <label class="ff-switch" style="font-size: var(--ff-text-xs); padding-inline: 4px;">
+                <input type="checkbox"
+                       checked="@State.ShowInactive"
+                       @onchange="HandleShowInactiveChangedAsync" />
+                <span>Неактивные</span>
+            </label>
+        }
+
+        @if (ShowFilters)
+        {
+            <FfButton Variant="FfButtonVariant.Outline"
+                      Size="FfButtonSize.Sm"
+                      Icon="FfIconName.Filter"
+                      IsSelected="@(_filtersExpanded || ActiveFilterCount > 0)"
+                      OnClick="() => _filtersExpanded = !_filtersExpanded">
+                Фильтры@(ActiveFilterCount > 0 ? $" ({ActiveFilterCount})" : "")
+            </FfButton>
+        }
+
+        <FfButton Variant="FfButtonVariant.Ghost"
+                  Size="FfButtonSize.Sm"
+                  Icon="FfIconName.RotateCcw"
+                  Disabled="@(!State.HasActiveFilters)"
+                  Title="Сбросить все активные фильтры"
+                  OnClick="OnResetFilters">
+            Сбросить
+        </FfButton>
+    </div>
+
+    @if (ShowFilters && _filtersExpanded)
+    {
+        <div class="ff-filters-panel">
+            <div class="ff-field">
+                <span class="ff-field__label">Статусы</span>
+                <div class="ff-chip-group">
+                    @foreach (var st in StatusOptions)
+                    {
+                        var selected = State.SelectedStatuses.Contains(st.Value);
+                        <button type="button"
+                                class="ff-filter-chip @(selected ? "is-active" : null)"
+                                @onclick="() => ToggleStatusAsync(st.Value)">
+                            @st.Label
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="ff-field">
+                <span class="ff-field__label">Длительность</span>
+                <FfSelect TValue="DurationFilter"
+                          Options="DurationSelectOptions"
+                          Value="@State.DurationFilter"
+                          ValueChanged="HandleDurationChangedAsync"
+                          AriaLabel="Фильтр длительности"
+                          FullWidth="true" />
+
+                <label class="ff-switch" style="font-size: var(--ff-text-xs); margin-top: 6px;">
+                    <input type="checkbox"
+                           checked="@State.HideWithDates"
+                           @onchange="HandleHideWithDatesChangedAsync" />
+                    <span>Скрыть с ручной датой</span>
+                </label>
+            </div>
+
+            <div class="ff-field">
+                <span class="ff-field__label">Период дат</span>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                    <FfDatePicker Value="@State.DateRange?.Start"
+                                  ValueChanged="HandleStartDateChangedAsync"
+                                  Placeholder="От"
+                                  ClearText="Сброс"
+                                  AriaLabel="Дата начала периода" />
+                    <FfDatePicker Value="@State.DateRange?.End"
+                                  ValueChanged="HandleEndDateChangedAsync"
+                                  Placeholder="До"
+                                  ClearText="Сброс"
+                                  AlignRight="true"
+                                  AriaLabel="Дата конца периода" />
+                </div>
+            </div>
+
+            <div class="ff-field">
+                <span class="ff-field__label">Теги</span>
+                <FfMultiSelect TValue="int?"
+                               Options="BuildTagOptions()"
+                               SelectedValues="State.SelectedTagIds"
+                               SelectedValuesChanged="HandleTagSelectionChangedAsync"
+                               Placeholder="Все теги"
+                               AriaLabel="Фильтр по тегам"
+                               FullWidth="true" />
+            </div>
+
+            <div class="ff-field">
+                <span class="ff-field__label">Внешние условия</span>
+                <FfMultiSelect TValue="int?"
+                               Options="BuildConditionOptions()"
+                               SelectedValues="State.SelectedConditionIds"
+                               SelectedValuesChanged="HandleConditionSelectionChangedAsync"
+                               Placeholder="Все условия"
+                               AriaLabel="Фильтр по внешним условиям"
+                               FullWidth="true"
+                               AlignRight="true" />
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TaskListState State { get; set; } = default!;
+    [Parameter] public bool Embedded { get; set; }
+    [Parameter] public bool ShowFilters { get; set; } = true;
+    [Parameter] public bool ShowInactiveToggle { get; set; }
+    [Parameter] public bool ShowSortDropdown { get; set; } = true;
+    [Parameter] public EventCallback OnResetFilters { get; set; }
+    [Parameter] public EventCallback OnUiChanged { get; set; }
+
+    private bool _filtersExpanded;
+
+    private static readonly IReadOnlyList<FfSelect<SortType>.SelectOption> SortSelectOptions =
+    [
+        new(SortType.Relevance, "По релевантности"),
+        new(SortType.DateAsc, "Дата назначения ↑"),
+        new(SortType.DateDesc, "Дата назначения ↓"),
+        new(SortType.DateCreatedAsc, "Дата создания ↑"),
+        new(SortType.DateCreatedDesc, "Дата создания ↓"),
+        new(SortType.ComplexityAsc, "Сложность ↑"),
+        new(SortType.ComplexityDesc, "Сложность ↓"),
+        new(SortType.InterestAsc, "Интересность ↑"),
+        new(SortType.InterestDesc, "Интересность ↓"),
+        new(SortType.DurationAsc, "Время ↑"),
+        new(SortType.DurationDesc, "Время ↓")
+    ];
+
+    private static readonly IReadOnlyList<FfSelect<DurationFilter>.SelectOption> DurationSelectOptions =
+    [
+        new(DurationFilter.All, "Любая длительность"),
+        new(DurationFilter.Short, "Короткие (≤ 10 мин)"),
+        new(DurationFilter.Medium, "Средние (≤ 1 ч)"),
+        new(DurationFilter.Long, "Долгие (≤ 12 ч)"),
+        new(DurationFilter.MultiDay, "Многодневные (> 12 ч)")
+    ];
+
+    private static readonly (TaskStatus Value, string Label)[] StatusOptions =
+    [
+        (TaskStatus.Planned, "В плане"),
+        (TaskStatus.Blocked, "Заблокирована"),
+        (TaskStatus.NotConfigured, "Не настроена"),
+        (TaskStatus.Completed, "Выполнена"),
+        (TaskStatus.Irrelevant, "Неактуальна")
+    ];
+
+    private int ActiveFilterCount
+    {
+        get
+        {
+            var count = 0;
+            if (State.DateRange != null) count++;
+            if (State.DurationFilter != DurationFilter.All) count++;
+            if (State.SelectedTagIds.Count > 0) count++;
+            if (State.SelectedConditionIds.Count > 0) count++;
+            if (State.HideWithDates) count++;
+            if (State.SelectedStatuses.Count != 3 ||
+                !State.SelectedStatuses.Contains(TaskStatus.Planned) ||
+                !State.SelectedStatuses.Contains(TaskStatus.Blocked) ||
+                !State.SelectedStatuses.Contains(TaskStatus.NotConfigured)) count++;
+            return count;
+        }
+    }
+
+    private IReadOnlyList<FfMultiSelect<int?>.MultiOption> BuildTagOptions()
+    {
+        var list = new List<FfMultiSelect<int?>.MultiOption> { new(0, "Без тегов") };
+        list.AddRange(State.AvailableTags.Select(t => new FfMultiSelect<int?>.MultiOption(t.Id, t.Name)));
+        return list;
+    }
+
+    private IReadOnlyList<FfMultiSelect<int?>.MultiOption> BuildConditionOptions()
+    {
+        var list = new List<FfMultiSelect<int?>.MultiOption> { new(0, "Без условий") };
+        list.AddRange(State.AvailableConditions.Select(c => new FfMultiSelect<int?>.MultiOption(c.Id, c.Name)));
+        return list;
+    }
+
+    private async Task HandleSearchInputAsync(ChangeEventArgs e)
+    {
+        State.SetSearchQuery(e.Value?.ToString());
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task HandleSortChangedAsync(SortType sort)
+    {
+        State.SetSortType(sort);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task OnDisplayModeChanged(DisplayMode mode)
+    {
+        State.SetDisplayMode(mode);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task ToggleFavoritesAsync()
+    {
+        State.SetOnlyFavorites(!State.OnlyFavorites);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task HandleShowInactiveChangedAsync(ChangeEventArgs e)
+    {
+        State.SetShowInactive(e.Value is bool b && b);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task HandleDurationChangedAsync(DurationFilter dur)
+    {
+        State.SetDurationFilter(dur);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task HandleHideWithDatesChangedAsync(ChangeEventArgs e)
+    {
+        State.SetHideWithDates(e.Value is bool b && b);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task ToggleStatusAsync(TaskStatus status)
+    {
+        var next = State.SelectedStatuses.ToHashSet();
+        if (!next.Add(status)) next.Remove(status);
+        State.SetSelectedStatuses(next);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task HandleTagSelectionChangedAsync(IReadOnlyCollection<int?> values)
+    {
+        State.SetSelectedTagIds(values);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task HandleConditionSelectionChangedAsync(IReadOnlyCollection<int?> values)
+    {
+        State.SetSelectedConditionIds(values);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task HandleStartDateChangedAsync(DateTime? start)
+    {
+        State.SetDateRange(new DateRangeFilter(start, State.DateRange?.End));
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task HandleEndDateChangedAsync(DateTime? end)
+    {
+        State.SetDateRange(new DateRangeFilter(State.DateRange?.Start, end));
+        await OnUiChanged.InvokeAsync();
+    }
+}

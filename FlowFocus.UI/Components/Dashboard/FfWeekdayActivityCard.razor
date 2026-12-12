@@ -1,0 +1,59 @@
+@namespace FlowFocus.UI.Components.Dashboard
+
+<section class="ff-glass-card" style="display: flex; flex-direction: column; gap: 14px;" data-testid="weekday-activity-card">
+    <h3 style="margin: 0; font-size: var(--ff-text-base); font-weight: 700;">Активность по дням недели</h3>
+
+    @{
+        var maxVal = Data.Values.DefaultIfEmpty(0).Max();
+        var scale = DurationFormatHelper.ResolveCompactScale(Data.Values);
+    }
+
+    @if (maxVal <= 0)
+    {
+        <FfEmptyState Icon="FfIconName.CalendarDays" Title="Нет выполненных задач по дням недели" />
+    }
+    else
+    {
+        <div class="ff-bar-list">
+            @foreach (var day in OrderedDays)
+            {
+                var val = Data.GetValueOrDefault(day.Day, 0);
+                var pct = maxVal > 0 ? Math.Round(val * 100.0 / maxVal, 1) : 0;
+                var display = AggregationMode == DashboardAggregationMode.TimeMinutes
+                    ? DurationFormatHelper.FormatCompact(val, scale, "0 мин")
+                    : $"{DurationFormatHelper.FormatMetricValue(val, AggregationMode)} задач";
+                var tooltip = AggregationMode == DashboardAggregationMode.TimeMinutes
+                    ? DurationFormatHelper.FormatMinutes(val)
+                    : null;
+
+                <div class="ff-bar-row">
+                    <div class="ff-bar-row__head">
+                        <span>@day.Label</span>
+                        <span class="ff-tabular" title="@tooltip">
+                            @display
+                        </span>
+                    </div>
+                    <div class="ff-bar-track">
+                        <div class="ff-bar-fill" style="width: @pct.ToString("F1", CultureInfo.InvariantCulture)%; background: var(--ff-chart-completed);"></div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public Dictionary<DayOfWeek, double> Data { get; set; } = new();
+    [Parameter] public DashboardAggregationMode AggregationMode { get; set; }
+
+    private static readonly (DayOfWeek Day, string Label)[] OrderedDays =
+    [
+        (DayOfWeek.Monday, "Пн"),
+        (DayOfWeek.Tuesday, "Вт"),
+        (DayOfWeek.Wednesday, "Ср"),
+        (DayOfWeek.Thursday, "Чт"),
+        (DayOfWeek.Friday, "Пт"),
+        (DayOfWeek.Saturday, "Сб"),
+        (DayOfWeek.Sunday, "Вс")
+    ];
+}

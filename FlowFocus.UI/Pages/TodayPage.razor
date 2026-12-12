@@ -1,0 +1,100 @@
+@page "/"
+@inject OverdueTasksUseCase OverdueUseCase
+@inject FfWorkspaceCoordinator Coordinator
+@inject FfToastService ToastService
+@implements IDisposable
+
+<PageTitle>Сегодня — FlowFocus</PageTitle>
+
+<FfTaskListWorkspace DefaultFilter="@_todayFilter"
+                     PageTitleText="Сегодня"
+                     PageSubtitleText="@TodoDay.Today.ToDateTime().ToString("dd MMMM, dddd", new CultureInfo("ru-RU"))"
+                     ContextDay="@TodoDay.Today"
+                     ShowFilters="false"
+                     ShowInactiveToggle="true"
+                     ShowPagination="false"
+                     ShowQuickAdd="true"
+                     ShowDailyBudget="true"
+                     EmptyTitle="На сегодня задач нет"
+                     EmptyDescription="Отличный повод отдохнуть или подобрать интересную задачу через режим «Прокрастинация».">
+    <TopBanner>
+        @if (_overdueCount > 0 && !Coordinator.OverdueSnoozed)
+        {
+            <div class="ff-banner" role="region" aria-label="Просроченные задачи">
+                <div class="ff-banner__info">
+                    <span class="ff-banner__icon">
+                        <FfIcon Name="FfIconName.AlertTriangle" Size="20" />
+                    </span>
+                    <div>
+                        <div style="font-weight: 600; font-size: var(--ff-text-sm);">
+                            Просроченных задач: @_overdueCount
+                        </div>
+                        <div style="font-size: var(--ff-text-xs); color: var(--ff-text-secondary);">
+                            Разберите их в единой панели или перераспределите автоматически.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="ff-banner__actions">
+                    <FfButton Variant="FfButtonVariant.Primary"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.ListChecks"
+                              OnClick="() => Coordinator.OpenOverduePanel()">
+                        Разобрать (@_overdueCount)
+                    </FfButton>
+                    <FfButton Variant="FfButtonVariant.Secondary"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.RefreshCw"
+                              OnClick="AutoDistributeOverdue">
+                        Перераспределить авто
+                    </FfButton>
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              OnClick="() => Coordinator.SnoozeOverdue()">
+                        Напомнить позже
+                    </FfButton>
+                </div>
+            </div>
+        }
+    </TopBanner>
+</FfTaskListWorkspace>
+
+@code {
+    private static readonly TaskListFilter _todayFilter = new() { Type = TaskListFilterType.Today };
+    private int _overdueCount;
+
+    protected override void OnInitialized()
+    {
+        RefreshOverdue();
+        Coordinator.StateChanged += OnCoordinatorChanged;
+    }
+
+    private void OnCoordinatorChanged()
+    {
+        RefreshOverdue();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void RefreshOverdue()
+    {
+        _overdueCount = OverdueUseCase.GetOverdueTasks().Count;
+    }
+
+    private void AutoDistributeOverdue()
+    {
+        if (OverdueUseCase.AutoDistributeOverdue())
+        {
+            ToastService.ShowSuccess("Просроченные задачи перераспределены");
+        }
+        else
+        {
+            ToastService.ShowWarning("Не удалось перераспределить: проверьте настройки");
+        }
+        RefreshOverdue();
+    }
+
+    public void Dispose()
+    {
+        Coordinator.StateChanged -= OnCoordinatorChanged;
+    }
+}

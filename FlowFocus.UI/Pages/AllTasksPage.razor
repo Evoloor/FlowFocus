@@ -1,0 +1,18 @@
+@page "/all-tasks"
+
+<PageTitle>Все задачи — FlowFocus</PageTitle>
+
+<FfTaskListWorkspace DefaultFilter="@_allFilter"
+                     PageTitleText="Все задачи"
+                     PageSubtitleText="Полный каталог с расширенными фильтрами, сортировкой и пагинацией"
+                     ShowFilters="true"
+                     ShowInactiveToggle="false"
+                     ShowPagination="true"
+                     ShowQuickAdd="true"
+                     ShowDailyBudget="false"
+                     EmptyTitle="Каталог задач пуст"
+                     EmptyDescription="Создайте первую задачу через быстрый ввод или кнопку «Новая задача»." />
+
+@code {
+    private static readonly TaskListFilter _allFilter = new() { Type = TaskListFilterType.All };
+}

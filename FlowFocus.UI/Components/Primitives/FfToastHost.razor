@@ -1,0 +1,80 @@
+@namespace FlowFocus.UI.Components.Primitives
+@inject FfToastService ToastService
+@implements IDisposable
+
+@if (_toasts.Count > 0)
+{
+    <div class="ff-toast-stack" role="region" aria-label="Уведомления" aria-live="polite">
+        @foreach (var toast in _toasts)
+        {
+            <div class="ff-toast @SeverityClass(toast.Severity)">
+                <div class="ff-toast__top">
+                    <span class="ff-toast__msg">@toast.Message</span>
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.X"
+                              IconOnly="true"
+                              AriaLabel="Закрыть уведомление"
+                              OnClick="@(() => ToastService.Dismiss(toast.Id))" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(toast.ActionLabel) || !string.IsNullOrWhiteSpace(toast.SecondaryLabel))
+                {
+                    <div class="ff-toast__actions">
+                        @if (!string.IsNullOrWhiteSpace(toast.ActionLabel) && toast.OnAction is not null)
+                        {
+                            <FfButton Variant="FfButtonVariant.Primary"
+                                      Size="FfButtonSize.Sm"
+                                      OnClick="@(() => InvokeAndDismiss(toast.Id, toast.OnAction))">
+                                @toast.ActionLabel
+                            </FfButton>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(toast.SecondaryLabel) && toast.OnSecondary is not null)
+                        {
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      OnClick="@(() => InvokeAndDismiss(toast.Id, toast.OnSecondary))">
+                                @toast.SecondaryLabel
+                            </FfButton>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<FfToastMessage> _toasts = [];
+
+    protected override void OnInitialized()
+    {
+        _toasts = ToastService.Toasts;
+        ToastService.Changed += OnToastsChanged;
+    }
+
+    private void OnToastsChanged()
+    {
+        _toasts = ToastService.Toasts;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void InvokeAndDismiss(Guid id, Action callback)
+    {
+        ToastService.Dismiss(id);
+        callback();
+    }
+
+    private static string SeverityClass(FfToastSeverity severity) => severity switch
+    {
+        FfToastSeverity.Success => "ff-toast--success",
+        FfToastSeverity.Warning => "ff-toast--warning",
+        FfToastSeverity.Error => "ff-toast--error",
+        _ => "ff-toast--info"
+    };
+
+    public void Dispose()
+    {
+        ToastService.Changed -= OnToastsChanged;
+    }
+}

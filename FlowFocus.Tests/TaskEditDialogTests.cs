@@ -1,6 +1,8 @@
 using Bunit;
-using FlowFocus.Blazor.Components;
-using FlowFocus.Blazor.EditDialogContents;
+using FlowFocus.UI;
+using FlowFocus.UI.Components.Primitives;
+using FlowFocus.UI.Components.TaskCard;
+using FlowFocus.UI.Components.Tasks;
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
@@ -12,8 +14,6 @@ using FlowFocus.Presentation.Models;
 using FlowFocus.Tests.Builders;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using MudBlazor;
-using MudBlazor.Services;
 using NSubstitute;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
@@ -305,62 +305,50 @@ public class TaskEditDialogTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task TaskDateRow_WhenTaskIsRootTask_RendersScheduledDate()
+    public async Task FfTaskCard_WhenTaskHasManualDate_RendersScheduledDateAndManualIcon()
     {
-        // Arrange
         await using BunitContext ctx = new();
-        ctx.Services.AddMudServices();
-        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
-        ctx.Render<MudPopoverProvider>();
 
+        var futureDate = TodoDay.Today.AddDays(5).ToDateTime();
         var task = new TaskItemBuilder()
             .WithId(400)
             .WithTitle("Обычная задача")
-            .WithScheduledDate(new DateTime(2026, 9, 15), DateSource.Manual)
+            .WithScheduledDate(futureDate, DateSource.Manual)
             .Build();
 
-        // Act
-        var cut = ctx.Render<TaskDateRow>(parameters => parameters
+        var cut = ctx.Render<FfTaskCard>(parameters => parameters
             .Add(p => p.Task, task)
-            .Add(p => p.Today, TodoDay.Today)
-        );
+            .Add(p => p.ReferenceDay, TodoDay.Today));
 
-        // Assert
-        cut.Markup.Should().Contain("15.09.2026");
-        cut.FindComponent<MudIcon>().Instance.Icon.Should().Be(Icons.Material.Filled.Event);
-        cut.FindComponent<MudTooltip>().Instance.Text.Should().Be("Дата задана вручную");
+        var temporal = cut.Find(".ff-temporal");
+        temporal.GetAttribute("title").Should().Contain("Дата задана вручную");
+        temporal.TextContent.Should().Contain(futureDate.ToString("dd.MM"));
+        cut.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.Pin);
     }
 
     [Fact]
-    public async Task TaskDateRow_RendersDistinctIconsAndTooltips_ForAllDateSourcesAndBugFallback()
+    public async Task FfTaskCard_RendersDistinctDateSourceIconsAndTooltips_ForAllDateSourcesAndBugFallback()
     {
         await using BunitContext ctx = new();
-        ctx.Services.AddMudServices();
-        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
-        ctx.Render<MudPopoverProvider>();
-
         var date = TodoDay.Today.Tomorrow.ToDateTime();
 
-        // 1. AutoFlexible
         var autoFlexTask = new TaskItemBuilder()
             .WithId(401)
             .WithScheduledDate(date, DateSource.AutoFlexible)
             .Build();
-        var cutFlex = ctx.Render<TaskDateRow>(p => p.Add(x => x.Task, autoFlexTask).Add(x => x.Today, TodoDay.Today));
-        cutFlex.FindComponent<MudIcon>().Instance.Icon.Should().Be(Icons.Material.Filled.AutoMode);
-        cutFlex.FindComponent<MudTooltip>().Instance.Text.Should().Contain("Авто-распределение");
+        var cutFlex = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, autoFlexTask).Add(x => x.ReferenceDay, TodoDay.Today));
+        cutFlex.Find(".ff-temporal").GetAttribute("title").Should().Contain("Авто-распределение");
+        cutFlex.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.CalendarSync);
 
-        // 2. AutoFixed + IsRecurring
         var recurringTask = new TaskItemBuilder()
             .WithId(402)
             .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
             .WithScheduledDate(date, DateSource.AutoFixed)
             .Build();
-        var cutRec = ctx.Render<TaskDateRow>(p => p.Add(x => x.Task, recurringTask).Add(x => x.Today, TodoDay.Today));
-        cutRec.FindComponent<MudIcon>().Instance.Icon.Should().Be(Icons.Material.Filled.EventRepeat);
-        cutRec.FindComponent<MudTooltip>().Instance.Text.Should().Contain("расписанию повторения");
+        var cutRec = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, recurringTask).Add(x => x.ReferenceDay, TodoDay.Today));
+        cutRec.Find(".ff-temporal").GetAttribute("title").Should().Contain("расписанию повторения");
+        cutRec.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.Repeat);
 
-        // 3. AutoFixed + Pulled Blocker
         var target = new TaskItemBuilder()
             .WithId(403)
             .WithTitle("Подписать договор")
@@ -379,23 +367,18 @@ public class TaskEditDialogTests : IntegrationTestBase
             TargetTask = target,
             Type = RelationType.Blocks
         });
-        var cutBlocker = ctx.Render<TaskDateRow>(p => p.Add(x => x.Task, pulledBlocker).Add(x => x.Today, TodoDay.Today));
-        var blockerIcon = cutBlocker.FindComponent<MudIcon>().Instance;
-        blockerIcon.Icon.Should().Be(Icons.Material.Filled.Link);
-        blockerIcon.Color.Should().Be(Color.Warning);
-        cutBlocker.FindComponent<MudTooltip>().Instance.Text.Should().Contain("Подписать договор");
+        var cutBlocker = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, pulledBlocker).Add(x => x.ReferenceDay, TodoDay.Today));
+        cutBlocker.Find(".ff-temporal").GetAttribute("title").Should().Contain("Подписать договор");
+        cutBlocker.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.Link2);
 
-        // 4. AutoFixed + !IsRecurring without active fixed-date blocked target -> BugReport fallback
         var anomalyTask = new TaskItemBuilder()
             .WithId(405)
             .WithScheduledDate(date, DateSource.AutoFixed)
             .WithStatus(TaskStatus.Planned)
             .Build();
-        var cutAnomaly = ctx.Render<TaskDateRow>(p => p.Add(x => x.Task, anomalyTask).Add(x => x.Today, TodoDay.Today));
-        var anomalyIcon = cutAnomaly.FindComponent<MudIcon>().Instance;
-        anomalyIcon.Icon.Should().Be(Icons.Material.Filled.BugReport);
-        anomalyIcon.Color.Should().Be(Color.Error);
-        cutAnomaly.FindComponent<MudTooltip>().Instance.Text.Should().Contain("Неожиданный источник даты");
+        var cutAnomaly = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, anomalyTask).Add(x => x.ReferenceDay, TodoDay.Today));
+        cutAnomaly.Find(".ff-temporal").GetAttribute("title").Should().Contain("Неожиданный источник даты");
+        cutAnomaly.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.AlertTriangle);
     }
 
     [Fact]
@@ -768,9 +751,8 @@ public class TaskEditDialogTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task TaskList_WithFiltersAndTagsAndConditions_RendersSelectAllFiltersSuccessfully()
+    public async Task FfTaskListWorkspace_WithTagsAndConditions_RendersFiltersSuccessfully()
     {
-        // Arrange
         var tag = TagRepo.GetOrCreate("Тег1");
         var cond = ConditionRepo.GetOrCreate("Условие1");
         var task = new TaskItemBuilder().WithId(540).WithTitle("Задача фильтра").WithStatus(TaskStatus.Planned).Build();
@@ -779,37 +761,35 @@ public class TaskEditDialogTests : IntegrationTestBase
         TaskRepo.Add(task);
 
         await using BunitContext listCtx = new();
-        listCtx.Services.AddMudServices();
         listCtx.Services.AddPresentationLayer();
+        listCtx.Services.AddFlowFocusUi();
         listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
         listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
         listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
         listCtx.Services.AddSingleton<ISettingsRepository>(_settingsRepo);
         listCtx.Services.AddSingleton<INotificationService>(NotificationService);
-        listCtx.Services.AddSingleton<IDialogService>(Substitute.For<IDialogService>());
-        listCtx.Services.AddSingleton<ISnackbar>(Substitute.For<ISnackbar>());
         listCtx.Services.AddSingleton<IPlannerService>(PlannerService);
         listCtx.JSInterop.Mode = JSRuntimeMode.Loose;
 
-        listCtx.Render<MudPopoverProvider>();
-
-        // Act
-        var cut = listCtx.Render<TaskList>(parameters => parameters
+        var cut = listCtx.Render<FfTaskListWorkspace>(parameters => parameters
             .Add(p => p.ShowFilters, true)
-            .Add(p => p.ShowTitle, false)
-        );
+            .Add(p => p.ShowQuickAdd, false));
 
-        // Assert
-        var selects = cut.FindComponents<MudSelect<int?>>();
-        selects.Should().HaveCount(2);
-        selects.Should().OnlyContain(s => s.Instance.SelectAll && s.Instance.Clearable);
-        selects.Should().OnlyContain(s => s.Instance.SelectAllText == "Выделить все");
+        cut.FindAll("button").First(b => b.TextContent.Contains("Фильтры")).Click();
+
+        cut.Find("button[aria-label='Фильтр по тегам']").Click();
+        cut.Markup.Should().Contain("Тег1");
+        cut.Markup.Should().Contain("Без тегов");
+        cut.Markup.Should().Contain("Выбрать все");
+
+        cut.Find("button[aria-label='Фильтр по внешним условиям']").Click();
+        cut.Markup.Should().Contain("Условие1");
+        cut.Markup.Should().Contain("Без условий");
     }
 
     [Fact]
-    public async Task TaskEditDialog_InvertedConditionCheckbox_DefaultsToTrue_AndSavesFalseWhenUnchecked()
+    public void TaskEditorState_InvertedConditionRequirement_DefaultsToTrue_AndSavesFalseWhenToggled()
     {
-        // Arrange: условие "Живу один" (IsActive = false) уже привязано с RequireActive = true
         var condition = ConditionRepo.GetOrCreate("Живу один");
         var task = new TaskItemBuilder()
             .WithId(541)
@@ -826,36 +806,9 @@ public class TaskEditDialogTests : IntegrationTestBase
 
         editor.ConditionRequirements.Should().ContainKey(condition.Id).WhoseValue.Should().BeTrue();
 
-        // Проверяем UI самого ConditionInput: чекбокс "Когда вкл." отмечен по умолчанию и переключает на "НЕ:"
-        await using BunitContext inputCtx = new();
-        inputCtx.Services.AddMudServices();
-        inputCtx.Services.AddPresentationLayer();
-        inputCtx.Services.AddSingleton<ITagRepository>(TagRepo);
-        inputCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
-        inputCtx.JSInterop.Mode = JSRuntimeMode.Loose;
-
-        var selectedConditions = new List<ExternalCondition> { condition };
-        var selectedIds = new HashSet<int> { condition.Id };
-        var inputRequirements = new Dictionary<int, bool>(editor.ConditionRequirements);
-
-        var inputCut = inputCtx.Render<ConditionInput>(p => p
-            .Add(x => x.SelectedLabels, selectedConditions)
-            .Add(x => x.SelectedLabelIds, selectedIds)
-            .Add(x => x.ConditionRequirements, inputRequirements));
-
-        var checkbox = inputCut.FindComponent<MudCheckBox<bool>>();
-        checkbox.Instance.Value.Should().BeTrue();
-        inputCut.Markup.Should().Contain("Живу один");
-        inputCut.Markup.Should().NotContain("НЕ: Живу один");
-
-        // Act: снимаем галочку (инвертируем условие) в UI и прокидываем изменение в TaskEditorState
-        await inputCut.InvokeAsync(() => checkbox.Instance.ValueChanged.InvokeAsync(false));
-        inputCut.Markup.Should().Contain("НЕ: Живу один");
-
         editor.SetConditionRequirement(condition.Id, false);
         var result = editor.Save();
 
-        // Assert: в БД сохранилось RequireActive = false и задача разблокировалась (т.к. условие выкл.)
         result.Success.Should().BeTrue();
         Context.ChangeTracker.Clear();
         var saved = TaskRepo.GetById(541)!;
@@ -864,33 +817,22 @@ public class TaskEditDialogTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task TaskConditions_RendersInvertedPrefixAndSatisfiedColorsCorrectly()
+    public async Task FfTaskCard_RendersInvertedPrefixAndBlockingBadgesCorrectly()
     {
-        // Arrange
         var activeCond = new ExternalCondition { Id = 1, Name = "Гости", IsActive = true };
         var inactiveCond = new ExternalCondition { Id = 2, Name = "Дождь", IsActive = false };
 
         var task = new TaskItemBuilder().WithId(542).WithTitle("Тест чипов").Build();
-        task.Conditions.Add(new() { ConditionId = 1, Condition = activeCond, RequireActive = false });   // не выполнено -> красный
-        task.Conditions.Add(new() { ConditionId = 2, Condition = inactiveCond, RequireActive = false }); // выполнено -> зелёный
+        task.Conditions.Add(new() { ConditionId = 1, Condition = activeCond, RequireActive = false });
+        task.Conditions.Add(new() { ConditionId = 2, Condition = inactiveCond, RequireActive = false });
 
         await using BunitContext ctx = new();
-        ctx.Services.AddMudServices();
-        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, task));
 
-        // Act
-        var cut = ctx.Render<TaskConditions>(p => p
-            .Add(x => x.Task, task)
-            .Add(x => x.DisplayMode, DisplayMode.List));
+        var blockingBadge = cut.Find(".ff-badge--cond-blocking");
+        blockingBadge.TextContent.Should().Contain("НЕ: Гости");
 
-        // Assert
-        var chips = cut.FindComponents<MudChip<string>>();
-        chips.Should().HaveCount(2);
-
-        chips[0].Markup.Should().Contain("НЕ: Гости");
-        chips[0].Instance.Style.Should().Contain("#FFEBEE"); // заблокировано
-
-        chips[1].Markup.Should().Contain("НЕ: Дождь");
-        chips[1].Instance.Style.Should().Contain("#E8F5E9"); // выполнено
+        var okBadge = cut.Find(".ff-badge--cond-ok");
+        okBadge.TextContent.Should().Contain("НЕ: Дождь");
     }
 }

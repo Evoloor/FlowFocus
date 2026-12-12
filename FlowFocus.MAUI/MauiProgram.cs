@@ -1,9 +1,8 @@
 ﻿using Microsoft.Extensions.Logging;
-using FlowFocus.Blazor;
 using FlowFocus.Core.Services;
 using FlowFocus.Data;
 using FlowFocus.Presentation;
-using MudBlazor.Services;
+using FlowFocus.UI;
 
 namespace FlowFocus.MAUI;
 
@@ -17,7 +16,6 @@ public static class MauiProgram
             .ConfigureFonts(fonts => { fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular"); });
 
         builder.Services.AddMauiBlazorWebView();
-        builder.Services.AddMudServices();
 
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();
@@ -30,6 +28,7 @@ public static class MauiProgram
         // Настройка сервисов - используем централизованную регистрацию в FlowFocus.Data
         _ = builder.Services.AddDataLayer(dbPath);
         _ = builder.Services.AddPresentationLayer();
+        _ = builder.Services.AddFlowFocusUi();
         
         // Фоновая инициализация БД параллельно с запуском окна и WebView2
         var app = builder.Build();

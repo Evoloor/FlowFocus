@@ -77,7 +77,8 @@ public static class TaskFilterEvaluator
         DurationFilter durationFilter,
         IEnumerable<int?> selectedTagIds,
         bool hideWithDates,
-        IEnumerable<int?>? selectedConditionIds = null)
+        IEnumerable<int?>? selectedConditionIds = null,
+        bool onlyFavorites = false)
     {
         if (!string.IsNullOrWhiteSpace(searchQuery))
         {
@@ -135,6 +136,11 @@ public static class TaskFilterEvaluator
         if (hideWithDates)
         {
             tasks = tasks.Where(t => t.DateSource is DateSource.AutoFlexible);
+        }
+
+        if (onlyFavorites)
+        {
+            tasks = tasks.Where(t => t.IsFavorite);
         }
 
         return tasks;

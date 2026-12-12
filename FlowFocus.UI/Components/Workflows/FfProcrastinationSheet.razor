@@ -1,0 +1,208 @@
+@namespace FlowFocus.UI.Components.Workflows
+@inject ProcrastinationUseCase ProcrastinationUseCase
+@inject ShellState ShellState
+@inject FfWorkspaceCoordinator Coordinator
+@inject FfToastService ToastService
+
+<div class="ff-dialog-backdrop"
+     role="presentation"
+     @onclick="() => Coordinator.CloseOverlay()"
+     @onkeydown="HandleKeyDown">
+    <div class="ff-dialog"
+         style="width: min(560px, 100%);"
+         role="dialog"
+         aria-modal="true"
+         aria-label="Режим прокрастинации"
+         tabindex="-1"
+         @onclick:stopPropagation="true">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+            <div style="display: inline-flex; align-items: center; gap: 10px;">
+                <FfIcon Name="FfIconName.Zap" Size="20" />
+                <h2 class="ff-dialog__title">Что-нибудь интересное на сегодня</h2>
+            </div>
+
+            <FfButton Variant="FfButtonVariant.Ghost"
+                      Size="FfButtonSize.Sm"
+                      Icon="FfIconName.X"
+                      IconOnly="true"
+                      AriaLabel="Закрыть"
+                      OnClick="() => Coordinator.CloseOverlay()" />
+        </div>
+
+        @if (_currentTask is null)
+        {
+            <FfEmptyState Icon="FfIconName.Sparkles"
+                          Title="Подходящих задач больше нет"
+                          Description="Все доступные задачи с высоким интересом уже просмотрены или запланированы на сегодня." />
+        }
+        else
+        {
+            var hideTitles = ShellState.Settings?.HideTaskTitlesDefault ?? false;
+            var title = hideTitles && _currentTask.HideUnderSpoiler ? PrivacyHelper.MaskText(_currentTask.Title) : _currentTask.Title;
+            var desc = hideTitles && _currentTask.HideUnderSpoiler ? PrivacyHelper.MaskText(_currentTask.Description) : _currentTask.Description;
+
+            <div class="ff-glass-card" style="padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+                <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
+                    <div style="font-weight: 700; font-size: var(--ff-text-base);">@title</div>
+                    @if (_currentTask.Interest.HasValue)
+                    {
+                        <span class="ff-badge">
+                            <FfIcon Name="FfIconName.Flame" Size="12" />
+                            <span>@_currentTask.Interest/10</span>
+                        </span>
+                    }
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(desc))
+                {
+                    <p style="margin: 0; font-size: var(--ff-text-sm); color: var(--ff-text-secondary);">@desc</p>
+                }
+
+                <div class="ff-metrics">
+                    @if (_currentTask.TotalEstimatedMinutes > 0)
+                    {
+                        <span class="ff-metric-item">
+                            <FfIcon Name="FfIconName.Clock" Size="13" />
+                            <span>@DurationFormatHelper.FormatMinutes(_currentTask.TotalEstimatedMinutes)</span>
+                        </span>
+                    }
+                    @if (_currentTask.TotalComplexity > 0)
+                    {
+                        <span class="ff-metric-item">
+                            <FfIcon Name="FfIconName.Gauge" Size="13" />
+                            <span>Сложность @_currentTask.TotalComplexity</span>
+                        </span>
+                    }
+                    @if (_currentTask.Priority is not null)
+                    {
+                        <span class="ff-badge">@_currentTask.Priority.Name</span>
+                    }
+                </div>
+            </div>
+
+            @if (_displaceCandidate is not null)
+            {
+                var candTitle = hideTitles && _displaceCandidate.HideUnderSpoiler
+                    ? PrivacyHelper.MaskText(_displaceCandidate.Title)
+                    : _displaceCandidate.Title;
+
+                <div class="ff-inline-confirm" data-testid="procrastination-displace-choice">
+                    <div style="font-size: var(--ff-text-sm); font-weight: 600;">
+                        Дневной лимит на сегодня заполнен
+                    </div>
+                    <div style="font-size: var(--ff-text-xs); color: var(--ff-text-secondary);">
+                        Можно вытеснить наименее приоритетную задачу «@candTitle» в авто-план или добавить сверх лимита.
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;">
+                        <FfButton Variant="FfButtonVariant.Ghost"
+                                  Size="FfButtonSize.Sm"
+                                  OnClick="() => _displaceCandidate = null">
+                            Назад
+                        </FfButton>
+                        <FfButton Variant="FfButtonVariant.Secondary"
+                                  Size="FfButtonSize.Sm"
+                                  OnClick="AddOverLimit">
+                            Добавить сверх лимита
+                        </FfButton>
+                        <FfButton Variant="FfButtonVariant.Primary"
+                                  Size="FfButtonSize.Sm"
+                                  OnClick="DisplaceAndAdd">
+                            Вытеснить «@candTitle»
+                        </FfButton>
+                    </div>
+                </div>
+            }
+        }
+
+        @if (_displaceCandidate is null)
+        {
+            <div class="ff-dialog__actions" style="justify-content: space-between;">
+                <FfButton Variant="FfButtonVariant.Outline"
+                          Icon="FfIconName.RotateCcw"
+                          OnClick="LoadNext">
+                    Другая задача
+                </FfButton>
+
+                <div style="display: flex; gap: 8px;">
+                    <FfButton Variant="FfButtonVariant.Ghost" OnClick="() => Coordinator.CloseOverlay()">
+                        Закрыть
+                    </FfButton>
+                    @if (_currentTask is not null)
+                    {
+                        <FfButton Variant="FfButtonVariant.Primary"
+                                  Icon="FfIconName.Check"
+                                  OnClick="TryAddToToday">
+                            Взять в сегодняшние планы
+                        </FfButton>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private readonly List<int> _excludedIds = [];
+    private TaskItem? _currentTask;
+    private TaskItem? _displaceCandidate;
+
+    protected override void OnInitialized()
+    {
+        LoadNext();
+    }
+
+    private void LoadNext()
+    {
+        _displaceCandidate = null;
+        if (_currentTask is not null && !_excludedIds.Contains(_currentTask.Id))
+        {
+            _excludedIds.Add(_currentTask.Id);
+        }
+
+        _currentTask = ProcrastinationUseCase.GetNextTask(_excludedIds);
+    }
+
+    private void TryAddToToday()
+    {
+        if (_currentTask is null) return;
+
+        var check = ProcrastinationUseCase.CheckAddToToday(_currentTask);
+        if (!check.CanAdd)
+        {
+            ToastService.ShowWarning("Не удалось проверить настройки лимитов дня");
+            return;
+        }
+
+        if (!check.HasSpace && check.DisplaceCandidate is not null)
+        {
+            _displaceCandidate = check.DisplaceCandidate;
+            return;
+        }
+
+        AddOverLimit();
+    }
+
+    private void DisplaceAndAdd()
+    {
+        if (_currentTask is null || _displaceCandidate is null) return;
+        ProcrastinationUseCase.AddToToday(_currentTask, _displaceCandidate);
+        ToastService.ShowSuccess($"Задача «{_currentTask.Title}» добавлена на сегодня");
+        Coordinator.CloseOverlay();
+    }
+
+    private void AddOverLimit()
+    {
+        if (_currentTask is null) return;
+        ProcrastinationUseCase.AddToToday(_currentTask, taskToDisplace: null);
+        ToastService.ShowSuccess($"Задача «{_currentTask.Title}» добавлена на сегодня");
+        Coordinator.CloseOverlay();
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            Coordinator.CloseOverlay();
+        }
+    }
+}

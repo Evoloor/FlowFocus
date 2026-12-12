@@ -1,0 +1,19 @@
+@page "/not-configured"
+
+<PageTitle>Ненастроенные — FlowFocus</PageTitle>
+
+<FfTaskListWorkspace DefaultFilter="@_notConfiguredFilter"
+                     PageTitleText="Ненастроенные"
+                     PageSubtitleText="Черновики из быстрого ввода — откройте любую карточку в инспекторе для настройки"
+                     ShowFilters="false"
+                     ShowInactiveToggle="false"
+                     ShowSortDropdown="false"
+                     ShowPagination="true"
+                     ShowQuickAdd="true"
+                     ShowDailyBudget="false"
+                     EmptyTitle="Все задачи настроены"
+                     EmptyDescription="Отличная работа — очередь разбора пуста." />
+
+@code {
+    private static readonly TaskListFilter _notConfiguredFilter = new() { Type = TaskListFilterType.NotConfigured };
+}
