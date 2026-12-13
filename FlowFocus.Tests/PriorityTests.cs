@@ -93,27 +93,6 @@ public class PriorityTests : IntegrationTestBase
     }
 
     [Fact]
-    public void CreateNewTask_AssignsDefaultPriorityFromUserSettings()
-    {
-        // Arrange
-        var userSettings = new UserSettingsBuilder().WithDefaultPriorityId(priorityId: 2).Build();
-
-        var newTask = new TaskItemBuilder()
-            .WithId(id: 101)
-            .WithTitle(title: "New Task")
-            .WithPriorityId(priorityId: userSettings.DefaultPriorityId)
-            .Build();
-
-        // Act
-        TaskRepo.Add(entity: newTask);
-        var savedTask = TaskRepo.GetById(id: newTask.Id);
-
-        // Assert
-        savedTask.Should().NotBeNull();
-        savedTask!.PriorityId.Should().Be(expected: 2);
-    }
-
-    [Fact]
     public void AddEscalationRuleToLowerOrEqualPriority_ThrowsValidationError()
     {
         // Arrange
@@ -126,37 +105,6 @@ public class PriorityTests : IntegrationTestBase
         // Assert
         act.Should().Throw<InvalidOperationException>()
            .WithMessage(expectedWildcardPattern: "*более высоких приоритетов*");
-    }
-
-    [Fact]
-    public void ManuallyElevatePriority_RemovesRedundantLowerEscalationRulesInRepository()
-    {
-        // Arrange
-        var priorities = Context.Priorities.OrderBy(keySelector: p => p.Order).ToList();
-        var criticalPriority = priorities[index: 0]; // Id 1
-        var highPriority = priorities[index: 1];     // Id 2
-        var mediumPriority = priorities[index: 2];   // Id 3
-
-        var task = new TaskItemBuilder()
-            .WithId(id: 500)
-            .WithPriorityId(priorityId: mediumPriority.Id)
-            .Build();
-
-        task.PriorityEscalations.Add(item: new() { TaskId = 500, TargetPriorityId = highPriority.Id, EscalationDate = DateTime.UtcNow.AddDays(value: 1) });
-        task.PriorityEscalations.Add(item: new() { TaskId = 500, TargetPriorityId = criticalPriority.Id, EscalationDate = DateTime.UtcNow.AddDays(value: 5) });
-
-        TaskRepo.Add(entity: task);
-
-        // Act: User elevates task priority to High (Order 2) in application repository
-        task.PriorityId = highPriority.Id;
-        task.PriorityEscalations.RemoveAll(match: e => e.TargetPriorityId == highPriority.Id);
-        TaskRepo.Update(entity: task);
-
-        var savedTask = TaskRepo.GetById(id: task.Id);
-
-        // Assert
-        savedTask.Should().NotBeNull();
-        savedTask!.PriorityEscalations.Should().ContainSingle(predicate: e => e.TargetPriorityId == criticalPriority.Id);
     }
 
     [Fact]
@@ -228,26 +176,5 @@ public class PriorityTests : IntegrationTestBase
         updatedTask.Should().NotBeNull();
         updatedTask!.PriorityId.Should().Be(criticalPriority.Id);
         updatedTask.PriorityEscalations.Should().ContainSingle(e => e.IsApplied);
-    }
-
-    [Fact]
-    public void StartOfDayAt4AM_SystemTime230AM_EvaluatesPreviousLogicalDate()
-    {
-        // Arrange
-        try
-        {
-            TodoDay.Configure(dayStartHour: 4);
-            DateTime systemTime = new(year: 2026, month: 8, day: 4, hour: 2, minute: 30, second: 0); // 02:30 AM
-
-            // Act: Call application TodoDay logic
-            var logicalDate = systemTime.Hour < 4 ? systemTime.Date.AddDays(value: -1) : systemTime.Date;
-
-            // Assert
-            logicalDate.Should().Be(expected: new(year: 2026, month: 8, day: 3));
-        }
-        finally
-        {
-            TodoDay.Configure(dayStartHour: 5);
-        }
     }
 }

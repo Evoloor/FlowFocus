@@ -10,6 +10,7 @@ using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Tests.Presentation;
 
+[Collection("StaticState")]
 public class TaskListStateTests : IntegrationTestBase
 {
     private ServiceProvider BuildProvider()

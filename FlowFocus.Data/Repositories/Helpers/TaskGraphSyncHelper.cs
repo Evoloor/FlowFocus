@@ -102,7 +102,7 @@ public static class TaskGraphSyncHelper
             context.TaskTags.Remove(tag);
         }
 
-        foreach (var sourceTag in source.Tags.Where(st => !trackedTagIds.Contains(st.TagId)))
+        foreach (var sourceTag in source.Tags.DistinctBy(st => st.TagId).Where(st => !trackedTagIds.Contains(st.TagId)))
         {
             context.TaskTags.Add(new()
             {
@@ -135,7 +135,7 @@ public static class TaskGraphSyncHelper
             trackedCondition.RequireActive = sourceByConditionId[trackedCondition.ConditionId].RequireActive;
         }
 
-        foreach (var sourceCondition in source.Conditions.Where(sc => !trackedByConditionId.ContainsKey(sc.ConditionId)))
+        foreach (var sourceCondition in sourceByConditionId.Values.Where(sc => !trackedByConditionId.ContainsKey(sc.ConditionId)))
         {
             context.TaskConditions.Add(new()
             {
@@ -212,7 +212,8 @@ public static class TaskGraphSyncHelper
         }
 
         var toRemoveIncoming = trackedIncoming.Where(r =>
-            r.Id > 0 && !desired.Any(d => d.Id > 0 && d.Id == r.Id)
+            !((r.Id > 0 && desired.Any(d => d.Id > 0 && d.Id == r.Id)) ||
+              desired.Any(d => d.SourceTaskId == r.SourceTaskId && d.TargetTaskId == r.TargetTaskId && d.Type == r.Type))
         ).ToList();
 
         foreach (var rel in toRemoveIncoming)
@@ -249,6 +250,7 @@ public static class TaskGraphSyncHelper
             {
                 var existingRuleId = existing.RecurringRuleId;
                 var sameScope = existing.Scope == desiredRel.Scope;
+                desiredRel.Id = existing.Id;
                 context.Entry(existing).CurrentValues.SetValues(desiredRel);
                 if (existingRuleId != null && sameScope && desiredRel.RecurringRuleId == null)
                 {

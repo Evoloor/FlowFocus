@@ -137,11 +137,9 @@ public class TaskItem : WorkItemBase
     // === Вычисляемые свойства ===
     [NotMapped]
     public bool IsBlocked =>
-        // Учёт через обратные связи (блокеры) или неактивные внешние условия
+        // Учёт через обратные связи (активные блокеры) или неудовлетворённые внешние условия
         InverseRelations.Any(r => r.Type == RelationType.Blocks &&
-                                   r.SourceTask != null &&
-                                   r.SourceTask.Status != TaskStatus.Completed &&
-                                   r.SourceTask.Status != TaskStatus.Irrelevant)
+                                   r.SourceTask is { IsActive: true })
         || Conditions.Any(c => c.IsBlocking);
 
     /// <summary>

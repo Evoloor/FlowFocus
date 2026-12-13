@@ -9,5 +9,5 @@ public class ExternalCondition : TaskLabelBase
     /// Флаг активности условия (тумблер в настройках).
     /// Если false — все зависящие от этого условия задачи блокируются.
     /// </summary>
-    public bool IsActive { get; set; } = false;
+    public bool IsActive { get; set; }
 }

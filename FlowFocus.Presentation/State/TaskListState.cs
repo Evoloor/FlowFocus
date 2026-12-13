@@ -159,7 +159,7 @@ public sealed class TaskListState : IDisposable
                 }
 
                 DisplayedTasks = _showPagination
-                    ? allFiltered.Skip((CurrentPage - 1) * PageSize).Take(PageSize).ToList()
+                    ? [.. allFiltered.Skip((CurrentPage - 1) * PageSize).Take(PageSize)]
                     : allFiltered;
             }
 

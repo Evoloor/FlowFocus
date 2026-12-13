@@ -9,18 +9,16 @@ namespace FlowFocus.Presentation.State;
 public static class DashboardFilterHelper
 {
     public static List<Tag> SortTags(IEnumerable<Tag> tags, IReadOnlyDictionary<int, int> tagTaskCounts) =>
-        tags
+        [.. tags
             .OrderByDescending(t => tagTaskCounts.GetValueOrDefault(t.Id, 0))
-            .ThenBy(t => t.Name)
-            .ToList();
+            .ThenBy(t => t.Name)];
 
     public static List<ExternalCondition> SortConditions(
         IEnumerable<ExternalCondition> conditions,
         IReadOnlyDictionary<int, int> conditionTaskCounts) =>
-        conditions
+        [.. conditions
             .OrderByDescending(c => conditionTaskCounts.GetValueOrDefault(c.Id, 0))
-            .ThenBy(c => c.Name)
-            .ToList();
+            .ThenBy(c => c.Name)];
 
     public static DashboardFilter WithScope(
         DashboardFilter current,

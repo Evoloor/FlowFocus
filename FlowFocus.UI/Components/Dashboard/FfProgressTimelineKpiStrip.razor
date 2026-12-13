@@ -1,0 +1,210 @@
+@namespace FlowFocus.UI.Components.Dashboard
+
+<div class="ff-hero-kpi-strip">
+    @if (ShowActivity)
+    {
+        <div class="ff-hero-kpi-cell" data-kpi="activity">
+            <div class="ff-hero-kpi-label">
+                <span>Активность</span>
+                <span title="Процент дней за период, в которые выполнена хотя бы одна задача">
+                    <FfIcon Name="FfIconName.Info" Size="12" />
+                </span>
+            </div>
+            <div class="ff-hero-kpi-value-row">
+                <span class="ff-hero-kpi-value">@Metrics.ActivityPercentage.ToString("F1", CultureInfo.InvariantCulture)%</span>
+            </div>
+            <div class="ff-hero-kpi-sub">дней с выполненными делами</div>
+        </div>
+    }
+
+    @if (ShowTotal)
+    {
+        var totalMinutes = Metrics.FilteredTotalTimeMinutes;
+        var scale = DurationFormatHelper.ResolveCompactScale(totalMinutes);
+        <div class="ff-hero-kpi-cell" data-kpi="total">
+            <div class="ff-hero-kpi-label">
+                <span>@(AggregationMode == DashboardAggregationMode.TimeMinutes ? "Суммарное время" : "Общее количество")</span>
+            </div>
+            <div class="ff-hero-kpi-value-row">
+                @if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+                {
+                    <span class="ff-hero-kpi-value" title="@DurationFormatHelper.FormatMinutes(totalMinutes)">
+                        @DurationFormatHelper.FormatCompact(totalMinutes, scale, "0 мин")
+                    </span>
+                }
+                else
+                {
+                    <span class="ff-hero-kpi-value">@Metrics.TotalTasksCount</span>
+                    <span class="ff-hero-kpi-sub">задач</span>
+                }
+            </div>
+            <div class="ff-hero-kpi-sub">
+                @(AggregationMode == DashboardAggregationMode.TimeMinutes
+                    ? $"С оценкой: {Metrics.TasksWithTimeEstimateCount} из {Metrics.TotalTasksCount}"
+                    : $"Подзадач: {Metrics.TotalSubtasksCount}")
+            </div>
+        </div>
+    }
+    else if (ShowCreated)
+    {
+        var comp = Metrics.PeriodComparison;
+        var periodDays = comp.PeriodDays > 0 ? comp.PeriodDays : PeriodDays;
+        var hasComparison = comp.CreatedTasksCount.HasAnyData;
+        var count = hasComparison
+            ? (int)Math.Round(comp.CreatedTasksCount.CurrentValue ?? 0)
+            : (Metrics.CreatedTasksCount ?? 0);
+        var prevCount = (int)Math.Round(comp.CreatedTasksCount.PreviousValue ?? 0);
+        var minutes = hasComparison
+            ? (int)Math.Round(comp.CreatedTimeMinutes.CurrentValue ?? 0)
+            : (Metrics.CreatedTasksTimeMinutes ?? 0);
+        var prevMinutes = (int)Math.Round(comp.CreatedTimeMinutes.PreviousValue ?? 0);
+        var scale = DurationFormatHelper.ResolveCompactScale([minutes, prevMinutes]);
+        var activeCreatedMetric = AggregationMode == DashboardAggregationMode.TimeMinutes
+            ? comp.CreatedTimeMinutes
+            : comp.CreatedTasksCount;
+        var deltaBadgeText = hasComparison
+            ? ProgressTimelineChartModel.FormatComparisonDeltaBadge(activeCreatedMetric, AggregationMode)
+            : string.Empty;
+        var prevText = AggregationMode == DashboardAggregationMode.TimeMinutes
+            ? DurationFormatHelper.FormatCompact(prevMinutes, scale, "0 мин")
+            : $"{prevCount} задач";
+
+        <div class="ff-hero-kpi-cell" data-kpi="created">
+            <div class="ff-hero-kpi-label">
+                <span>Создано за @periodDays дн.</span>
+            </div>
+            <div class="ff-hero-kpi-value-row">
+                @if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+                {
+                    <span class="ff-hero-kpi-value" title="@DurationFormatHelper.FormatMinutes(minutes)">
+                        @DurationFormatHelper.FormatCompact(minutes, scale, "0 мин")
+                    </span>
+                }
+                else
+                {
+                    <span class="ff-hero-kpi-value">@count</span>
+                }
+                @if (!string.IsNullOrEmpty(deltaBadgeText))
+                {
+                    <span class="ff-delta-badge delta-neutral">@deltaBadgeText</span>
+                }
+            </div>
+            <div class="ff-hero-kpi-sub">
+                @(hasComparison ? $"Пред. {periodDays} дн.: {prevText}" : $"за последние {periodDays} дн.")
+            </div>
+        </div>
+    }
+
+    @if (ShowDynamics)
+    {
+        var comp = Metrics.PeriodComparison;
+        var periodDays = comp.PeriodDays > 0 ? comp.PeriodDays : 14;
+        var isPulse = comp.IsFallbackPulse || IsAllTime;
+        var activeMetric = AggregationMode == DashboardAggregationMode.TimeMinutes
+            ? comp.CompletedTimeMinutes
+            : comp.CompletedTasksCount;
+        var curTasks = (int)Math.Round(comp.CompletedTasksCount.CurrentValue ?? 0);
+        var prevTasks = (int)Math.Round(comp.CompletedTasksCount.PreviousValue ?? 0);
+        var curMinutes = (int)Math.Round(comp.CompletedTimeMinutes.CurrentValue ?? 0);
+        var prevMinutes = (int)Math.Round(comp.CompletedTimeMinutes.PreviousValue ?? 0);
+        var timeScale = DurationFormatHelper.ResolveCompactScale([curMinutes, prevMinutes]);
+        var deltaNumeric = activeMetric.AbsoluteDelta ?? 0;
+        var deltaClass = deltaNumeric > 0 ? "delta-positive" : deltaNumeric < 0 ? "delta-negative" : "delta-neutral";
+        var deltaBadgeText = ProgressTimelineChartModel.FormatComparisonDeltaBadge(activeMetric, AggregationMode);
+        var prevText = AggregationMode == DashboardAggregationMode.TimeMinutes
+            ? DurationFormatHelper.FormatCompact(prevMinutes, timeScale, "0 мин")
+            : $"{prevTasks} задач";
+
+        <div class="ff-hero-kpi-cell" data-kpi="dynamics">
+            <div class="ff-hero-kpi-label">
+                <span>@(isPulse ? $"Динамика за {periodDays} дн." : $"Выполнено за {periodDays} дн.")</span>
+            </div>
+            <div class="ff-hero-kpi-value-row">
+                @if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+                {
+                    <span class="ff-hero-kpi-value" title="@DurationFormatHelper.FormatMinutes(curMinutes)">
+                        @DurationFormatHelper.FormatCompact(curMinutes, timeScale, "0 мин")
+                    </span>
+                }
+                else
+                {
+                    <span class="ff-hero-kpi-value">@curTasks</span>
+                }
+                @if (!string.IsNullOrEmpty(deltaBadgeText))
+                {
+                    <span class="ff-delta-badge @deltaClass">@deltaBadgeText</span>
+                }
+            </div>
+            <div class="ff-hero-kpi-sub">Пред. @periodDays дн.: @prevText</div>
+        </div>
+    }
+
+    @if (ShowProgress)
+    {
+        var isRateMode = LineMode == ProgressLineMode.CompletionRate;
+        <div class="ff-hero-kpi-cell" data-kpi="progress">
+            <div class="ff-hero-kpi-label">
+                <span>@(isRateMode ? "Прогресс (разовые)" : "Активный бэклог")</span>
+            </div>
+
+            @if (isRateMode)
+            {
+                <div class="ff-hero-kpi-value-row">
+                    <span class="ff-hero-kpi-value">
+                        @(Data.CurrentCompletionRatePercentage.HasValue
+                            ? $"{Data.CurrentCompletionRatePercentage.Value.ToString("F1", CultureInfo.InvariantCulture)}%"
+                            : "—")
+                    </span>
+                    @if (!IsAllTime && Data.CompletionRateDeltaPp.HasValue)
+                    {
+                        var deltaPp = Data.CompletionRateDeltaPp.Value;
+                        var deltaClass = deltaPp > 0 ? "delta-positive" : deltaPp < 0 ? "delta-negative" : "delta-neutral";
+                        <span class="ff-delta-badge @deltaClass">@ProgressTimelineChartModel.FormatSignedPp(deltaPp)</span>
+                    }
+                </div>
+                <div class="ff-hero-kpi-sub">
+                    @(Data.CurrentTotalOneOffWeight > 0
+                        ? $"{ProgressTimelineChartModel.FormatTooltipValue(Data.CurrentCompletedOneOffWeight, AggregationMode)} из {ProgressTimelineChartModel.FormatTooltipValue(Data.CurrentTotalOneOffWeight, AggregationMode)}"
+                        : "Нет разовых задач")
+                </div>
+            }
+            else
+            {
+                var backlogScale = DurationFormatHelper.ResolveCompactScale(Data.CurrentActiveBacklogValue);
+                <div class="ff-hero-kpi-value-row">
+                    @if (AggregationMode == DashboardAggregationMode.TimeMinutes)
+                    {
+                        <span class="ff-hero-kpi-value" title="@DurationFormatHelper.FormatMinutes(Data.CurrentActiveBacklogValue)">
+                            @DurationFormatHelper.FormatCompact(Data.CurrentActiveBacklogValue, backlogScale, "0 мин")
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="ff-hero-kpi-value">@Data.CurrentActiveBacklogValue</span>
+                    }
+                    @if (!IsAllTime && Data.ActiveBacklogDelta.HasValue)
+                    {
+                        var delta = Data.ActiveBacklogDelta.Value;
+                        var deltaClass = delta < 0 ? "delta-positive" : delta > 0 ? "delta-negative" : "delta-neutral";
+                        <span class="ff-delta-badge @deltaClass" data-testid="backlog-delta-badge">@ProgressTimelineChartModel.FormatSignedBacklogDelta(delta, AggregationMode)</span>
+                    }
+                </div>
+                <div class="ff-hero-kpi-sub">активных разовых дел</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public DashboardMetricsDto Metrics { get; set; } = default!;
+    [Parameter, EditorRequired] public ProgressTimelineDto Data { get; set; } = default!;
+    [Parameter] public DashboardAggregationMode AggregationMode { get; set; }
+    [Parameter] public ProgressLineMode LineMode { get; set; }
+    [Parameter] public bool IsAllTime { get; set; }
+    [Parameter] public int PeriodDays { get; set; }
+    [Parameter] public bool ShowActivity { get; set; }
+    [Parameter] public bool ShowTotal { get; set; }
+    [Parameter] public bool ShowCreated { get; set; }
+    [Parameter] public bool ShowDynamics { get; set; }
+    [Parameter] public bool ShowProgress { get; set; }
+}

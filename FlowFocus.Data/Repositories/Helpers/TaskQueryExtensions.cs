@@ -48,7 +48,7 @@ public static class TaskQueryExtensions
     {
         var today = TodoDay.Today;
 
-        return context.Tasks
+        return [.. context.Tasks
             .AsNoTracking()
             .Where(t => t.Status != TaskStatus.Completed &&
                         t.Status != TaskStatus.Irrelevant &&
@@ -56,7 +56,6 @@ public static class TaskQueryExtensions
                         t.IsRecurring)
             .ToList()
             .Where(t => (t.DateSource != DateSource.Manual || today.IsOverdue(t.ScheduledDate)) &&
-                        (today.IsOverdue(t.ScheduledDate) || t.ScheduledDate == null))
-            .ToList();
+                        (today.IsOverdue(t.ScheduledDate) || t.ScheduledDate == null))];
     }
 }

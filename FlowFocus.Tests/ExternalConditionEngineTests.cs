@@ -7,26 +7,9 @@ using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Tests;
 
+[Collection("StaticState")]
 public class ExternalConditionEngineTests : IntegrationTestBase
 {
-    [Fact]
-    public void TaskLabelBase_Inheritance_And_SOLID_CommonPropertiesExist()
-    {
-        // Arrange & Act
-        TaskLabelBase tag = new Tag { Name = "Работа", BackgroundColor = "#123456", UsageCount = 5 };
-        TaskLabelBase condition = new ExternalCondition { Name = "В городе А", BackgroundColor = "#654321", UsageCount = 2, IsActive = true };
-
-        // Assert
-        tag.Name.Should().Be("Работа");
-        tag.BackgroundColor.Should().Be("#123456");
-        tag.UsageCount.Should().Be(5);
-
-        condition.Name.Should().Be("В городе А");
-        condition.BackgroundColor.Should().Be("#654321");
-        condition.UsageCount.Should().Be(2);
-        ((ExternalCondition)condition).IsActive.Should().BeTrue();
-    }
-
     [Fact]
     public void NewCondition_IsInactiveByDefault()
     {
@@ -607,5 +590,107 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         var normalized = TaskRepo.GetById(607)!;
         normalized.ScheduledDate.Should().BeNull();
         normalized.DateSource.Should().Be(DateSource.AutoFixed);
+    }
+
+    [Fact]
+    public void NotConfiguredTask_NotAffectedByConditionToggle()
+    {
+        var condition = ConditionRepo.GetOrCreate("Офис");
+        ConditionRepo.ToggleConditionActive(condition.Id, true);
+
+        var notConfigured = new TaskItemBuilder()
+            .WithId(610)
+            .WithTitle("Ненастроенная")
+            .WithStatus(TaskStatus.NotConfigured)
+            .Build();
+        notConfigured.Conditions.Add(new() { TaskId = notConfigured.Id, ConditionId = condition.Id, RequireActive = true });
+        TaskRepo.Add(notConfigured);
+
+        ConditionRepo.ToggleConditionActive(condition.Id, false);
+        TaskRepo.GetById(610)!.Status.Should().Be(TaskStatus.NotConfigured);
+
+        ConditionRepo.ToggleConditionActive(condition.Id, true);
+        TaskRepo.GetById(610)!.Status.Should().Be(TaskStatus.NotConfigured);
+    }
+
+    [Fact]
+    public void ManualTask_BlockedByCondition_RecalculateAllNormalizesOverdueAndPreservesFutureManualDate()
+    {
+        var condition = ConditionRepo.GetOrCreate("Дача");
+        ConditionRepo.ToggleConditionActive(condition.Id, false);
+        var yesterday = TodoDay.Today.Yesterday.ToDateTime();
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+
+        var overdueManual = new TaskItemBuilder()
+            .WithId(611)
+            .WithTitle("Просроченная с условием")
+            .WithScheduledDate(yesterday, DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        overdueManual.Conditions.Add(new() { TaskId = overdueManual.Id, ConditionId = condition.Id, RequireActive = true });
+
+        var futureManual = new TaskItemBuilder()
+            .WithId(614)
+            .WithTitle("Будущая ручная с условием")
+            .WithScheduledDate(tomorrow, DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        futureManual.Conditions.Add(new() { TaskId = futureManual.Id, ConditionId = condition.Id, RequireActive = true });
+
+        TaskRepo.Add(overdueManual);
+        TaskRepo.Add(futureManual);
+
+        PlannerService.RecalculateAll(SettingsRepo.GetUserSettings());
+
+        // Просроченная Manual по контракту date_normalizer теряет Manual -> AutoFlexible и очищается планировщиком из-за блокировки
+        var reloadedOverdue = TaskRepo.GetById(611)!;
+        reloadedOverdue.Status.Should().Be(TaskStatus.Blocked);
+        reloadedOverdue.DateSource.Should().Be(DateSource.AutoFlexible);
+        reloadedOverdue.ScheduledDate.Should().BeNull();
+
+        // Непросроченная Manual сохраняет дату и ручной источник, оставаясь Blocked
+        var reloadedFuture = TaskRepo.GetById(614)!;
+        reloadedFuture.Status.Should().Be(TaskStatus.Blocked);
+        reloadedFuture.DateSource.Should().Be(DateSource.Manual);
+        reloadedFuture.ScheduledDate.Should().Be(tomorrow);
+    }
+
+    [Fact]
+    public void DistributeTasks_FlexibleBlockerBlockedByCondition_IsNotScheduled_AndClearsStaleAutoDate()
+    {
+        var condition = ConditionRepo.GetOrCreate("Инструмент");
+        ConditionRepo.ToggleConditionActive(condition.Id, true);
+
+        var today = TodoDay.Today.ToDateTime();
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+
+        var blocker = new TaskItemBuilder()
+            .WithId(612)
+            .WithTitle("Гибкий блокер с условием")
+            .WithScheduledDate(today, DateSource.AutoFlexible)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        blocker.Conditions.Add(new() { TaskId = blocker.Id, ConditionId = condition.Id, RequireActive = true });
+
+        var target = new TaskItemBuilder()
+            .WithId(613)
+            .WithTitle("Цель с фиксированной датой")
+            .WithScheduledDate(tomorrow, DateSource.Manual)
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+
+        TaskRepo.Add(blocker);
+        TaskRepo.Add(target);
+        Context.TaskRelations.Add(new TaskRelation { SourceTaskId = blocker.Id, TargetTaskId = target.Id, Type = RelationType.Blocks });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        // Условие выключается: блокер сам становится заблокированным, теряет устаревшую AutoFlexible дату и не притягивается к target
+        ConditionRepo.ToggleConditionActive(condition.Id, false);
+        PlannerService.DistributeTasks(SettingsRepo.GetUserSettings());
+
+        var savedBlocker = TaskRepo.GetById(612)!;
+        savedBlocker.Status.Should().Be(TaskStatus.Blocked);
+        savedBlocker.ScheduledDate.Should().BeNull();
     }
 }

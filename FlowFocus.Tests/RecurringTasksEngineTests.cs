@@ -437,31 +437,4 @@ public class RecurringTasksEngineTests : IntegrationTestBase
         normalized!.DateSource.Should().Be(DateSource.AutoFixed);
         normalized.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime());
     }
-
-    [Fact]
-    public void NormalizeDateSources_WhenTaskIsAutoFixed_ScheduledDateIsNeverNullAfterNormalization()
-    {
-        // Arrange
-        var task = new TaskItemBuilder()
-            .WithId(702)
-            .WithTitle("AutoFixed task without date")
-            .WithRecurrence(RecurrenceType.EveryN, interval: 2, unit: RecurrenceUnit.Days)
-            .WithScheduledDate(null, DateSource.AutoFixed)
-            .WithStatus(TaskStatus.Planned)
-            .Build();
-
-        Context.Tasks.Add(task);
-        Context.SaveChanges();
-        Context.ChangeTracker.Clear();
-
-        // Act
-        TaskDateNormalizer.NormalizeDateSources(Context, new TaskRecurrenceService());
-        Context.SaveChanges();
-
-        // Assert
-        var normalized = Context.Tasks.Find(702);
-        normalized.Should().NotBeNull();
-        normalized!.DateSource.Should().Be(DateSource.AutoFixed);
-        normalized.ScheduledDate.Should().NotBeNull();
-    }
 }

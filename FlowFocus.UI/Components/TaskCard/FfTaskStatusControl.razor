@@ -1,0 +1,43 @@
+@namespace FlowFocus.UI.Components.TaskCard
+
+@if (IsBlocked)
+{
+    <button type="button" class="ff-status-btn ff-status-btn--blocked" disabled title="@(BlockingReason ?? "Заблокирована")">
+        <FfIcon Name="FfIconName.Lock" Size="12" />
+    </button>
+}
+else if (IsNotConfigured)
+{
+    <button type="button" class="ff-status-btn ff-status-btn--not-configured" disabled title="Требует настройки">
+        <FfIcon Name="FfIconName.DashedCircle" Size="12" />
+    </button>
+}
+else if (IsIrrelevant)
+{
+    <button type="button" class="ff-status-btn ff-status-btn--irrelevant" disabled title="Неактуальна">
+        <FfIcon Name="FfIconName.Archive" Size="12" />
+    </button>
+}
+else
+{
+    <button type="button"
+            class="ff-status-btn @(IsCompleted ? "ff-status-btn--completed" : null)"
+            title="@(IsCompleted ? "Вернуть в план" : "Отметить выполненной")"
+            aria-label="@(IsCompleted ? "Вернуть в план" : "Отметить выполненной")"
+            aria-pressed="@(IsCompleted ? "true" : "false")"
+            @onclick="OnToggleComplete">
+        @if (IsCompleted)
+        {
+            <FfIcon Name="FfIconName.Check" Size="12" />
+        }
+    </button>
+}
+
+@code {
+    [Parameter] public bool IsBlocked { get; set; }
+    [Parameter] public bool IsCompleted { get; set; }
+    [Parameter] public bool IsNotConfigured { get; set; }
+    [Parameter] public bool IsIrrelevant { get; set; }
+    [Parameter] public string? BlockingReason { get; set; }
+    [Parameter] public EventCallback OnToggleComplete { get; set; }
+}

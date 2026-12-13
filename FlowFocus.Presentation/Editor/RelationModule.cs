@@ -9,12 +9,11 @@ namespace FlowFocus.Presentation.Editor;
 public static class RelationModule
 {
     public static List<TaskItem> GetCandidateTasks(IEnumerable<TaskItem> availableTasks, int editingTaskId) =>
-        availableTasks
+        [.. availableTasks
             .Where(t => t.Id != editingTaskId
                         && t.Id != 0
                         && t.Status != TaskStatus.Completed
-                        && t.Status != TaskStatus.Irrelevant)
-            .ToList();
+                        && t.Status != TaskStatus.Irrelevant)];
 
     public static List<TaskItem> GetRemainingUnlinkedCandidates(
         IEnumerable<TaskItem> availableTasks,
@@ -26,9 +25,8 @@ public static class RelationModule
             .Where(id => id != 0)
             .ToHashSet();
 
-        return GetCandidateTasks(availableTasks, editingTask?.Id ?? 0)
-            .Where(t => !usedIds.Contains(t.Id))
-            .ToList();
+        return [.. GetCandidateTasks(availableTasks, editingTask?.Id ?? 0)
+            .Where(t => !usedIds.Contains(t.Id))];
     }
 
     public static bool ShowScopeSelector(TaskItem? editingTask, RelationDto relation) =>
@@ -90,7 +88,7 @@ public static class RelationModule
             allowed = allowed.Where(t => t.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
         }
 
-        return allowed.Take(limit).ToList();
+        return [.. allowed.Take(limit)];
     }
 
     public static (List<TaskRelation> Outgoing, List<TaskRelation> Incoming) SyncRelationsToTask(List<RelationDto> dtos, TaskItem task, TaskItem? existingTask)

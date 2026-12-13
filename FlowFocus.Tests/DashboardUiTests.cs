@@ -14,6 +14,7 @@ using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Tests;
 
+[Collection("StaticState")]
 public class DashboardUiTests : IntegrationTestBase
 {
     private readonly BunitContext _ctx;

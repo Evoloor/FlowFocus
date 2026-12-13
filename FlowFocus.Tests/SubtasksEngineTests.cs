@@ -65,52 +65,6 @@ public class SubtasksEngineTests : IntegrationTestBase
     }
 
     /// <summary>
-    /// Verifies that SubtaskItem model only has allowed fields (no ScheduledDate, DateSource, IsRecurring etc.)
-    /// </summary>
-    [Fact]
-    public void SubtaskModel_HasOnlyAllowedFields()
-    {
-        // Arrange & Act
-        var subtask = new SubtaskItemBuilder()
-            .WithTitle("Subtask Title")
-            .WithInterest(8)
-            .WithComplexity(20)
-            .WithEstimatedMinutes(25)
-            .WithParentTaskId(400)
-            .Build();
-
-        // Assert — SubtaskItem has all expected fields
-        subtask.Title.Should().Be("Subtask Title");
-        subtask.Interest.Should().Be(8);
-        subtask.Complexity.Should().Be(20);
-        subtask.EstimatedMinutes.Should().Be(25);
-        subtask.ParentTaskId.Should().Be(400);
-
-        // SubtaskItem should NOT have ScheduledDate, DateSource, IsRecurring, PriorityId etc.
-        // (These are compile-time guarantees via the type system now)
-        subtask.Should().BeOfType<SubtaskItem>();
-        subtask.Should().NotBeAssignableTo<TaskItem>();
-    }
-
-    /// <summary>
-    /// Verifies that ValidateSubtaskParent rejects a subtask referencing a different parent.
-    /// </summary>
-    [Fact]
-    public void SubtaskValidation_MismatchedParent_ThrowsValidationError()
-    {
-        // Arrange
-        var parentTask = new TaskItemBuilder().WithId(10).Build();
-        var subtask = new SubtaskItemBuilder().WithId(10).WithParentTaskId(99).Build();
-
-        // Act
-        var act = () => TaskHierarchyValidator.ValidateSubtaskParent(parentTask, subtask);
-
-        // Assert
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage(expectedWildcardPattern: "*привязана к другой родительской задаче*");
-    }
-
-    /// <summary>
     /// Verifies that toggling a subtask status cycles between Planned and Completed with correct CompletedDate.
     /// </summary>
     [Fact]

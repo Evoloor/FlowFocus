@@ -1,0 +1,105 @@
+@namespace FlowFocus.UI.Components.TaskCard
+
+<details class="ff-subtasks" open="@SubtasksExpandedDefault">
+    <summary class="ff-subtasks__summary">
+        <span class="ff-subtasks__chevron">
+            <FfIcon Name="FfIconName.ChevronDown" Size="13" />
+        </span>
+        <FfIcon Name="FfIconName.ListChecks" Size="13" />
+        <span class="ff-tabular">Подзадачи @CompletedCount/@TotalCount</span>
+        <span class="ff-subtask-progress" aria-hidden="true">
+            <span class="ff-subtask-progress__fill" style="width: @ProgressPct%;"></span>
+        </span>
+        @if (RemainingMinutes > 0)
+        {
+            <span class="ff-metric-sub ff-tabular">· @DurationFormatHelper.FormatMinutes(RemainingMinutes)</span>
+        }
+        @if (HasFavoriteOpen)
+        {
+            <FfIcon Name="FfIconName.Star" Size="11" Fill="true" CssClass="is-favorite" />
+        }
+    </summary>
+
+    <ul class="ff-subtask-list">
+        @foreach (var sub in Subtasks)
+        {
+            var subCompleted = sub.Status == TaskStatus.Completed;
+            var subRevealed = _revealedSubtasks.Contains(sub.Id);
+            var maskSub = HideTaskTitlesDefault && sub.HideUnderSpoiler && !subRevealed;
+            var subTitle = maskSub ? PrivacyHelper.MaskText(sub.Title) : sub.Title;
+            var subMetaTooltip = TaskCardDisplayHelper.BuildSubtaskTooltip(sub);
+
+            <li class="ff-subtask-item @(subCompleted ? "is-completed" : null)" title="@subMetaTooltip">
+                <div class="ff-subtask-item__left">
+                    <button type="button"
+                            class="ff-status-btn @(subCompleted ? "ff-status-btn--completed" : null)"
+                            aria-label="@(subCompleted ? "Открыть подзадачу" : "Завершить подзадачу")"
+                            aria-pressed="@(subCompleted ? "true" : "false")"
+                            @onclick="() => OnToggleSubtaskComplete.InvokeAsync(sub)">
+                        @if (subCompleted)
+                        {
+                            <FfIcon Name="FfIconName.Check" Size="12" />
+                        }
+                    </button>
+                    <span class="ff-subtask-item__title" title="@(maskSub ? null : subTitle)">@subTitle</span>
+
+                    @if (HideTaskTitlesDefault && sub.HideUnderSpoiler)
+                    {
+                        <button type="button"
+                                class="ff-icon-toggle"
+                                title="@(subRevealed ? "Скрыть подзадачу" : "Показать подзадачу")"
+                                aria-label="@(subRevealed ? "Скрыть подзадачу" : "Показать подзадачу")"
+                                @onclick="() => ToggleSubtaskSpoiler(sub.Id)">
+                            <FfIcon Name="@(subRevealed ? FfIconName.EyeOff : FfIconName.Eye)" Size="12" />
+                        </button>
+                    }
+
+                    @if (sub.IsFavorite)
+                    {
+                        <FfIcon Name="FfIconName.Star" Size="12" Fill="true" CssClass="is-favorite" />
+                    }
+                </div>
+
+                <div class="ff-subtask-item__meta">
+                    @if (sub.EstimatedMinutes.HasValue)
+                    {
+                        <span>@DurationFormatHelper.FormatMinutes(sub.EstimatedMinutes.Value)</span>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+</details>
+
+@code {
+    [Parameter] public int TaskId { get; set; }
+    [Parameter] public IReadOnlyList<SubtaskItem> Subtasks { get; set; } = [];
+    [Parameter] public int CompletedCount { get; set; }
+    [Parameter] public int TotalCount { get; set; }
+    [Parameter] public int ProgressPct { get; set; }
+    [Parameter] public int RemainingMinutes { get; set; }
+    [Parameter] public bool HasFavoriteOpen { get; set; }
+    [Parameter] public bool HideTaskTitlesDefault { get; set; }
+    [Parameter] public bool SubtasksExpandedDefault { get; set; }
+    [Parameter] public EventCallback<SubtaskItem> OnToggleSubtaskComplete { get; set; }
+
+    private int _lastTaskId;
+    private readonly HashSet<int> _revealedSubtasks = [];
+
+    protected override void OnParametersSet()
+    {
+        if (TaskId != _lastTaskId)
+        {
+            _lastTaskId = TaskId;
+            _revealedSubtasks.Clear();
+        }
+    }
+
+    private void ToggleSubtaskSpoiler(int subtaskId)
+    {
+        if (!_revealedSubtasks.Add(subtaskId))
+        {
+            _revealedSubtasks.Remove(subtaskId);
+        }
+    }
+}

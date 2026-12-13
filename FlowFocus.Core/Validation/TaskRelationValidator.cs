@@ -35,7 +35,7 @@ public static class TaskRelationValidator
         ValidateScope(sourceTask, targetTask, scope);
 
         // 1.3.4: Лимит количества связей (15 max)
-        if (sourceTask.Relations.Count >= MaxRelationsPerTask)
+        if (sourceTask.Relations.Count + sourceTask.InverseRelations.Count >= MaxRelationsPerTask)
         {
             throw new InvalidOperationException($"Достигнут лимит количества связей ({MaxRelationsPerTask}/{MaxRelationsPerTask}).");
         }

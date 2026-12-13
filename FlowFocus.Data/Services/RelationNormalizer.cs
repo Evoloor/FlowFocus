@@ -28,8 +28,9 @@ public static class RelationNormalizer
 
         var affectedTaskIds = selfRelations.Select(r => r.SourceTaskId).Distinct().ToList();
 
-        // Находим или создаем тег "проверить_блокер"
-        var tag = tagRepository.GetOrCreate(BrokenBlockerTagName);
+        // Находим или создаем тег "проверить_блокер" и получаем tracked-экземпляр для сохранения UsageCount/LastUsedDate
+        var resolvedTag = tagRepository.GetOrCreate(BrokenBlockerTagName);
+        var tag = context.Tags.Find(resolvedTag.Id) ?? resolvedTag;
 
         var affectedTasks = context.Tasks
             .Include(t => t.Tags)

@@ -172,7 +172,7 @@ public class RecurringRelationsAndEscalationsTests : IntegrationTestBase
         TaskRepo.CompleteTask(1006);
         TaskRepo.MarkIrrelevant(1007);
 
-        TaskRepo.GetAll().Where(t => t.RecurrenceSourceId == 1006 || t.RecurrenceSourceId == 1007).Should().BeEmpty();
+        TaskRepo.GetAll().Where(t => t.RecurrenceSourceId is 1006 or 1007).Should().BeEmpty();
     }
 
     #endregion

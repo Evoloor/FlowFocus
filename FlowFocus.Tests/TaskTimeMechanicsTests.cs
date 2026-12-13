@@ -4,6 +4,7 @@ using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Tests.Builders;
 using JetBrains.Annotations;
+using Microsoft.Extensions.Time.Testing;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Tests;
@@ -86,15 +87,19 @@ public class TaskTimeMechanicsTests : IntegrationTestBase
     [Fact]
     public void SystemTime0100AM_WithStartOfDay4AM_RecordsCompletionDateAsPreviousCalendarDayInRepository()
     {
-        // Arrange
+        // Arrange: 01:00 AM on 2026-08-04 with DayStartHour=4 belongs to logical TodoDay 2026-08-03
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 8, 4, 1, 0, 0, TimeSpan.Zero));
+        fakeTime.SetLocalTimeZone(TimeZoneInfo.Utc);
+
         try
         {
             TodoDay.Configure(dayStartHour: 4);
+            TodoDay.SetTimeProvider(fakeTime);
 
             var task = new TaskItemBuilder()
                 .WithId(id: 100)
-                .WithTitle(title: "Overdue Midnight Task")
-                .WithScheduledDate(date: new DateTime(year: 2026, month: 8, day: 3))
+                .WithTitle(title: "Early Completed Task")
+                .WithScheduledDate(date: new DateTime(year: 2026, month: 8, day: 5))
                 .WithStatus(status: TaskStatus.Planned)
                 .Build();
 
@@ -107,10 +112,11 @@ public class TaskTimeMechanicsTests : IntegrationTestBase
             // Assert
             savedTask.Should().NotBeNull();
             savedTask!.Status.Should().Be(expected: TaskStatus.Completed);
-            savedTask.CompletedDate.Should().NotBeNull();
+            savedTask.CompletedDate.Should().Be(new DateTime(2026, 8, 3));
         }
         finally
         {
+            TodoDay.SetTimeProvider(null);
             TodoDay.Configure(dayStartHour: 5);
         }
     }
@@ -119,19 +125,23 @@ public class TaskTimeMechanicsTests : IntegrationTestBase
     public void StartOfDayAt4AM_SystemTime230AM_EvaluatesPreviousLogicalDate()
     {
         // Arrange
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 8, 4, 2, 30, 0, TimeSpan.Zero));
+        fakeTime.SetLocalTimeZone(TimeZoneInfo.Utc);
+
         try
         {
             TodoDay.Configure(dayStartHour: 4);
-            DateTime systemTime = new(year: 2026, month: 8, day: 4, hour: 2, minute: 30, second: 0); // 02:30 AM
+            TodoDay.SetTimeProvider(fakeTime);
 
             // Act
-            var logicalDate = systemTime.Hour < 4 ? systemTime.Date.AddDays(value: -1) : systemTime.Date;
+            var logicalDate = TodoDay.Today.ToDateTime();
 
             // Assert
             logicalDate.Should().Be(expected: new(year: 2026, month: 8, day: 3));
         }
         finally
         {
+            TodoDay.SetTimeProvider(null);
             TodoDay.Configure(dayStartHour: 5);
         }
     }

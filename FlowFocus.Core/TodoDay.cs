@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace FlowFocus.Core;
 
 /// <summary>
@@ -76,6 +78,6 @@ public readonly struct TodoDay(DateTime date) : IComparable<TodoDay>, IEquatable
     public static bool operator <=(TodoDay a, TodoDay b) => a.Date <= b.Date;
     public static bool operator >=(TodoDay a, TodoDay b) => a.Date >= b.Date;
 
-    public override string ToString() => Date.ToString("yyyy-MM-dd");
-    public string ToString(string format) => Date.ToString(format);
+    public override string ToString() => Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    public string ToString(string format) => Date.ToString(format, CultureInfo.InvariantCulture);
 }

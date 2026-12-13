@@ -9,8 +9,8 @@ namespace FlowFocus.Tests.DomainDocs;
 /// </summary>
 public sealed class DomainDocsLinterTests(ITestOutputHelper output)
 {
-    private static readonly bool StrictNoTbd = true;
-    private static readonly bool RequireRules = false;
+    private static bool StrictNoTbd => true;
+    private static bool RequireRules => false;
 
     private static readonly HashSet<string> ValidPairStatuses = ["independent", "forbidden", "interacts", "tbd"];
     private static readonly HashSet<string> ValidEngineAxisModes = ["reads", "mutates", "ignores", "tbd"];

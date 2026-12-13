@@ -15,7 +15,7 @@ public static class DistributionHelper
         Func<T, TKey> keySelector)
         where TKey : notnull
     {
-        if (items == null) return new();
+        if (items == null) return [];
 
         return items
             .GroupBy(keySelector)
@@ -31,7 +31,7 @@ public static class DistributionHelper
         Func<T, int> weightSelector)
         where TKey : notnull
     {
-        if (items == null) return new();
+        if (items == null) return [];
 
         return items
             .GroupBy(keySelector)
@@ -85,7 +85,7 @@ public static class DistributionHelper
         Func<T, IEnumerable<TKey>?> collectionSelector)
         where TKey : notnull
     {
-        if (items == null) return new();
+        if (items == null) return [];
 
         return items
             .SelectMany(t => collectionSelector(t) ?? [])
@@ -102,7 +102,7 @@ public static class DistributionHelper
         Func<T, int> weightSelector)
         where TKey : notnull
     {
-        if (items == null) return new();
+        if (items == null) return [];
 
         return items
             .SelectMany(item =>

@@ -4,6 +4,7 @@ using FlowFocus.Tests.Builders;
 using FluentAssertions;
 using JetBrains.Annotations;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Tests;
@@ -296,5 +297,177 @@ public class TaskRepositoryTests : IntegrationTestBase
 
         var candidates = TaskRepo.GetTasksWithPendingEscalations(today);
         candidates.Select(t => t.Id).Should().BeEquivalentTo([910, 914]);
+    }
+
+    [Fact]
+    public void GetTasksWithPendingEscalations_IncludesBlockedAndExcludesIrrelevantAndNotConfigured()
+    {
+        var today = new DateTime(2026, 11, 30);
+        var highPriorityId = PriorityRepo.GetAllOrdered().First().Id;
+
+        var blockedDue = new TaskItemBuilder().WithId(915).WithTitle("BlockedDue").WithStatus(TaskStatus.Blocked).Build();
+        blockedDue.PriorityEscalations.Add(new() { TargetPriorityId = highPriorityId, EscalationDate = today, IsApplied = false });
+
+        var irrelevantDue = new TaskItemBuilder().WithId(916).WithTitle("IrrelevantDue").WithStatus(TaskStatus.Irrelevant).Build();
+        irrelevantDue.PriorityEscalations.Add(new() { TargetPriorityId = highPriorityId, EscalationDate = today, IsApplied = false });
+
+        var notConfiguredDue = new TaskItemBuilder().WithId(917).WithTitle("NotConfiguredDue").WithStatus(TaskStatus.NotConfigured).Build();
+        notConfiguredDue.PriorityEscalations.Add(new() { TargetPriorityId = highPriorityId, EscalationDate = today, IsApplied = false });
+
+        TaskRepo.Add(blockedDue);
+        TaskRepo.Add(irrelevantDue);
+        TaskRepo.Add(notConfiguredDue);
+
+        var candidates = TaskRepo.GetTasksWithPendingEscalations(today);
+        candidates.Select(t => t.Id).Should().Equal(915);
+    }
+
+    [Fact]
+    public void Update_WithDuplicateTagIdsAndConditionIds_DoesNotThrowAndDeduplicates()
+    {
+        var tag = TagRepo.GetOrCreate("ДубльТег");
+        var cond = ConditionRepo.GetOrCreate("ДубльУсловие");
+        var task = new TaskItemBuilder().WithId(920).WithTitle("Дедупликация").WithStatus(TaskStatus.Planned).Build();
+        TaskRepo.Add(task);
+        Context.ChangeTracker.Clear();
+
+        var updated = new TaskItem(TaskRepo.GetById(920)!)
+        {
+            Tags = [new() { TagId = tag.Id }, new() { TagId = tag.Id }],
+            Conditions =
+            [
+                new() { ConditionId = cond.Id, RequireActive = true },
+                new() { ConditionId = cond.Id, RequireActive = true }
+            ]
+        };
+
+        var act = () => TaskRepo.Update(updated);
+        act.Should().NotThrow();
+
+        var reloaded = TaskRepo.GetById(920)!;
+        reloaded.Tags.Should().ContainSingle(t => t.TagId == tag.Id);
+        reloaded.Conditions.Should().ContainSingle(c => c.ConditionId == cond.Id);
+    }
+
+    [Fact]
+    public void Update_WithIncomingRelationWithZeroId_PreservesRelationInsteadOfDeleting()
+    {
+        var blocker = new TaskItemBuilder().WithId(921).WithTitle("Блокер").WithStatus(TaskStatus.Planned).Build();
+        var target = new TaskItemBuilder().WithId(922).WithTitle("Цель").WithStatus(TaskStatus.Blocked).Build();
+        TaskRepo.Add(blocker);
+        TaskRepo.Add(target);
+
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            Id = 9201,
+            SourceTaskId = blocker.Id,
+            TargetTaskId = target.Id,
+            Type = RelationType.Blocks
+        });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var detachedTarget = new TaskItem(TaskRepo.GetById(target.Id)!)
+        {
+            InverseRelations =
+            [
+                new TaskRelation
+                {
+                    Id = 0,
+                    SourceTaskId = blocker.Id,
+                    TargetTaskId = target.Id,
+                    Type = RelationType.Blocks
+                }
+            ]
+        };
+
+        TaskRepo.Update(detachedTarget);
+        Context.ChangeTracker.Clear();
+
+        var reloaded = TaskRepo.GetById(target.Id)!;
+        reloaded.InverseRelations.Should().ContainSingle(r => r.SourceTaskId == blocker.Id && r.TargetTaskId == target.Id);
+        reloaded.Status.Should().Be(TaskStatus.Blocked);
+    }
+
+    [Fact]
+    public void ApplyPriorityEscalation_CalledTwiceWithoutSave_DoesNotDowngradeFromOrder1ToOrder2()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var order1 = priorities[0];
+        var order2 = priorities[1];
+        var order3 = priorities[2];
+
+        var task = new TaskItemBuilder().WithId(923).WithTitle("Эскалация").WithPriorityId(order3.Id).Build();
+        TaskRepo.Add(task);
+        Context.ChangeTracker.Clear();
+
+        // Act: два вызова без SaveChanges между ними (Order1, затем Order2)
+        TaskRepo.ApplyPriorityEscalation(task.Id, order1.Id, [], saveChanges: false);
+        TaskRepo.ApplyPriorityEscalation(task.Id, order2.Id, [], saveChanges: false);
+        TaskRepo.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var reloaded = TaskRepo.GetById(task.Id)!;
+        reloaded.PriorityId.Should().Be(order1.Id);
+    }
+
+    [Fact]
+    public void NormalizeBlockerPriorities_WhenTargetHasMissingPriorityNavigation_DoesNotInfiniteLoop()
+    {
+        var low = PriorityRepo.GetAllOrdered()[^1];
+        TaskItem blocker = new() { Id = 924, Title = "Блокер", PriorityId = low.Id, Priority = low, Status = TaskStatus.Planned };
+        TaskItem target = new()
+        {
+            Id = 925,
+            Title = "Цель с отсутствующей навигацией",
+            PriorityId = 999999,
+            Priority = null,
+            Status = TaskStatus.Blocked,
+            InverseRelations = [new TaskRelation { SourceTaskId = blocker.Id, TargetTaskId = 925, Type = RelationType.Blocks }]
+        };
+
+        var mockRepo = Substitute.For<FlowFocus.Core.ITaskRepository>();
+        mockRepo.GetActiveTasks().Returns([blocker, target]);
+
+        FlowFocus.Data.Services.PriorityEscalationPlanner planner = new(mockRepo);
+        var act = () => planner.NormalizeBlockerPriorities();
+
+        act.Should().NotThrow();
+        mockRepo.DidNotReceiveWithAnyArgs().ApplyPriorityEscalation(default, default, [], default);
+    }
+
+    [Fact]
+    public void Delete_ActiveBlockerTask_CleansRelationsAndUnblocksTargetAfterRecalc()
+    {
+        var blocker = new TaskItemBuilder().WithId(926).WithTitle("Удаляемый блокер").WithStatus(TaskStatus.Planned).Build();
+        var target = new TaskItemBuilder().WithId(927).WithTitle("Освобождаемая цель").WithStatus(TaskStatus.Blocked).Build();
+        TaskRepo.Add(blocker);
+        TaskRepo.Add(target);
+        Context.TaskRelations.Add(new TaskRelation { SourceTaskId = blocker.Id, TargetTaskId = target.Id, Type = RelationType.Blocks });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        TaskRepo.Delete(blocker.Id);
+        PlannerService.UpdateBlockedStatuses();
+
+        Context.TaskRelations.Where(r => r.SourceTaskId == blocker.Id || r.TargetTaskId == blocker.Id).Should().BeEmpty();
+        TaskRepo.GetById(target.Id)!.Status.Should().Be(TaskStatus.Planned);
+    }
+
+    [Fact]
+    public void RestoreFromIrrelevant_WithActiveBlocker_SetsBlockedOnUpdateBlockedStatuses()
+    {
+        var blocker = new TaskItemBuilder().WithId(928).WithTitle("Активный блокер").WithStatus(TaskStatus.Planned).Build();
+        var archived = new TaskItemBuilder().WithId(929).WithTitle("Архивная").WithStatus(TaskStatus.Irrelevant).Build();
+        TaskRepo.Add(blocker);
+        TaskRepo.Add(archived);
+        Context.TaskRelations.Add(new TaskRelation { SourceTaskId = blocker.Id, TargetTaskId = archived.Id, Type = RelationType.Blocks });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        TaskRepo.RestoreFromIrrelevant(archived.Id);
+        PlannerService.UpdateBlockedStatuses();
+
+        TaskRepo.GetById(archived.Id)!.Status.Should().Be(TaskStatus.Blocked);
     }
 }

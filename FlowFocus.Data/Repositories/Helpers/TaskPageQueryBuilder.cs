@@ -1,0 +1,140 @@
+using FlowFocus.Core;
+using FlowFocus.Core.Enums;
+using FlowFocus.Core.Models;
+using Microsoft.EntityFrameworkCore;
+using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
+
+namespace FlowFocus.Data.Repositories.Helpers;
+
+/// <summary>
+/// Построение фильтрации и сортировки для постраничной выборки задач.
+/// </summary>
+internal static class TaskPageQueryBuilder
+{
+    public static IQueryable<TaskItem> BuildFilteredQuery(StorageContext context, TaskPageQuery query)
+    {
+        IQueryable<TaskItem> q = context.Tasks.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(query.SearchQuery))
+        {
+            var term = query.SearchQuery.Trim().ToLowerInvariant();
+            // EF Core транслирует .ToLower() в SQL lower(), переопределённый в SqliteFunctionInterceptor для Unicode/кириллицы
+#pragma warning disable CA1304, CA1311, CA1862
+            q = q.Where(t => t.Title.ToLower().Contains(term));
+#pragma warning restore CA1304, CA1311, CA1862
+        }
+
+        if (query.Preset != TaskListPreset.None)
+        {
+            var today = TodoDay.Today;
+            var todayStart = today.Date;
+            var todayEnd = today.Tomorrow.Date;
+            var tomorrowEnd = today.AddDays(2).Date;
+
+            q = query.Preset switch
+            {
+                TaskListPreset.Today => q.Where(t =>
+                    ((t.ScheduledDate != null && t.ScheduledDate >= todayStart && t.ScheduledDate < todayEnd) ||
+                     (t.CompletedDate != null && t.CompletedDate >= todayStart && t.CompletedDate < todayEnd)) &&
+                    (query.ShowInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
+
+                TaskListPreset.Tomorrow => q.Where(t =>
+                    t.ScheduledDate != null && t.ScheduledDate >= todayEnd && t.ScheduledDate < tomorrowEnd &&
+                    (query.ShowInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
+
+                TaskListPreset.NotConfigured => q.Where(t => t.Status == TaskStatus.NotConfigured),
+
+                TaskListPreset.Overdue => q.Where(t =>
+                    t.ScheduledDate != null && t.ScheduledDate < todayStart &&
+                    (query.ShowInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
+
+                _ => q
+            };
+        }
+
+        if (query.DateStart.HasValue)
+        {
+            var start = query.DateStart.Value;
+            q = q.Where(t => t.ScheduledDate != null && t.ScheduledDate >= start);
+        }
+
+        if (query.DateEnd.HasValue)
+        {
+            var end = query.DateEnd.Value;
+            q = q.Where(t => t.ScheduledDate != null && t.ScheduledDate <= end);
+        }
+
+        if (query.Statuses is { Count: > 0 })
+        {
+            List<TaskStatus> statuses = [.. query.Statuses];
+            q = q.Where(t => statuses.Contains(t.Status));
+        }
+
+        q = query.DurationFilter switch
+        {
+            DurationFilter.Short => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes <= AppConfig.ShortTaskThreshold),
+            DurationFilter.Medium => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes > AppConfig.ShortTaskThreshold && t.EstimatedMinutes <= AppConfig.MediumTaskThreshold),
+            DurationFilter.Long => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes > AppConfig.MediumTaskThreshold && t.EstimatedMinutes <= AppConfig.LongTaskThreshold),
+            DurationFilter.MultiDay => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes > AppConfig.LongTaskThreshold),
+            _ => q
+        };
+
+        var tagIds = query.TagIds is not null ? [.. query.TagIds] : new List<int>();
+        if (query.IncludeUntagged || tagIds.Count > 0)
+        {
+            var includeUntagged = query.IncludeUntagged;
+            q = q.Where(t =>
+                (includeUntagged && !t.Tags.Any()) ||
+                (tagIds.Count > 0 && t.Tags.Any(tt => tagIds.Contains(tt.TagId))));
+        }
+
+        var conditionIds = query.ConditionIds is not null ? [.. query.ConditionIds] : new List<int>();
+        if (query.IncludeUnconditioned || conditionIds.Count > 0)
+        {
+            var includeUnconditioned = query.IncludeUnconditioned;
+            q = q.Where(t =>
+                (includeUnconditioned && !t.Conditions.Any()) ||
+                (conditionIds.Count > 0 && t.Conditions.Any(tc => conditionIds.Contains(tc.ConditionId))));
+        }
+
+        if (query.HideWithDates)
+        {
+            q = q.Where(t => t.DateSource == DateSource.AutoFlexible);
+        }
+
+        if (query.OnlyFavorites)
+        {
+            q = q.Where(t => t.IsFavorite);
+        }
+
+        return q;
+    }
+
+    public static IQueryable<TaskItem> ApplySortQuery(IQueryable<TaskItem> query, SortType sortType) =>
+        sortType switch
+        {
+            SortType.Relevance => query
+                .OrderBy(t => t.Status == TaskStatus.Planned ? 0 : 1)
+                .ThenBy(t => t.Priority != null ? t.Priority.Order : 99)
+                .ThenByDescending(t => t.Interest ?? 0)
+                .ThenBy(t => t.EstimatedMinutes ?? 9999)
+                .ThenBy(t => t.Id),
+
+            SortType.DateAsc => query.OrderBy(t => t.ScheduledDate ?? DateTime.MaxValue).ThenBy(t => t.Id),
+            SortType.DateDesc => query.OrderByDescending(t => t.ScheduledDate ?? DateTime.MinValue).ThenBy(t => t.Id),
+
+            SortType.DateCreatedAsc => query.OrderBy(t => t.CreatedDate).ThenBy(t => t.Id),
+            SortType.DateCreatedDesc => query.OrderByDescending(t => t.CreatedDate).ThenBy(t => t.Id),
+
+            SortType.ComplexityAsc => query.OrderBy(t => t.Complexity ?? 0).ThenBy(t => t.Id),
+            SortType.ComplexityDesc => query.OrderByDescending(t => t.Complexity ?? 0).ThenBy(t => t.Id),
+
+            SortType.InterestAsc => query.OrderBy(t => t.Interest ?? 0).ThenBy(t => t.Id),
+            SortType.InterestDesc => query.OrderByDescending(t => t.Interest ?? 0).ThenBy(t => t.Id),
+
+            SortType.DurationAsc => query.OrderBy(t => t.EstimatedMinutes ?? 0).ThenBy(t => t.Id),
+            SortType.DurationDesc => query.OrderByDescending(t => t.EstimatedMinutes ?? 0).ThenBy(t => t.Id),
+
+            _ => query.OrderBy(t => t.Id)
+        };
+}

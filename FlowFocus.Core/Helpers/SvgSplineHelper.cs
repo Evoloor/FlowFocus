@@ -83,7 +83,7 @@ public static class SvgSplineHelper
         }
 
         StringBuilder sb = new();
-        sb.Append($"M {FormatCoord(points[0].X)} {FormatCoord(Math.Clamp(points[0].Y, lowerY, upperY))}");
+        sb.Append(CultureInfo.InvariantCulture, $"M {FormatCoord(points[0].X)} {FormatCoord(Math.Clamp(points[0].Y, lowerY, upperY))}");
 
         for (var i = 0; i < n - 1; i++)
         {
@@ -95,7 +95,7 @@ public static class SvgSplineHelper
             var endX = points[i + 1].X;
             var endY = Math.Clamp(points[i + 1].Y, lowerY, upperY);
 
-            sb.Append($" C {FormatCoord(c1x)} {FormatCoord(c1y)}, {FormatCoord(c2x)} {FormatCoord(c2y)}, {FormatCoord(endX)} {FormatCoord(endY)}");
+            sb.Append(CultureInfo.InvariantCulture, $" C {FormatCoord(c1x)} {FormatCoord(c1y)}, {FormatCoord(c2x)} {FormatCoord(c2y)}, {FormatCoord(endX)} {FormatCoord(endY)}");
         }
 
         return sb.ToString();

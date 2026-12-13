@@ -5,11 +5,14 @@ namespace FlowFocus.WebApp;
 /// <summary>
 /// Фоновый сервис, запускающий актуализацию приоритетов при наступлении нового логического дня (<see cref="TodoDay"/>).
 /// </summary>
-public sealed class TodoDayRolloverHostedService(
+public sealed partial class TodoDayRolloverHostedService(
     IServiceScopeFactory scopeFactory,
     ILogger<TodoDayRolloverHostedService> logger) : BackgroundService
 {
     private TodoDay _lastActualizedDay = TodoDay.Today;
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Ошибка при актуализации приоритетов на новый Todo-день {TodoDay}")]
+    private static partial void LogRolloverError(ILogger logger, Exception ex, TodoDay todoDay);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -36,7 +39,7 @@ public sealed class TodoDayRolloverHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Ошибка при актуализации приоритетов на новый Todo-день {TodoDay}", currentDay);
+                LogRolloverError(logger, ex, currentDay);
             }
         }
     }

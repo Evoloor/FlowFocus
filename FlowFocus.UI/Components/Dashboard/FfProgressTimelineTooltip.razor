@@ -1,0 +1,50 @@
+@namespace FlowFocus.UI.Components.Dashboard
+
+@{
+    var tooltipStyle = AnchorPercent > 62.0
+        ? $"right: {(100.0 - AnchorPercent).ToString("F1", CultureInfo.InvariantCulture)}%;"
+        : $"left: {AnchorPercent.ToString("F1", CultureInfo.InvariantCulture)}%;";
+    var netDelta = Point.CompletedValue - Point.CreatedValue;
+}
+
+<div class="ff-chart-tooltip" style="@tooltipStyle">
+    <div style="font-weight: 700;">@Point.TooltipRangeLabel</div>
+    <div class="ff-chart-tooltip__row">
+        <span>Создано (все):</span>
+        <strong>@ProgressTimelineChartModel.FormatTooltipValue(Point.CreatedValue, AggregationMode)</strong>
+    </div>
+    <div class="ff-chart-tooltip__row">
+        <span>Выполнено (все):</span>
+        <strong>@ProgressTimelineChartModel.FormatTooltipValue(Point.CompletedValue, AggregationMode)</strong>
+    </div>
+    <div class="ff-chart-tooltip__row">
+        <span>Баланс потока:</span>
+        <strong style="color: @(netDelta > 0 ? "var(--ff-status-completed)" : netDelta < 0 ? "var(--ff-danger)" : "var(--ff-text-secondary)")">
+            @ProgressTimelineChartModel.FormatSignedValue(netDelta, AggregationMode)
+        </strong>
+    </div>
+
+    @if (ShowProgressLine)
+    {
+        <div style="border-top: 1px solid var(--ff-divider-subtle); margin: 2px 0;"></div>
+        <div class="ff-chart-tooltip__row">
+            <span>Выполнено (разовые):</span>
+            <strong>
+                @(Point.CompletionRatePercentage.HasValue
+                    ? $"{Point.CompletionRatePercentage.Value.ToString("F1", CultureInfo.InvariantCulture)}%"
+                    : "—")
+            </strong>
+        </div>
+        <div class="ff-chart-tooltip__row">
+            <span>Активный бэклог:</span>
+            <strong>@ProgressTimelineChartModel.FormatTooltipValue(Point.ActiveBacklogValue, AggregationMode)</strong>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ProgressTimelinePointDto Point { get; set; } = default!;
+    [Parameter] public double AnchorPercent { get; set; }
+    [Parameter] public DashboardAggregationMode AggregationMode { get; set; }
+    [Parameter] public bool ShowProgressLine { get; set; }
+}

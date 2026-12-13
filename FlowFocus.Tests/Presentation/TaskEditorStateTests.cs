@@ -11,6 +11,7 @@ using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Tests.Presentation;
 
+[Collection("StaticState")]
 public class TaskEditorStateTests : IntegrationTestBase
 {
     private readonly ITagSessionService _tagSessionService;
@@ -369,7 +370,7 @@ public class TaskEditorStateTests : IntegrationTestBase
 
         // Делаем теги популярными через сохранение задачи
         var popularTask = new TaskItemBuilder().WithId(160).WithTitle("Популярные").Build();
-        popularTask.Tags = new[] { t1, t2, t3, t4, t5, t6, t7 }.Select(t => new TaskTag { TagId = t.Id }).ToList();
+        popularTask.Tags = [.. new[] { t1, t2, t3, t4, t5, t6, t7 }.Select(t => new TaskTag { TagId = t.Id })];
         TaskRepo.Add(popularTask);
 
         _tagSessionService.GetSuggestedTags(Arg.Any<int>()).Returns([t1, t2, t3]);
@@ -528,5 +529,401 @@ public class TaskEditorStateTests : IntegrationTestBase
             r.SourceTaskId == task.Id &&
             r.TargetTaskId == blocker2.Id &&
             r.Type == RelationType.Blocks);
+    }
+
+    [Fact]
+    public void Save_TaskBLinkedToTaskA_SaveTaskAWithNoChanges_PreservesIncomingRelation()
+    {
+        var taskA = new TaskItemBuilder().WithId(190).WithTitle("Задача А").WithStatus(TaskStatus.Planned).Build();
+        var taskB = new TaskItemBuilder().WithId(191).WithTitle("Задача Б").WithStatus(TaskStatus.Planned).Build();
+        TaskRepo.Add(taskA);
+        TaskRepo.Add(taskB);
+
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            SourceTaskId = taskB.Id,
+            TargetTaskId = taskA.Id,
+            Type = RelationType.RelatedTo,
+            LastChangesOn = DateTime.UtcNow
+        });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var dialogTaskA = TaskRepo.GetById(taskA.Id)!;
+        dialogTaskA.InverseRelations.Should().NotBeEmpty();
+
+        var sut = CreateState();
+        sut.Initialize(existingTask: dialogTaskA);
+
+        var result = sut.Save();
+
+        result.Success.Should().BeTrue();
+        var relationsA = Context.TaskRelations.Where(r => r.SourceTaskId == taskA.Id || r.TargetTaskId == taskA.Id).ToList();
+        relationsA.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Save_WithPastDate_RequiresConfirmationAndCompletesRetroactivelyWhenConfirmed()
+    {
+        var pastDate = TodoDay.Today.ToDateTime().AddDays(-2);
+
+        var unconfirmedSut = CreateState();
+        unconfirmedSut.Initialize(initialTitle: "Несохранённая задача");
+        unconfirmedSut.SetScheduledDate(pastDate);
+
+        unconfirmedSut.AnalyzeBeforeSave().Confirmations
+            .Should().ContainSingle(c => c.Kind == TaskSaveConfirmationKind.CompleteRetroactively);
+        unconfirmedSut.Save(TaskSaveConfirmations.None).Success.Should().BeFalse();
+        TaskRepo.GetAll().Should().NotContain(t => t.Title == "Несохранённая задача");
+
+        var confirmedSut = CreateState();
+        confirmedSut.Initialize(initialTitle: "Задача в прошлом");
+        confirmedSut.SetScheduledDate(pastDate);
+        var result = confirmedSut.Save(new TaskSaveConfirmations(CompleteRetroactively: true));
+
+        result.Success.Should().BeTrue();
+        result.CompletedRetroactively.Should().BeTrue();
+        var saved = TaskRepo.GetAll().First(t => t.Title == "Задача в прошлом");
+        saved.Status.Should().Be(TaskStatus.Completed);
+        saved.CompletedDate.Should().Be(pastDate.Date);
+    }
+
+    [Fact]
+    public void Save_WithTodayDate_DoesNotPromptRetroactiveConfirmation()
+    {
+        var sut = CreateState();
+        sut.Initialize(initialTitle: "Сегодняшняя задача");
+        sut.SetScheduledDate(TodoDay.Today.ToDateTime());
+
+        sut.AnalyzeBeforeSave().Confirmations.Should().BeEmpty();
+        var result = sut.Save();
+
+        result.Success.Should().BeTrue();
+        TaskRepo.GetAll().First(t => t.Title == "Сегодняшняя задача").Status.Should().Be(TaskStatus.Planned);
+    }
+
+    [Fact]
+    public void Save_EditExistingTask_WhenDateChangedToPast_PromptsAndCompletes()
+    {
+        var existing = new TaskItemBuilder()
+            .WithId(200)
+            .WithTitle("Существующая задача")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(existing);
+
+        var pastDate = TodoDay.Today.ToDateTime().AddDays(-3);
+        var sut = CreateState();
+        sut.Initialize(existingTask: TaskRepo.GetById(200)!);
+        sut.SetScheduledDate(pastDate);
+
+        sut.AnalyzeBeforeSave().Confirmations
+            .Should().ContainSingle(c => c.Kind == TaskSaveConfirmationKind.CompleteRetroactively);
+
+        var result = sut.Save(new TaskSaveConfirmations(CompleteRetroactively: true));
+
+        result.Success.Should().BeTrue();
+        var saved = TaskRepo.GetById(200)!;
+        saved.Status.Should().Be(TaskStatus.Completed);
+        saved.CompletedDate.Should().Be(pastDate.Date);
+    }
+
+    [Fact]
+    public void Save_WithPastDate_WhenRecurringTaskConfirmed_CompletesAndSpawnsNextInstance()
+    {
+        var pastDate = TodoDay.Today.Yesterday.ToDateTime();
+        var sut = CreateState();
+        sut.Initialize(initialTitle: "Ежедневная задача в прошлом");
+        sut.SetRecurring(true);
+        sut.SetScheduledDate(pastDate);
+
+        sut.AnalyzeBeforeSave().Confirmations
+            .Should().ContainSingle(c => c.Kind == TaskSaveConfirmationKind.CompleteRetroactively);
+
+        var result = sut.Save(new TaskSaveConfirmations(CompleteRetroactively: true));
+
+        result.Success.Should().BeTrue();
+        var allTasks = TaskRepo.GetAll();
+        var completed = allTasks.FirstOrDefault(t => t.Title == "Ежедневная задача в прошлом" && t.Status == TaskStatus.Completed);
+        completed.Should().NotBeNull();
+        completed!.CompletedDate.Should().Be(pastDate.Date);
+
+        var nextInstance = allTasks.FirstOrDefault(t => t.RecurrenceSourceId == completed.Id);
+        nextInstance.Should().NotBeNull();
+        nextInstance!.Status.Should().Be(TaskStatus.Planned);
+    }
+
+    [Fact]
+    public void SetRecurring_WhenTurnedOffWithManualDate_PreservesManualDate()
+    {
+        var manualDate = TodoDay.Today.AddDays(3).ToDateTime();
+        var task = new TaskItemBuilder()
+            .WithId(520)
+            .WithTitle("Повторка с ручной датой")
+            .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
+            .WithScheduledDate(manualDate, DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(task);
+
+        var sut = CreateState();
+        sut.Initialize(existingTask: task);
+        sut.SetRecurring(false);
+
+        sut.Task.IsRecurring.Should().BeFalse();
+        sut.Task.DateSource.Should().Be(DateSource.Manual);
+        sut.Task.ScheduledDate.Should().Be(manualDate);
+        sut.ScheduledDate.Should().Be(manualDate);
+    }
+
+    [Fact]
+    public void SetRecurring_WhenTurnedOffWithAutoFixed_ClearsDateAndSetsAutoFlexible()
+    {
+        var autoDate = TodoDay.Today.AddDays(1).ToDateTime();
+        var task = new TaskItemBuilder()
+            .WithId(521)
+            .WithTitle("Повторка с авто датой")
+            .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
+            .WithScheduledDate(autoDate, DateSource.AutoFixed)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(task);
+
+        var sut = CreateState();
+        sut.Initialize(existingTask: task);
+        sut.SetRecurring(false);
+
+        sut.Task.IsRecurring.Should().BeFalse();
+        sut.Task.DateSource.Should().Be(DateSource.AutoFlexible);
+        sut.Task.ScheduledDate.Should().BeNull();
+        sut.ScheduledDate.Should().BeNull();
+    }
+
+    [Fact]
+    public void Save_WhenRaisingBlockedTaskPriority_CascadesToActiveBlockerAndIgnoresCompletedBlocker()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var critical = priorities[0];
+        var low = priorities[^1];
+
+        var activeBlocker = new TaskItemBuilder().WithId(530).WithTitle("Активный блокер").WithPriorityId(low.Id).WithStatus(TaskStatus.Planned).Build();
+        var completedBlocker = new TaskItemBuilder().WithId(531).WithTitle("Завершённый блокер").WithPriorityId(low.Id).WithStatus(TaskStatus.Completed).Build();
+        var blockedTask = new TaskItemBuilder().WithId(532).WithTitle("Заблокированная задача").WithPriorityId(low.Id).WithStatus(TaskStatus.Blocked).Build();
+
+        Context.Tasks.AddRange(activeBlocker, completedBlocker, blockedTask);
+        Context.TaskRelations.AddRange(
+            new TaskRelation { Id = 5301, SourceTaskId = activeBlocker.Id, TargetTaskId = blockedTask.Id, Type = RelationType.Blocks },
+            new TaskRelation { Id = 5302, SourceTaskId = completedBlocker.Id, TargetTaskId = blockedTask.Id, Type = RelationType.Blocks });
+        Context.SaveChanges();
+
+        var sut = CreateState();
+        sut.Initialize(existingTask: TaskRepo.GetById(blockedTask.Id)!);
+        sut.Task.PriorityId = critical.Id;
+
+        var result = sut.Save();
+
+        result.Success.Should().BeTrue();
+        TaskRepo.GetById(blockedTask.Id)!.PriorityId.Should().Be(critical.Id);
+        TaskRepo.GetById(activeBlocker.Id)!.PriorityId.Should().Be(critical.Id);
+        TaskRepo.GetById(completedBlocker.Id)!.PriorityId.Should().Be(low.Id);
+    }
+
+    [Fact]
+    public void InvertedConditionRequirement_DefaultsToTrue_AndSavesFalseWhenToggled()
+    {
+        var condition = ConditionRepo.GetOrCreate("Живу один");
+        var task = new TaskItemBuilder().WithId(541).WithTitle("Уборка").WithStatus(TaskStatus.Blocked).Build();
+        task.Conditions.Add(new() { TaskId = task.Id, ConditionId = condition.Id, RequireActive = true });
+        TaskRepo.Add(task);
+        Context.ChangeTracker.Clear();
+
+        var sut = CreateState();
+        sut.Initialize(existingTask: TaskRepo.GetById(541)!);
+        sut.ConditionRequirements.Should().ContainKey(condition.Id).WhoseValue.Should().BeTrue();
+
+        sut.SetConditionRequirement(condition.Id, false);
+        var result = sut.Save();
+
+        result.Success.Should().BeTrue();
+        Context.ChangeTracker.Clear();
+        var saved = TaskRepo.GetById(541)!;
+        saved.Conditions.Should().ContainSingle(c => c.ConditionId == condition.Id && !c.RequireActive);
+        saved.Status.Should().Be(TaskStatus.Planned);
+    }
+
+    [Fact]
+    public void Save_WhenTaskHasAppliedPriorityEscalation_SavesSuccessfullyWithoutValidationErrors()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var highPriority = priorities[0];
+        var yesterday = TodoDay.Today.AddDays(-1).ToDateTime();
+
+        var task = new TaskItemBuilder().WithId(801).WithTitle("Задача с применённым повышением").WithPriorityId(highPriority.Id).Build();
+        task.PriorityEscalations.Add(new PriorityEscalation
+        {
+            Id = 901,
+            TaskId = 801,
+            TargetPriorityId = highPriority.Id,
+            EscalationDate = yesterday,
+            IsApplied = true
+        });
+        TaskRepo.Add(task);
+
+        var sut = CreateState();
+        sut.Initialize(task);
+        sut.Task.Description = "Обновлённое описание";
+
+        var analysis = sut.AnalyzeBeforeSave();
+        analysis.IsValid.Should().BeTrue();
+        analysis.Confirmations.Should().BeEmpty();
+
+        var result = sut.Save();
+        result.Success.Should().BeTrue();
+        result.ValidationErrors.Should().BeNullOrEmpty();
+
+        var savedTask = TaskRepo.GetById(801)!;
+        savedTask.Description.Should().Be("Обновлённое описание");
+        savedTask.PriorityEscalations.Should().ContainSingle(e => e.IsApplied && e.TargetPriorityId == highPriority.Id);
+    }
+
+    [Fact]
+    public void Save_WhenManuallyElevatingPriorityAboveUnappliedEscalation_RequestsConfirmationAndRemovesRedundantEscalation()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var highPriority = priorities[0];
+        var mediumPriority = priorities[1];
+        var lowPriority = priorities[2];
+        var futureDate = TodoDay.Today.AddDays(5).ToDateTime();
+
+        var task = new TaskItemBuilder().WithId(802).WithTitle("Задача с неприменённым повышением").WithPriorityId(lowPriority.Id).Build();
+        task.PriorityEscalations.Add(new PriorityEscalation
+        {
+            Id = 902,
+            TaskId = 802,
+            TargetPriorityId = mediumPriority.Id,
+            EscalationDate = futureDate,
+            IsApplied = false
+        });
+        TaskRepo.Add(task);
+
+        var sut = CreateState();
+        sut.Initialize(task);
+        sut.Task.PriorityId = highPriority.Id;
+
+        var analysis = sut.AnalyzeBeforeSave();
+        analysis.IsValid.Should().BeTrue();
+        analysis.Confirmations.Should().ContainSingle(c =>
+            c.Kind == TaskSaveConfirmationKind.RemoveRedundantUnappliedEscalations &&
+            c.Message.Contains(mediumPriority.Name));
+
+        sut.Save(TaskSaveConfirmations.None).Success.Should().BeFalse();
+        TaskRepo.GetById(802)!.PriorityEscalations.Should().ContainSingle();
+
+        var result = sut.Save(new TaskSaveConfirmations(RemoveRedundantUnappliedEscalations: true));
+        result.Success.Should().BeTrue();
+
+        var savedTask = TaskRepo.GetById(802)!;
+        savedTask.PriorityId.Should().Be(highPriority.Id);
+        savedTask.PriorityEscalations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Save_WhenBlockerCascadeEscalatedPriority_SavesWithoutErrors()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var critical = priorities[0];
+        var medium = priorities[1];
+        var low = priorities[2];
+
+        var blocker = new TaskItemBuilder().WithId(804).WithTitle("Blocker Task").WithPriorityId(low.Id).Build();
+        blocker.PriorityEscalations.Add(new PriorityEscalation
+        {
+            Id = 904,
+            TaskId = 804,
+            TargetPriorityId = medium.Id,
+            EscalationDate = TodoDay.Today.AddDays(3).ToDateTime(),
+            IsApplied = false
+        });
+        var blocked = new TaskItemBuilder().WithId(805).WithTitle("Blocked Task").WithPriorityId(critical.Id).Build();
+
+        TaskRepo.Add(blocker);
+        TaskRepo.Add(blocked);
+        Context.TaskRelations.Add(new() { SourceTaskId = blocker.Id, TargetTaskId = blocked.Id, Type = RelationType.Blocks });
+        Context.SaveChanges();
+
+        PlannerService.NormalizeBlockerPriorities();
+
+        var updatedBlocker = TaskRepo.GetById(804)!;
+        updatedBlocker.PriorityId.Should().Be(critical.Id);
+        updatedBlocker.PriorityEscalations.Should().ContainSingle(e => e.IsApplied && e.TargetPriorityId == medium.Id);
+
+        var sut = CreateState();
+        sut.Initialize(updatedBlocker);
+        sut.AnalyzeBeforeSave().IsValid.Should().BeTrue();
+
+        var result = sut.Save();
+        result.Success.Should().BeTrue();
+        result.ValidationErrors.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public void Save_WhenRepositoryThrows_PreservesEscalationsAndDoesNotFlipToEdit()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var high = priorities[0];
+        var low = priorities[^1];
+
+        var failingRepo = Substitute.For<ITaskRepository>();
+        failingRepo.GetTasksForAutocomplete().Returns([]);
+        failingRepo.GetRecurringRelationRules().Returns([]);
+        failingRepo.When(r => r.Add(Arg.Any<TaskItem>())).Do(_ => throw new InvalidOperationException("DB error"));
+
+        TaskEditorState sut = new(
+            failingRepo,
+            SettingsRepo,
+            PriorityRepo,
+            TagRepo,
+            ConditionRepo,
+            _tagSessionService,
+            PlannerService,
+            NotificationService);
+
+        sut.Initialize(initialTitle: "Задача с ошибкой");
+        sut.Task.PriorityId = low.Id;
+        sut.Escalations.Add(new EscalationDto
+        {
+            TargetPriorityId = high.Id,
+            EscalationDate = TodoDay.Today.AddDays(3).ToDateTime(),
+            IsApplied = false
+        });
+        sut.SetRecurring(true);
+
+        var result = sut.Save(new TaskSaveConfirmations(RemoveRecurringUnappliedEscalations: true));
+
+        result.Success.Should().BeFalse();
+        sut.IsEdit.Should().BeFalse();
+        sut.Escalations.Should().ContainSingle("неудавшееся сохранение в БД не должно очищать Escalations в состоянии редактора");
+    }
+
+    [Fact]
+    public void Save_WhenNewTaskSucceeds_TransitionsToEditModeForSubsequentSaves()
+    {
+        var sut = CreateState();
+        sut.Initialize(initialTitle: "Первое сохранение");
+        sut.IsEdit.Should().BeFalse();
+
+        var first = sut.Save();
+        first.Success.Should().BeTrue();
+        first.IsEdit.Should().BeFalse();
+        sut.IsEdit.Should().BeTrue();
+
+        sut.Task.Title = "Второе сохранение";
+        var second = sut.Save();
+        second.Success.Should().BeTrue();
+        second.IsEdit.Should().BeTrue();
+
+        TaskRepo.GetAll().Count(t => t.Title is "Первое сохранение" or "Второе сохранение").Should().Be(1);
+        TaskRepo.GetById(sut.Task.Id)!.Title.Should().Be("Второе сохранение");
     }
 }

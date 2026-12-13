@@ -37,11 +37,10 @@ public class TagRepository(StorageContext context, INotificationService notifica
 
         var actualCounts = GetActualUsageCounts();
 
-        return GetAll()
+        return [.. GetAll()
             .OrderByDescending(t => actualCounts.Count > 0 ? actualCounts.GetValueOrDefault(t.Id, 0) : t.UsageCount)
             .ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Take(count)
-            .ToList();
+            .Take(count)];
     }
 
     public List<Tag> SearchByName(string query, int limit = 10)
@@ -50,12 +49,11 @@ public class TagRepository(StorageContext context, INotificationService notifica
 
         var actualCounts = GetActualUsageCounts();
 
-        return GetAll()
+        return [.. GetAll()
             .Where(t => t.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(t => actualCounts.Count > 0 ? actualCounts.GetValueOrDefault(t.Id, 0) : t.UsageCount)
             .ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Take(limit)
-            .ToList();
+            .Take(limit)];
     }
 
     private Dictionary<int, int> GetActualUsageCounts()

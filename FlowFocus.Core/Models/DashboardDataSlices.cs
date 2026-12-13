@@ -3,29 +3,21 @@ namespace FlowFocus.Core.Models;
 /// <summary>
 /// Подготовленные срезы данных для аналитического конвейера дашборда
 /// </summary>
-public class DashboardDataSlices
+public class DashboardDataSlices(
+    List<TaskItem> all,
+    List<TaskItem> dateFiltered,
+    List<TaskItem> fullyFiltered,
+    List<TaskItem>? createdInScope)
 {
     /// <summary>Все задачи без фильтрации</summary>
-    public List<TaskItem> All { get; }
+    public List<TaskItem> All { get; } = all;
 
     /// <summary>Задачи, отфильтрованные по временному окну</summary>
-    public List<TaskItem> DateFiltered { get; }
+    public List<TaskItem> DateFiltered { get; } = dateFiltered;
 
     /// <summary>Основная рабочая выборка: задачи с учетом временного окна и области сущностей (Scope)</summary>
-    public List<TaskItem> FullyFiltered { get; }
+    public List<TaskItem> FullyFiltered { get; } = fullyFiltered;
 
     /// <summary>Задачи, созданные в выбранном временном окне с учетом области сущностей (null если фильтр «За все время»)</summary>
-    public List<TaskItem>? CreatedInScope { get; }
-
-    public DashboardDataSlices(
-        List<TaskItem> all,
-        List<TaskItem> dateFiltered,
-        List<TaskItem> fullyFiltered,
-        List<TaskItem>? createdInScope)
-    {
-        All = all;
-        DateFiltered = dateFiltered;
-        FullyFiltered = fullyFiltered;
-        CreatedInScope = createdInScope;
-    }
+    public List<TaskItem>? CreatedInScope { get; } = createdInScope;
 }

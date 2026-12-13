@@ -134,7 +134,7 @@ public sealed class FfToastService : IDisposable
         CancellationTokenSource? cts = null;
         lock (_sync)
         {
-            removed = _toasts.Where(t => t.Id == id).ToList();
+            removed = [.. _toasts.Where(t => t.Id == id)];
             if (removed.Count > 0)
             {
                 _toasts.RemoveAll(t => t.Id == id);
@@ -221,8 +221,8 @@ public sealed class FfToastService : IDisposable
         List<FfToastMessage> pendingCommits;
         lock (_sync)
         {
-            timers = _timers.Values.ToList();
-            pendingCommits = _toasts.Where(t => t.OnCommit is not null).ToList();
+            timers = [.. _timers.Values];
+            pendingCommits = [.. _toasts.Where(t => t.OnCommit is not null)];
             _timers.Clear();
             _toasts.Clear();
         }

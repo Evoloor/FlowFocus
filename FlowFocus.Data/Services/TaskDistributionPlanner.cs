@@ -44,7 +44,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
                         && !t.Conditions.Any(c => c.IsBlocking))
             .ToList();
 
-        Dictionary<int, DateTime> blockerDeadlines = new();
+        Dictionary<int, DateTime> blockerDeadlines = [];
         bool changed;
         var iterations = 0;
         do
@@ -112,7 +112,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
             .ThenByDescending(t => t.Interest ?? 0)
             .ToList();
 
-        Dictionary<TodoDay, DailyStats> dailyStatsMap = new();
+        Dictionary<TodoDay, DailyStats> dailyStatsMap = [];
 
         DailyStats GetStatsForDay(TodoDay day)
         {
@@ -252,7 +252,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
         return true;
     }
 
-    private class DailyStats
+    private sealed class DailyStats
     {
         public int TotalComplexity { get; set; }
         public int TotalMinutes { get; set; }

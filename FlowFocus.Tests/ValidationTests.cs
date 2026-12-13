@@ -12,6 +12,7 @@ namespace FlowFocus.Tests;
 /// </summary>
 [UsedImplicitly]
 [Trait("Category", "Validation")]
+[Collection("StaticState")]
 public class ValidationTests : IntegrationTestBase
 {
     /// <summary>
@@ -95,6 +96,58 @@ public class ValidationTests : IntegrationTestBase
         actInvalidBothSeries.Should().Throw<InvalidOperationException>();
     }
 
+    [Fact]
+    public void SelectRecurringTaskAsRelation_FullRelationScopeMatrix()
+    {
+        var regular1 = new TaskItemBuilder().WithId(11).WithTitle("Regular 1").Build();
+        var regular2 = new TaskItemBuilder().WithId(12).WithTitle("Regular 2").Build();
+        var recurring1 = new TaskItemBuilder().WithId(13).WithTitle("Recurring 1").WithRecurrence(RecurrenceType.EveryN).Build();
+        var recurring2 = new TaskItemBuilder().WithId(14).WithTitle("Recurring 2").WithRecurrence(RecurrenceType.EveryN).Build();
+
+        // TargetSeries: valid only when target is recurring
+        var validTargetSeries = () => TaskRelationValidator.ValidateNewRelation(regular1, recurring1, RelationType.Blocks, scope: RelationScope.TargetSeries);
+        validTargetSeries.Should().NotThrow();
+        var invalidTargetSeries = () => TaskRelationValidator.ValidateNewRelation(recurring1, regular1, RelationType.Blocks, scope: RelationScope.TargetSeries);
+        invalidTargetSeries.Should().Throw<InvalidOperationException>();
+
+        // SourceSeries: valid when source is recurring
+        var validSourceSeries = () => TaskRelationValidator.ValidateNewRelation(recurring1, regular1, RelationType.Blocks, scope: RelationScope.SourceSeries);
+        validSourceSeries.Should().NotThrow();
+
+        // BothSeries: valid when both are recurring
+        var validBothSeries = () => TaskRelationValidator.ValidateNewRelation(recurring1, recurring2, RelationType.Blocks, scope: RelationScope.BothSeries);
+        validBothSeries.Should().NotThrow();
+
+        // RelatedTo respects series scope rules too
+        var relatedBothSeries = () => TaskRelationValidator.ValidateNewRelation(recurring1, recurring2, RelationType.RelatedTo, scope: RelationScope.BothSeries);
+        relatedBothSeries.Should().NotThrow();
+        var invalidRelatedTargetSeries = () => TaskRelationValidator.ValidateNewRelation(regular1, regular2, RelationType.RelatedTo, scope: RelationScope.TargetSeries);
+        invalidRelatedTargetSeries.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void RelationLimit_Allows15AndCountsInverseRelationsTowardLimit()
+    {
+        var mainTask = new TaskItemBuilder().WithId(200).WithTitle("Main").Build();
+        for (var i = 1; i <= 10; i++)
+        {
+            mainTask.Relations.Add(new() { SourceTaskId = mainTask.Id, TargetTaskId = i, Type = RelationType.RelatedTo });
+        }
+        for (var i = 11; i <= 14; i++)
+        {
+            mainTask.InverseRelations.Add(new() { SourceTaskId = i, TargetTaskId = mainTask.Id, Type = RelationType.Blocks });
+        }
+
+        // 15th relation succeeds
+        var add15th = () => TaskRelationValidator.ValidateNewRelation(mainTask, new TaskItemBuilder().WithId(15).Build(), RelationType.RelatedTo);
+        add15th.Should().NotThrow();
+
+        // Add 15th (now 15 total across outgoing + incoming) -> 16th throws
+        mainTask.InverseRelations.Add(new() { SourceTaskId = 15, TargetTaskId = mainTask.Id, Type = RelationType.Blocks });
+        var add16th = () => TaskRelationValidator.ValidateNewRelation(mainTask, new TaskItemBuilder().WithId(16).Build(), RelationType.RelatedTo);
+        add16th.Should().Throw<InvalidOperationException>().WithMessage("*15/15*");
+    }
+
     /// <summary>
     /// Verifies that creating more than 15 relations on a single task throws a validation exception.
     /// </summary>
@@ -151,22 +204,6 @@ public class ValidationTests : IntegrationTestBase
 
         // Assert
         result.Should().Be(expected);
-    }
-
-    /// <summary>
-    /// SubtaskItem enforces field restrictions at compile time — it doesn't have
-    /// IsRecurring, ScheduledDate, DateSource, PriorityId etc.
-    /// This test verifies SubtaskItem is a distinct type from TaskItem.
-    /// </summary>
-    [Fact]
-    public void SubtaskItem_IsNotAssignableToTaskItem()
-    {
-        // Arrange
-        var subtask = new SubtaskItemBuilder().WithId(7001).WithTitle("Test Subtask").Build();
-
-        // Assert — type safety: SubtaskItem is not a TaskItem
-        subtask.Should().BeOfType<SubtaskItem>();
-        subtask.Should().NotBeAssignableTo<TaskItem>();
     }
 
     /// <summary>
@@ -360,5 +397,148 @@ public class ValidationTests : IntegrationTestBase
 
         result.IsValid.Should().BeFalse();
         result.Errors.Should().ContainSingle(e => e.Contains("несуществующий"));
+    }
+
+    [Fact]
+    public void EscalationValidator_AllowsAppliedEscalationsEvenWithPastDateOrEqualPriority()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var high = priorities[0];
+        var task = new TaskItem { PriorityId = high.Id };
+
+        List<FlowFocus.Presentation.Models.EscalationDto> escalations =
+        [
+            new()
+            {
+                Id = 1,
+                TargetPriorityId = high.Id,
+                EscalationDate = FlowFocus.Core.TodoDay.Today.AddDays(-2).ToDateTime(),
+                IsApplied = true
+            }
+        ];
+
+        var result = FlowFocus.Presentation.Editor.Validators.EscalationValidator.ValidateEscalations(escalations, task, priorities);
+
+        result.IsValid.Should().BeTrue();
+        result.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void EscalationValidator_RejectsUnappliedEscalationsWithPastDateOrLowerEqualPriority()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var high = priorities[0];
+        var task = new TaskItem { PriorityId = high.Id };
+
+        List<FlowFocus.Presentation.Models.EscalationDto> escalations =
+        [
+            new()
+            {
+                Id = 1,
+                TargetPriorityId = high.Id,
+                EscalationDate = FlowFocus.Core.TodoDay.Today.AddDays(-2).ToDateTime(),
+                IsApplied = false
+            }
+        ];
+
+        var result = FlowFocus.Presentation.Editor.Validators.EscalationValidator.ValidateEscalations(escalations, task, priorities);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void EscalationValidator_RejectsUnappliedEscalationOnToday()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var high = priorities[0];
+        var low = priorities[^1];
+        var task = new TaskItem { PriorityId = low.Id };
+
+        List<FlowFocus.Presentation.Models.EscalationDto> escalations =
+        [
+            new()
+            {
+                TargetPriorityId = high.Id,
+                EscalationDate = FlowFocus.Core.TodoDay.Today.ToDateTime(),
+                IsApplied = false
+            }
+        ];
+
+        var result = FlowFocus.Presentation.Editor.Validators.EscalationValidator.ValidateEscalations(escalations, task, priorities);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void EscalationValidator_RejectsUnappliedEscalationWithNullDate()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var high = priorities[0];
+        var low = priorities[^1];
+        var task = new TaskItem { PriorityId = low.Id };
+
+        List<FlowFocus.Presentation.Models.EscalationDto> escalations =
+        [
+            new()
+            {
+                TargetPriorityId = high.Id,
+                EscalationDate = null,
+                IsApplied = false
+            }
+        ];
+
+        var result = FlowFocus.Presentation.Editor.Validators.EscalationValidator.ValidateEscalations(escalations, task, priorities);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void ValidateRelations_ActiveBlockerWithLaterDate_RejectsBlocksAndBlockedBy_WhileAllowingRelatedTo()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var critical = priorities[0];
+        var low = priorities[^1];
+        var earlierDate = FlowFocus.Core.TodoDay.Today.AddDays(1).ToDateTime();
+        var laterDate = FlowFocus.Core.TodoDay.Today.AddDays(3).ToDateTime();
+
+        var blocker = new TaskItemBuilder()
+            .WithId(7050)
+            .WithTitle("Поздний блокер")
+            .WithStatus(FlowFocus.Core.Enums.TaskStatus.Planned)
+            .WithPriorityId(low.Id)
+            .WithScheduledDate(laterDate, DateSource.Manual)
+            .Build();
+
+        var blocked = new TaskItemBuilder()
+            .WithId(7051)
+            .WithTitle("Ранняя цель")
+            .WithStatus(FlowFocus.Core.Enums.TaskStatus.Planned)
+            .WithPriorityId(critical.Id)
+            .WithScheduledDate(earlierDate, DateSource.Manual)
+            .Build();
+
+        // BlockedBy with later blocker -> rejected
+        var blockedByResult = FlowFocus.Presentation.Editor.Validators.RelationValidator.ValidateRelations(
+            [new() { Type = RelationType.BlockedBy, TargetTask = blocker }],
+            blocked,
+            priorities);
+        blockedByResult.IsValid.Should().BeFalse();
+
+        // Blocks from blocker perspective with earlier target -> rejected
+        var blocksResult = FlowFocus.Presentation.Editor.Validators.RelationValidator.ValidateRelations(
+            [new() { Type = RelationType.Blocks, TargetTask = blocked }],
+            blocker,
+            priorities);
+        blocksResult.IsValid.Should().BeFalse();
+
+        // RelatedTo negative case: date/priority differences are NOT rejected
+        var relatedResult = FlowFocus.Presentation.Editor.Validators.RelationValidator.ValidateRelations(
+            [new() { Type = RelationType.RelatedTo, TargetTask = blocker }],
+            blocked,
+            priorities);
+        relatedResult.IsValid.Should().BeTrue();
     }
 }

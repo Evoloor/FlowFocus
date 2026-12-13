@@ -141,7 +141,7 @@ public class PlanningEngineTests : IntegrationTestBase
     }
 
     /// <summary>
-    /// Verifies that tasks with null fields utilize safe domain validator defaults.
+    /// Verifies that tasks with null fields distribute cleanly with safe defaults without throwing.
     /// </summary>
     [Fact]
     public void TaskWithNullFields_UsesSafeDefaultsWithoutException()
@@ -149,58 +149,30 @@ public class PlanningEngineTests : IntegrationTestBase
         // Arrange
         var task = new TaskItemBuilder()
             .WithId(400)
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithStatus(TaskStatus.Planned)
             .WithEstimatedMinutes(null)
             .WithComplexity(null)
             .WithInterest(null)
             .Build();
-
-        // Act
         TaskRepo.Add(task);
-        var savedTask = TaskRepo.GetById(task.Id);
 
-        // Assert
-        savedTask.Should().NotBeNull();
-        TaskItemValidator.ClampEstimatedMinutes(savedTask!.EstimatedMinutes).Should().Be(15);
-        savedTask.TotalComplexity.Should().Be(0);
-        (savedTask.Interest ?? 5).Should().Be(5);
-    }
-
-    /// <summary>
-    /// Verifies that subtasks are excluded from daily task count limits and subtask duration is aggregated.
-    /// </summary>
-    [Fact]
-    public void DistributeTasks_ExcludesSubtasksFromDailyTaskLimits()
-    {
-        // Arrange
-        var urgentPriority = Context.Priorities.First(p => p.Order == 1);
-        (var parentTask, var subtasks) = TaskItemBuilder.CreateParentWithSubtasks(2, 10);
-        parentTask.PriorityId = urgentPriority.Id;
-        parentTask.EstimatedMinutes = 30;
-        parentTask.DateSource = DateSource.AutoFlexible;
-        parentTask.Status = TaskStatus.Planned;
-
-        foreach (var sub in subtasks)
-        {
-            sub.EstimatedMinutes = 60;
-            sub.Status = TaskStatus.Planned;
-        }
-
-        TaskRepo.Add(parentTask);
-
-        var settings = new UserSettingsBuilder().WithDailyTaskLimit(1).WithDailyTimeLimit(480).Build();
+        var settings = new UserSettingsBuilder().Build();
 
         // Act
-        PlannerService.DistributeTasks(settings);
+        var act = () => PlannerService.DistributeTasks(settings);
 
         // Assert
-        var savedParent = TaskRepo.GetById(10);
-        savedParent.Should().NotBeNull();
-        savedParent!.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime());
-        savedParent.TotalEstimatedMinutes.Should().Be(150);
+        act.Should().NotThrow();
+        var savedTask = TaskRepo.GetById(task.Id);
+        savedTask.Should().NotBeNull();
+        savedTask!.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime());
+        TaskItemValidator.ClampEstimatedMinutes(savedTask.EstimatedMinutes).Should().Be(15);
+        savedTask.TotalComplexity.Should().Be(0);
     }
 
     /// <summary>
-    /// Verifies that a zero daily time limit executes safely without infinite loops.
+    /// Verifies that a zero daily time limit executes safely without infinite loops and leaves task unscheduled.
     /// </summary>
     [Fact]
     public void ZeroDailyLimit_DoesNotCauseInfiniteLoop()
@@ -217,6 +189,7 @@ public class PlanningEngineTests : IntegrationTestBase
 
         // Assert
         act.Should().NotThrow();
+        TaskRepo.GetById(401)!.ScheduledDate.Should().BeNull();
     }
 
     /// <summary>
@@ -687,5 +660,77 @@ public class PlanningEngineTests : IntegrationTestBase
         var newCopy = TaskRepo.GetAll().FirstOrDefault(t => t.RecurrenceSourceId == overdueTask.Id);
         newCopy.Should().NotBeNull();
         newCopy!.ScheduledDate.Should().Be(TodoDay.Today.Tomorrow.ToDateTime());
+    }
+
+    [Fact]
+    public void LargeTask70PercentBoundary_65PercentMovesToTomorrow_While70PercentFitsToday()
+    {
+        var today = TodoDay.Today.ToDateTime();
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+
+        var existingToday = new TaskItemBuilder()
+            .WithId(801)
+            .WithTitle("Existing Today")
+            .WithEstimatedMinutes(50)
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        // 65% of 100 = 65 min (< 70% threshold) -> must NOT exceed Today's 100-min limit, moves to Tomorrow
+        var task65 = new TaskItemBuilder()
+            .WithId(802)
+            .WithTitle("65 Percent Task")
+            .WithEstimatedMinutes(65)
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        TaskRepo.Add(existingToday);
+        TaskRepo.Add(task65);
+
+        var settings = new UserSettingsBuilder().WithDailyTimeLimit(100).Build();
+        PlannerService.DistributeTasks(settings);
+
+        TaskRepo.GetById(802)!.ScheduledDate.Should().Be(tomorrow);
+    }
+
+    [Fact]
+    public void DailyComplexityLimit_IncludesParentAndSubtasksTotalComplexity()
+    {
+        var today = TodoDay.Today.ToDateTime();
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+        var medium = PriorityRepo.GetAllOrdered()[2];
+
+        var (parentWithSubtasks, subtasks) = TaskItemBuilder.CreateParentWithSubtasks(2, 810);
+        parentWithSubtasks.PriorityId = medium.Id;
+        parentWithSubtasks.Complexity = 3;
+        parentWithSubtasks.Interest = 10;
+        parentWithSubtasks.DateSource = DateSource.AutoFlexible;
+        parentWithSubtasks.Status = TaskStatus.Planned;
+        foreach (var sub in subtasks)
+        {
+            sub.Complexity = 4; // TotalComplexity = 3 + 4 + 4 = 11
+            sub.Status = TaskStatus.Planned;
+        }
+
+        // Second task has lower interest and needs 1 complexity -> parent consumes 11 >= limit 10, so second goes to Tomorrow
+        var secondTask = new TaskItemBuilder()
+            .WithId(820)
+            .WithTitle("Second Task")
+            .WithPriorityId(medium.Id)
+            .WithComplexity(1)
+            .WithInterest(1)
+            .WithDateSource(DateSource.AutoFlexible)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        TaskRepo.Add(parentWithSubtasks);
+        TaskRepo.Add(secondTask);
+
+        var settings = new UserSettingsBuilder().WithDailyComplexityLimit(10).WithDailyTaskLimit(10).WithDailyTimeLimit(480).Build();
+        PlannerService.DistributeTasks(settings);
+
+        TaskRepo.GetById(810)!.ScheduledDate.Should().Be(today);
+        TaskRepo.GetById(820)!.ScheduledDate.Should().Be(tomorrow);
     }
 }

@@ -18,14 +18,14 @@ public static class PieChartGroupingHelper
         int maxSlices = 10,
         double thresholdPercent = 0.025)
     {
-        if (source == null || source.Count == 0) return new();
+        if (source == null || source.Count == 0) return [];
 
         var sortedNonZero = source
             .Where(kv => kv.Value > 0)
             .OrderByDescending(kv => kv.Value)
             .ToList();
 
-        if (sortedNonZero.Count == 0) return new();
+        if (sortedNonZero.Count == 0) return [];
 
         // Если секторов 2 или меньше, группировка не имеет смысла
         if (sortedNonZero.Count <= 2)
@@ -57,7 +57,7 @@ public static class PieChartGroupingHelper
             return sortedNonZero.ToDictionary(kv => kv.Key, kv => kv.Value);
         }
 
-        Dictionary<string, int> result = new();
+        Dictionary<string, int> result = [];
 
         // Добавляем основные категории
         for (var i = 0; i < splitIndex; i++)

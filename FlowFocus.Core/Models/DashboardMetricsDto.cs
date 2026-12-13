@@ -35,13 +35,13 @@ public class DashboardMetricsDto
 
     // === Task Structure & Types ===
     /// <summary>Распределение по статусам</summary>
-    public StatusDistribution StatusDistribution { get; set; } = new();
+    public StatusDistribution StatusDistribution { get; set; } = [];
 
     /// <summary>Распределение по источникам даты</summary>
-    public DateSourceDistribution DateSourceDistribution { get; set; } = new();
+    public DateSourceDistribution DateSourceDistribution { get; set; } = [];
 
     /// <summary>Распределение по тегам</summary>
-    public Dictionary<string, int> TagsDistribution { get; set; } = new();
+    public Dictionary<string, int> TagsDistribution { get; set; } = [];
 
     /// <summary>Количество задач без тегов в текущей выборке</summary>
     public int UntaggedTasksCount { get; set; }
@@ -53,7 +53,7 @@ public class DashboardMetricsDto
     public double UntaggedTasksPercentage { get; set; }
 
     /// <summary>Распределение по условиям</summary>
-    public Dictionary<string, int> ConditionsDistribution { get; set; } = new();
+    public Dictionary<string, int> ConditionsDistribution { get; set; } = [];
 
     /// <summary>Сравнение выполненных задач/времени за выбранный период (или 14-дневный пульс при AllTime)</summary>
     public PeriodComparisonDto PeriodComparison { get; set; } = new();
@@ -106,27 +106,27 @@ public class DashboardMetricsDto
 
     // === Weekday Analytics ===
     /// <summary>Среднее распределение выполненных дел по дням недели (Пн-Вс)</summary>
-    public Dictionary<DayOfWeek, double> WeekdayAverages { get; set; } = new();
+    public Dictionary<DayOfWeek, double> WeekdayAverages { get; set; } = [];
 
     // === Records & Analytics ===
     /// <summary>Список рекордов</summary>
     public List<DashboardRecordItem> Records { get; set; } = [];
 
     /// <summary>Распределение среднего приоритета в зависимости от интересности (1..10)</summary>
-    public Dictionary<int, double> InterestPriorityDistribution { get; set; } = new();
+    public Dictionary<int, double> InterestPriorityDistribution { get; set; } = [];
 
     // === Metric Histogram Data ===
     /// <summary>Гистограмма распределения по интересности (1-10)</summary>
-    public Dictionary<string, int> InterestHistogram { get; set; } = new();
+    public Dictionary<string, int> InterestHistogram { get; set; } = [];
 
     /// <summary>Гистограмма распределения по сложности (сгруппированная по БД-значениям)</summary>
-    public Dictionary<string, int> ComplexityHistogram { get; set; } = new();
+    public Dictionary<string, int> ComplexityHistogram { get; set; } = [];
 
     /// <summary>Гистограмма распределения по приоритетам</summary>
-    public Dictionary<string, int> PriorityHistogram { get; set; } = new();
+    public Dictionary<string, int> PriorityHistogram { get; set; } = [];
 
     /// <summary>Гистограмма распределения по времени (сгруппированная по БД-значениям)</summary>
-    public Dictionary<string, int> TimeHistogram { get; set; } = new();
+    public Dictionary<string, int> TimeHistogram { get; set; } = [];
 
     /// <summary>Гистограмма интересности по приоритетам</summary>
     public List<PriorityInterestItemDto> PriorityInterestHistogram { get; set; } = [];

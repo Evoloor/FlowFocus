@@ -164,43 +164,42 @@ public class DateSourceTests
         /// Verifies that candidate query methods exclude non-recurring manual date tasks.
         /// </summary>
         [Fact]
-        public void HideFixedFilter_ExcludesOverdueManualTasksFromQueryResults()
+        public void HideWithDatesFilter_ExcludesManualAndAutoFixedTasksFromPagedQuery()
         {
             // Arrange
             using var context = TestDbContextFactory.CreateInMemoryContext();
             TaskRepository taskRepo = new(context: context, notificationService: Substitute.For<INotificationService>());
 
-            var yesterday = TodoDay.Today.Yesterday.ToDateTime();
-            var overdueManualTask = new TaskItemBuilder()
+            var manualTask = new TaskItemBuilder()
                 .WithId(id: 101)
-                .WithTitle(title: "Overdue Manual Task")
-                .WithScheduledDate(date: yesterday, dateSource: DateSource.Manual)
+                .WithTitle(title: "Manual Task")
+                .WithScheduledDate(date: TodoDay.Today.Yesterday.ToDateTime(), dateSource: DateSource.Manual)
                 .WithStatus(status: TaskStatus.Planned)
                 .Build();
 
-            var overdueFlexibleTask = new TaskItemBuilder()
+            var flexibleTask = new TaskItemBuilder()
                 .WithId(id: 102)
-                .WithTitle(title: "Overdue Flexible Task")
-                .WithScheduledDate(date: yesterday, dateSource: DateSource.AutoFlexible)
+                .WithTitle(title: "Flexible Task")
+                .WithScheduledDate(date: TodoDay.Today.ToDateTime(), dateSource: DateSource.AutoFlexible)
                 .WithStatus(status: TaskStatus.Planned)
                 .Build();
 
-            var todayManualTask = new TaskItemBuilder()
+            var autoFixedTask = new TaskItemBuilder()
                 .WithId(id: 103)
-                .WithTitle(title: "Today Manual Task")
-                .WithScheduledDate(date: TodoDay.Today.ToDateTime(), dateSource: DateSource.Manual)
+                .WithTitle(title: "AutoFixed Recurring Task")
+                .WithScheduledDate(date: TodoDay.Today.ToDateTime(), dateSource: DateSource.AutoFixed)
                 .WithStatus(status: TaskStatus.Planned)
                 .Build();
 
-            taskRepo.Add(entity: overdueManualTask);
-            taskRepo.Add(entity: overdueFlexibleTask);
-            taskRepo.Add(entity: todayManualTask);
+            taskRepo.Add(entity: manualTask);
+            taskRepo.Add(entity: flexibleTask);
+            taskRepo.Add(entity: autoFixedTask);
 
-            // Act: Call real repository query method
-            var candidates = taskRepo.GetRecurringCandidatesForPlanner();
+            // Act
+            var page = taskRepo.GetPagedTasks(new TaskPageQuery { HideWithDates = true });
 
-            // Assert: Verify repository excludes non-recurring / manual date candidates as required
-            candidates.Select(selector: t => t.Id).Should().NotContain(unexpected: 101);
+            // Assert
+            page.Items.Select(t => t.Id).Should().Equal(102);
         }
     }
 

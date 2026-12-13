@@ -21,10 +21,8 @@ public class PriorityRepository(StorageContext context, INotificationService not
         base.Add(entity);
     }
 
-    public List<PriorityLevel> GetAllOrdered()
-    {
-        return GetBaseQuery().OrderBy(p => p.Order).ToList();
-    }
+    public List<PriorityLevel> GetAllOrdered() =>
+        [.. GetBaseQuery().OrderBy(p => p.Order)];
 
     public PriorityLevel? GetHighestPriority()
     {
@@ -36,10 +34,9 @@ public class PriorityRepository(StorageContext context, INotificationService not
         var priority = GetById(priorityId);
         if (priority == null) return GetAllOrdered();
 
-        return GetBaseQuery()
+        return [.. GetBaseQuery()
             .Where(p => p.Order < priority.Order)
-            .OrderBy(p => p.Order)
-            .ToList();
+            .OrderBy(p => p.Order)];
     }
 
     public void Reorder(List<int> orderedIds)

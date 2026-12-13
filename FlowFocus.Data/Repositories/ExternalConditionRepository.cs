@@ -46,11 +46,10 @@ public class ExternalConditionRepository(
         var all = GetAll();
         var actualCounts = GetActualUsageCounts();
 
-        return all
+        return [.. all
             .OrderByDescending(c => actualCounts.Count > 0 ? actualCounts.GetValueOrDefault(c.Id, 0) : c.UsageCount)
             .ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Take(count)
-            .ToList();
+            .Take(count)];
     }
 
     public List<ExternalCondition> SearchByName(string query, int limit = 10)
@@ -59,12 +58,11 @@ public class ExternalConditionRepository(
 
         var actualCounts = GetActualUsageCounts();
 
-        return GetAll()
+        return [.. GetAll()
             .Where(c => c.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(c => actualCounts.Count > 0 ? actualCounts.GetValueOrDefault(c.Id, 0) : c.UsageCount)
             .ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Take(limit)
-            .ToList();
+            .Take(limit)];
     }
 
     private Dictionary<int, int> GetActualUsageCounts()

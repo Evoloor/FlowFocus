@@ -36,10 +36,10 @@ public sealed class DashboardState : IDisposable
 
     public DashboardFilter Filter { get; private set; } = new();
     public List<Tag> Tags { get; private set; } = [];
-    public Dictionary<int, int> TagTaskCounts { get; private set; } = new();
+    public Dictionary<int, int> TagTaskCounts { get; private set; } = [];
     public int UntaggedTaskCount { get; private set; }
     public List<ExternalCondition> Conditions { get; private set; } = [];
-    public Dictionary<int, int> ConditionTaskCounts { get; private set; } = new();
+    public Dictionary<int, int> ConditionTaskCounts { get; private set; } = [];
     public DashboardMetricsDto Metrics { get; private set; } = new();
     public bool IsLoading { get; private set; } = true;
 

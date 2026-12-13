@@ -97,42 +97,42 @@ public static partial class DomainDocsLoader
         sb.Append("> `$env:UPDATE_DOMAIN_OVERVIEW=\"1\"; dotnet test FlowFocus.Tests/FlowFocus.Tests.csproj --filter \"FullyQualifiedName~Overview_ShouldBeUpToDateWithTables\" --no-restore; Remove-Item Env:UPDATE_DOMAIN_OVERVIEW`\n\n");
 
         sb.Append("## Покрытие\n\n");
-        sb.Append($"- Осей: **{snap.Axes.Count}**, движков: **{snap.Engines.Count}**, правил (`RULE-*`): **{snap.Rules.Count}**\n");
-        sb.Append($"- Пары (`Ось × Ось`): **{snap.Pairs.Count - tbdPairs}/{snap.Pairs.Count}** разобрано (`{tbdPairs}` tbd)\n");
-        sb.Append($"- Движки (`Движок × Ось`): **{snap.EngineAxes.Count - tbdCells}/{snap.EngineAxes.Count}** разобрано (`{tbdCells}` tbd)\n\n");
+        sb.Append(CultureInfo.InvariantCulture, $"- Осей: **{snap.Axes.Count}**, движков: **{snap.Engines.Count}**, правил (`RULE-*`): **{snap.Rules.Count}**\n");
+        sb.Append(CultureInfo.InvariantCulture, $"- Пары (`Ось × Ось`): **{snap.Pairs.Count - tbdPairs}/{snap.Pairs.Count}** разобрано (`{tbdPairs}` tbd)\n");
+        sb.Append(CultureInfo.InvariantCulture, $"- Движки (`Движок × Ось`): **{snap.EngineAxes.Count - tbdCells}/{snap.EngineAxes.Count}** разобрано (`{tbdCells}` tbd)\n\n");
 
         var pairMap = snap.Pairs.ToDictionary(p => NormPair(p.A, p.B));
-        sb.Append($"## Оси × Оси ({snap.Axes.Count}×{snap.Axes.Count})\n\n");
+        sb.Append(CultureInfo.InvariantCulture, $"## Оси × Оси ({snap.Axes.Count}×{snap.Axes.Count})\n\n");
         sb.Append("Легенда: `·` `independent` · `✗` `forbidden` · `⚡` `interacts` · `?` `tbd` · `—` диагональ · надстрочная цифра (`¹`, `²`, …) — число привязанных `RULE-*` (кликабельно)\n\n");
         AppendTableHeader(sb, "Ось", snap.Axes);
         foreach (var row in snap.Axes)
         {
-            sb.Append($"| **{row.Id}** |");
+            sb.Append(CultureInfo.InvariantCulture, $"| **{row.Id}** |");
             foreach (var col in snap.Axes)
             {
                 if (row.Id == col.Id) { sb.Append(" — |"); continue; }
                 var cell = pairMap.TryGetValue(NormPair(row.Id, col.Id), out var p)
                     ? FormatCell(PairSymbol(p.Status), p.Rules, "pairs.md", ruleLinks)
                     : "!";
-                sb.Append($" {cell} |");
+                sb.Append(CultureInfo.InvariantCulture, $" {cell} |");
             }
             sb.Append('\n');
         }
 
         var eaMap = snap.EngineAxes.ToDictionary(ea => (ea.Engine, ea.Axis));
-        sb.Append($"\n## Движки × Оси ({snap.Engines.Count}×{snap.Axes.Count})\n\n");
+        sb.Append(CultureInfo.InvariantCulture, $"\n## Движки × Оси ({snap.Engines.Count}×{snap.Axes.Count})\n\n");
         sb.Append("Порядок выполнения движков описан в [README.md](README.md#порядок-выполнения-execution-pipeline).\n\n");
         sb.Append("Легенда: `R` `reads` · `M` `mutates` · `·` `ignores` · `?` `tbd` · надстрочная цифра (`¹`, `²`, …) — число привязанных `RULE-*` (кликабельно)\n\n");
         AppendTableHeader(sb, "Движок", snap.Axes);
         foreach (var eng in snap.Engines)
         {
-            sb.Append($"| **{eng.Id}** |");
+            sb.Append(CultureInfo.InvariantCulture, $"| **{eng.Id}** |");
             foreach (var axis in snap.Axes)
             {
                 var cell = eaMap.TryGetValue((eng.Id, axis.Id), out var ea)
                     ? FormatCell(ModeSymbol(ea.Mode), ea.Rules, $"{eng.Doc}#матрица-осей", ruleLinks)
                     : "!";
-                sb.Append($" {cell} |");
+                sb.Append(CultureInfo.InvariantCulture, $" {cell} |");
             }
             sb.Append('\n');
         }
@@ -182,22 +182,22 @@ public static partial class DomainDocsLoader
     {
         var t = line.Trim();
         if (!t.StartsWith('|') || !t.EndsWith('|')) throw new FormatException($"В '{path}:{lineNo}' строка таблицы должна быть в границах '|...|'.");
-        return t[1..^1].Split('|').Select(c => c.Trim()).ToArray();
+        return [.. t[1..^1].Split('|').Select(c => c.Trim())];
     }
 
     private static List<string> SplitCsv(string cell) =>
-        cell.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Tick).Where(s => s.Length > 0).ToList();
+        [.. cell.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Tick).Where(s => s.Length > 0)];
 
     private static string Tick(string s) => s.Trim() is { Length: >= 2 } t && t[0] == '`' && t[^1] == '`' ? t[1..^1].Trim() : s.Trim();
 
     private static void AppendTableHeader(StringBuilder sb, string firstCol, IReadOnlyList<AxisSpec> axes)
     {
-        sb.Append($"| {firstCol} | ").AppendJoin(" | ", axes.Select(a => a.Id)).Append(" |\n|---|");
+        sb.Append(CultureInfo.InvariantCulture, $"| {firstCol} | ").AppendJoin(" | ", axes.Select(a => a.Id)).Append(" |\n|---|");
         foreach (var _ in axes) sb.Append(":---:|");
         sb.Append('\n');
     }
 
-    private static string FormatCell(string sym, IReadOnlyList<string> rules, string fallbackLink, IReadOnlyDictionary<string, string> ruleLinks)
+    private static string FormatCell(string sym, IReadOnlyList<string> rules, string fallbackLink, Dictionary<string, string> ruleLinks)
     {
         if (rules.Count == 0) return sym;
         if (rules.Count == 1 && ruleLinks.TryGetValue(rules[0], out var link)) return $"[{sym}¹]({link})";

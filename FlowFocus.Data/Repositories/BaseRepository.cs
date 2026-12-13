@@ -11,8 +11,8 @@ namespace FlowFocus.Data.Repositories;
 public abstract class BaseRepository<T>(StorageContext context, INotificationService notificationService) : IRepository<T>
     where T : class, IAuditEntity
 {
-    protected readonly StorageContext Context = context;
-    protected readonly INotificationService NotificationService = notificationService;
+    protected StorageContext Context { get; } = context;
+    protected INotificationService NotificationService { get; } = notificationService;
 
     protected abstract DbSet<T> GetDbSet();
 
@@ -22,7 +22,7 @@ public abstract class BaseRepository<T>(StorageContext context, INotificationSer
     protected virtual IQueryable<T> GetTrackedQuery() =>
         GetDbSet().AsQueryable();
 
-    public virtual List<T> GetAll() => GetBaseQuery().ToList();
+    public virtual List<T> GetAll() => [.. GetBaseQuery()];
 
     public virtual T? GetById(int id) =>
         id > 0 ? GetBaseQuery().FirstOrDefault(e => e.Id == id) : null;

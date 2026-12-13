@@ -159,10 +159,10 @@ public class TaskRecurrenceService : ITaskRecurrenceService
             RecurrenceDay = source.RecurrenceDay,
             RecurrenceSourceId = recurrenceSourceId ?? source.RecurrenceSourceId,
             CreatedDate = DateTime.UtcNow,
-            Tags = source.Tags?.Select(t => new TaskTag { TagId = t.TagId }).ToList() ?? [],
-            Conditions = source.Conditions?.Select(c => new TaskCondition { ConditionId = c.ConditionId, RequireActive = c.RequireActive }).ToList() ?? [],
+            Tags = [.. source.Tags?.Select(t => new TaskTag { TagId = t.TagId }) ?? []],
+            Conditions = [.. source.Conditions?.Select(c => new TaskCondition { ConditionId = c.ConditionId, RequireActive = c.RequireActive }) ?? []],
             PriorityEscalations = source.RecurrenceType == RecurrenceType.DayOfYear
-                ? source.PriorityEscalations?
+                ? [.. source.PriorityEscalations?
                     .Where(e => e.IsRecurring)
                     .Select(e =>
                     {
@@ -174,14 +174,13 @@ public class TaskRecurrenceService : ITaskRecurrenceService
                             IsApplied = false,
                             IsRecurring = true
                         };
-                    })
-                    .ToList() ?? []
+                    }) ?? []]
                 : []
         };
 
         if (source.Subtasks is { Count: > 0 })
         {
-            newTask.Subtasks = source.Subtasks.Select((s, i) => new SubtaskItem
+            newTask.Subtasks = [.. source.Subtasks.Select((s, i) => new SubtaskItem
             {
                 Title = s.Title,
                 Description = s.Description,
@@ -194,7 +193,7 @@ public class TaskRecurrenceService : ITaskRecurrenceService
                 CreatedDate = DateTime.UtcNow,
                 ParentTask = newTask,
                 SortOrder = i
-            }).ToList();
+            })];
         }
 
         return newTask;

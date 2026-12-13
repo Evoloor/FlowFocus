@@ -9,7 +9,7 @@ public abstract class EntityBuilder<TEntity, TBuilder>
     where TEntity : class
     where TBuilder : EntityBuilder<TEntity, TBuilder>
 {
-    protected int Id = 1;
+    protected int Id { get; set; } = 1;
 
     public TBuilder WithId(int id)
     {

@@ -23,25 +23,6 @@ namespace FlowFocus.Tests;
 public class UiAndUxEngineTests : IntegrationTestBase
 {
     /// <summary>
-    /// Verifies that card state flags match task status properties.
-    /// </summary>
-    [Fact]
-    public void CardStateFlags_MatchTaskStatusAndConditions()
-    {
-        // Arrange & Act
-        var planned = new TaskItemBuilder().WithStatus(TaskStatus.Planned).Build();
-        var completed = new TaskItemBuilder().WithStatus(TaskStatus.Completed).Build();
-        var notActual = new TaskItemBuilder().WithStatus(TaskStatus.Irrelevant).Build();
-        var unconfigured = new TaskItemBuilder().WithStatus(TaskStatus.NotConfigured).Build();
-
-        // Assert
-        planned.Status.Should().Be(TaskStatus.Planned);
-        completed.Status.Should().Be(TaskStatus.Completed);
-        notActual.Status.Should().Be(TaskStatus.Irrelevant);
-        unconfigured.Status.Should().Be(TaskStatus.NotConfigured);
-    }
-
-    /// <summary>
     /// Verifies that overdue task helper evaluates to true for yesterday's scheduled date.
     /// </summary>
     [Fact]
@@ -56,31 +37,6 @@ public class UiAndUxEngineTests : IntegrationTestBase
 
         // Assert
         isOverdue.Should().BeTrue();
-    }
-
-    /// <summary>
-    /// Verifies that quick add checkmark creates an unconfigured task in repository.
-    /// </summary>
-    [Fact]
-    public void QuickAddCheckmark_CreatesUnconfiguredTaskInRepository()
-    {
-        // Arrange
-        var inputText = "Купить хлеб";
-
-        var newTask = new TaskItemBuilder()
-            .WithId(101)
-            .WithTitle(inputText)
-            .WithStatus(TaskStatus.NotConfigured)
-            .Build();
-
-        // Act
-        TaskRepo.Add(newTask);
-        var savedTask = TaskRepo.GetById(newTask.Id);
-
-        // Assert
-        savedTask.Should().NotBeNull();
-        savedTask!.Title.Should().Be("Купить хлеб");
-        savedTask.Status.Should().Be(TaskStatus.NotConfigured);
     }
 
     /// <summary>
@@ -443,23 +399,6 @@ public class UiAndUxEngineTests : IntegrationTestBase
 
         // Assert
         result.Should().Be("😀***");
-    }
-
-    /// <summary>
-    /// Verifies that SubtaskDto retains HideUnderSpoiler property.
-    /// </summary>
-    [Fact]
-    public void SubtaskDto_PreservesHideUnderSpoiler()
-    {
-        // Arrange
-        SubtaskDto dto = new()
-        {
-            Title = "Секретная подзадача",
-            HideUnderSpoiler = true
-        };
-
-        // Assert
-        dto.HideUnderSpoiler.Should().BeTrue();
     }
 
     /// <summary>

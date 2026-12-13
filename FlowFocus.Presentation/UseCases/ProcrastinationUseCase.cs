@@ -18,7 +18,7 @@ public sealed class ProcrastinationUseCase(
 {
     public TaskItem? GetNextTask(IReadOnlyCollection<int> excludedTaskIds)
     {
-        return taskRepo.GetProcrastinationTask(excludedTaskIds.ToList());
+        return taskRepo.GetProcrastinationTask([.. excludedTaskIds]);
     }
 
     public ProcrastinationPlacementCheck CheckAddToToday(TaskItem task)

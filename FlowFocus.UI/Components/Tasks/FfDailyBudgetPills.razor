@@ -1,0 +1,32 @@
+@namespace FlowFocus.UI.Components.Tasks
+
+@{
+    List<TaskItem> active = [.. VisibleTasks.Where(t => t.Status != TaskStatus.Irrelevant)];
+    var count = active.Count;
+    var totalMinutes = active.Sum(t => t.TotalEstimatedMinutes);
+    var totalComplexity = active.Sum(t => t.TotalComplexity);
+
+    var countLimit = Settings?.DailyTaskLimit;
+    var timeLimit = Settings?.DailyTimeLimit;
+    var compLimit = Settings?.DailyComplexityLimit;
+}
+
+<div class="ff-header-budget">
+    <span class="ff-budget-pill @(countLimit.HasValue && count > countLimit.Value ? "is-over" : null)">
+        <span>Задач</span>
+        <strong>@count@(countLimit.HasValue ? $" / {countLimit.Value}" : "")</strong>
+    </span>
+    <span class="ff-budget-pill @(timeLimit.HasValue && totalMinutes > timeLimit.Value ? "is-over" : null)">
+        <FfIcon Name="FfIconName.Clock" Size="12" />
+        <strong>@DurationFormatHelper.FormatMinutes(totalMinutes)@(timeLimit.HasValue ? $" / {DurationFormatHelper.FormatMinutes(timeLimit.Value)}" : "")</strong>
+    </span>
+    <span class="ff-budget-pill @(compLimit.HasValue && totalComplexity > compLimit.Value ? "is-over" : null)">
+        <FfIcon Name="FfIconName.Gauge" Size="12" />
+        <strong>@totalComplexity@(compLimit.HasValue ? $" / {compLimit.Value}" : "")</strong>
+    </span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TaskItem> VisibleTasks { get; set; } = [];
+    [Parameter] public UserSettings? Settings { get; set; }
+}

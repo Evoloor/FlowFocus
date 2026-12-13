@@ -1,0 +1,264 @@
+using System.Globalization;
+using Bunit;
+using FlowFocus.Core;
+using FlowFocus.Core.Enums;
+using FlowFocus.Core.Models;
+using FlowFocus.Core.Services;
+using FlowFocus.Presentation;
+using FlowFocus.Presentation.Models;
+using FlowFocus.Tests.Builders;
+using FlowFocus.UI;
+using FlowFocus.UI.Components.Primitives;
+using FlowFocus.UI.Components.TaskCard;
+using FlowFocus.UI.Components.Tasks;
+using FlowFocus.UI.Services;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
+
+namespace FlowFocus.Tests;
+
+[Collection("StaticState")]
+public class TaskCardUiTests : IntegrationTestBase
+{
+    [Fact]
+    public async Task FfTaskCard_WhenTaskHasManualDate_RendersScheduledDateAndManualIcon()
+    {
+        await using BunitContext ctx = new();
+
+        var futureDate = TodoDay.Today.AddDays(5).ToDateTime();
+        var task = new TaskItemBuilder()
+            .WithId(400)
+            .WithTitle("Обычная задача")
+            .WithScheduledDate(futureDate, DateSource.Manual)
+            .Build();
+
+        var cut = ctx.Render<FfTaskCard>(parameters => parameters
+            .Add(p => p.Task, task)
+            .Add(p => p.ReferenceDay, TodoDay.Today));
+
+        var temporal = cut.Find(".ff-temporal");
+        temporal.GetAttribute("title").Should().Contain("Дата задана вручную");
+        temporal.TextContent.Should().Contain(futureDate.ToString("dd.MM", CultureInfo.InvariantCulture));
+        cut.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.Pin);
+    }
+
+    [Fact]
+    public async Task FfTaskCard_RendersDistinctDateSourceIconsAndTooltips_ForAllDateSourcesAndBugFallback()
+    {
+        await using BunitContext ctx = new();
+        var date = TodoDay.Today.Tomorrow.ToDateTime();
+
+        var autoFlexTask = new TaskItemBuilder()
+            .WithId(401)
+            .WithScheduledDate(date, DateSource.AutoFlexible)
+            .Build();
+        var cutFlex = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, autoFlexTask).Add(x => x.ReferenceDay, TodoDay.Today));
+        cutFlex.Find(".ff-temporal").GetAttribute("title").Should().Contain("Авто-распределение");
+        cutFlex.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.CalendarSync);
+
+        var recurringTask = new TaskItemBuilder()
+            .WithId(402)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
+            .WithScheduledDate(date, DateSource.AutoFixed)
+            .Build();
+        var cutRec = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, recurringTask).Add(x => x.ReferenceDay, TodoDay.Today));
+        cutRec.Find(".ff-temporal").GetAttribute("title").Should().Contain("расписанию повторения");
+        cutRec.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.Repeat);
+
+        var target = new TaskItemBuilder()
+            .WithId(403)
+            .WithTitle("Подписать договор")
+            .WithScheduledDate(date, DateSource.Manual)
+            .WithStatus(TaskStatus.Blocked)
+            .Build();
+        var pulledBlocker = new TaskItemBuilder()
+            .WithId(404)
+            .WithScheduledDate(date, DateSource.AutoFixed)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        pulledBlocker.Relations.Add(new TaskRelation
+        {
+            SourceTaskId = pulledBlocker.Id,
+            TargetTaskId = target.Id,
+            TargetTask = target,
+            Type = RelationType.Blocks
+        });
+        var cutBlocker = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, pulledBlocker).Add(x => x.ReferenceDay, TodoDay.Today));
+        cutBlocker.Find(".ff-temporal").GetAttribute("title").Should().Contain("Подписать договор");
+        cutBlocker.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.Link2);
+
+        var anomalyTask = new TaskItemBuilder()
+            .WithId(405)
+            .WithScheduledDate(date, DateSource.AutoFixed)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var cutAnomaly = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, anomalyTask).Add(x => x.ReferenceDay, TodoDay.Today));
+        cutAnomaly.Find(".ff-temporal").GetAttribute("title").Should().Contain("Неожиданный источник даты");
+        cutAnomaly.FindComponents<FfIcon>().Select(i => i.Instance.Name).Should().Contain(FfIconName.AlertTriangle);
+    }
+
+    [Fact]
+    public async Task FfTaskCard_RendersInvertedPrefixAndBlockingBadgesCorrectly()
+    {
+        ExternalCondition activeCond = new() { Id = 1, Name = "Гости", IsActive = true };
+        ExternalCondition inactiveCond = new() { Id = 2, Name = "Дождь", IsActive = false };
+
+        var task = new TaskItemBuilder().WithId(542).WithTitle("Тест чипов").Build();
+        task.Conditions.Add(new() { ConditionId = 1, Condition = activeCond, RequireActive = false });
+        task.Conditions.Add(new() { ConditionId = 2, Condition = inactiveCond, RequireActive = false });
+
+        await using BunitContext ctx = new();
+        var cut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, task));
+
+        var blockingBadge = cut.Find(".ff-badge--cond-blocking");
+        blockingBadge.TextContent.Should().Contain("НЕ: Гости");
+
+        var okBadge = cut.Find(".ff-badge--cond-ok");
+        okBadge.TextContent.Should().Contain("НЕ: Дождь");
+    }
+
+    [Fact]
+    public async Task FfTaskListWorkspace_WithTagsAndConditions_RendersFiltersSuccessfully()
+    {
+        var tag = TagRepo.GetOrCreate("Тег1");
+        var cond = ConditionRepo.GetOrCreate("Условие1");
+        var task = new TaskItemBuilder().WithId(540).WithTitle("Задача фильтра").WithStatus(TaskStatus.Planned).Build();
+        task.Tags.Add(new() { TaskId = task.Id, TagId = tag.Id });
+        task.Conditions.Add(new() { TaskId = task.Id, ConditionId = cond.Id });
+        TaskRepo.Add(task);
+
+        var settingsRepo = Substitute.For<ISettingsRepository>();
+        settingsRepo.GetUserSettings().Returns(new UserSettings());
+
+        await using BunitContext listCtx = new();
+        listCtx.Services.AddPresentationLayer();
+        listCtx.Services.AddFlowFocusUi();
+        listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
+        listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
+        listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        listCtx.Services.AddSingleton<ISettingsRepository>(settingsRepo);
+        listCtx.Services.AddSingleton<INotificationService>(NotificationService);
+        listCtx.Services.AddSingleton<IPlannerService>(PlannerService);
+        listCtx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var cut = listCtx.Render<FfTaskListWorkspace>(parameters => parameters
+            .Add(p => p.ShowFilters, true)
+            .Add(p => p.ShowQuickAdd, false));
+
+        cut.FindAll("button").First(b => b.TextContent.Contains("Фильтры")).Click();
+
+        cut.Find("button[aria-label='Фильтр по тегам']").Click();
+        cut.Markup.Should().Contain("Тег1");
+        cut.Markup.Should().Contain("Без тегов");
+        cut.Markup.Should().Contain("Выбрать все");
+
+        cut.Find("button[aria-label='Фильтр по внешним условиям']").Click();
+        cut.Markup.Should().Contain("Условие1");
+        cut.Markup.Should().Contain("Без условий");
+    }
+
+    [Fact]
+    public async Task FfTaskListWorkspace_UncheckingOptimisticCompletedTask_CancelsPendingToastCommit()
+    {
+        var task = new TaskItemBuilder()
+            .WithId(550)
+            .WithTitle("Задача с отменой")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(task);
+
+        var settingsRepo = Substitute.For<ISettingsRepository>();
+        settingsRepo.GetUserSettings().Returns(new UserSettings());
+
+        await using BunitContext listCtx = new();
+        listCtx.Services.AddPresentationLayer();
+        listCtx.Services.AddFlowFocusUi();
+        listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
+        listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
+        listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        listCtx.Services.AddSingleton<ISettingsRepository>(settingsRepo);
+        listCtx.Services.AddSingleton<INotificationService>(NotificationService);
+        listCtx.Services.AddSingleton<IPlannerService>(PlannerService);
+        listCtx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var toastService = listCtx.Services.GetRequiredService<FfToastService>();
+        var coordinator = listCtx.Services.GetRequiredService<FfWorkspaceCoordinator>();
+
+        var cut = listCtx.Render<FfTaskListWorkspace>(parameters => parameters
+            .Add(p => p.DefaultFilter, new TaskListFilter { Type = TaskListFilterType.Today })
+            .Add(p => p.ShowFilters, false)
+            .Add(p => p.ShowInactiveToggle, true)
+            .Add(p => p.ShowQuickAdd, false));
+
+        // Включаем "Неактивные", чтобы оптимистически завершённая задача оставалась в списке
+        cut.Find(".ff-switch input[type='checkbox']").Change(true);
+
+        // Первый клик: оптимистическое завершение + undoable тост
+        cut.Find("button[aria-label='Отметить выполненной']").Click();
+        coordinator.IsPendingCompleted(task.Id).Should().BeTrue();
+        toastService.Toasts.Should().ContainSingle();
+
+        // Второй клик: снятие галочки должно отменить pending toast commit
+        cut.Find("button[aria-label='Вернуть в план']").Click();
+        coordinator.IsPendingCompleted(task.Id).Should().BeFalse();
+        toastService.Toasts.Should().BeEmpty();
+        TaskRepo.GetById(task.Id)!.Status.Should().Be(TaskStatus.Planned);
+    }
+
+    [Fact]
+    public async Task FfTaskListWorkspace_BudgetPills_ExcludePendingHiddenTasks()
+    {
+        var task1 = new TaskItemBuilder()
+            .WithId(551)
+            .WithTitle("Первая на сегодня")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.Manual)
+            .WithEstimatedMinutes(30)
+            .WithComplexity(5)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var task2 = new TaskItemBuilder()
+            .WithId(552)
+            .WithTitle("Вторая на сегодня")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.Manual)
+            .WithEstimatedMinutes(45)
+            .WithComplexity(10)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(task1);
+        TaskRepo.Add(task2);
+
+        var settingsRepo = Substitute.For<ISettingsRepository>();
+        settingsRepo.GetUserSettings().Returns(new UserSettings { DailyTaskLimit = 10, DailyTimeLimit = 480, DailyComplexityLimit = 100 });
+
+        await using BunitContext listCtx = new();
+        listCtx.Services.AddPresentationLayer();
+        listCtx.Services.AddFlowFocusUi();
+        listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
+        listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
+        listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        listCtx.Services.AddSingleton<ISettingsRepository>(settingsRepo);
+        listCtx.Services.AddSingleton<INotificationService>(NotificationService);
+        listCtx.Services.AddSingleton<IPlannerService>(PlannerService);
+        listCtx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var cut = listCtx.Render<FfTaskListWorkspace>(parameters => parameters
+            .Add(p => p.DefaultFilter, new TaskListFilter { Type = TaskListFilterType.Today })
+            .Add(p => p.PageTitleText, "Сегодня")
+            .Add(p => p.ShowDailyBudget, true)
+            .Add(p => p.ShowFilters, false)
+            .Add(p => p.ShowQuickAdd, false));
+
+        cut.Find(".ff-header-budget").TextContent.Should().Contain("2 / 10");
+
+        // Удаляем первую задачу — она становится pending-hidden и сразу исключается из плашек бюджета
+        cut.FindAll("button[aria-label='Удалить задачу']")[0].Click();
+        cut.Find(".ff-header-budget").TextContent.Should().Contain("1 / 10");
+
+        // Удаляем вторую — плашки бюджета скрываются вместе с пустым видимым списком
+        cut.Find("button[aria-label='Удалить задачу']").Click();
+        cut.FindAll(".ff-header-budget").Should().BeEmpty();
+    }
+}

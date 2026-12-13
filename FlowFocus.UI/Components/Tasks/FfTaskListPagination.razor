@@ -1,0 +1,70 @@
+@namespace FlowFocus.UI.Components.Tasks
+
+@{
+    var startItem = TotalCount == 0 ? 0 : (CurrentPage - 1) * PageSize + 1;
+    var endItem = Math.Min(TotalCount, CurrentPage * PageSize);
+}
+
+<div class="ff-pagination" data-testid="task-pagination">
+    <span class="ff-tabular">
+        Показано @startItem–@endItem из @TotalCount
+    </span>
+
+    @if (TotalPages > 1)
+    {
+        <div class="ff-pagination__pages">
+            <FfButton Variant="FfButtonVariant.Secondary"
+                      Size="FfButtonSize.Sm"
+                      Icon="FfIconName.ChevronLeft"
+                      Disabled="@(CurrentPage <= 1)"
+                      AriaLabel="Предыдущая страница"
+                      OnClick="() => OnPageChanged.InvokeAsync(CurrentPage - 1)" />
+
+            @foreach (var token in TaskListWorkspaceHelper.BuildPageTokens(CurrentPage, TotalPages))
+            {
+                if (token is null)
+                {
+                    <span style="padding-inline: 4px; color: var(--ff-text-muted);">…</span>
+                }
+                else
+                {
+                    var pageNum = token.Value;
+                    <button type="button"
+                            class="ff-page-btn @(pageNum == CurrentPage ? "is-active" : null)"
+                            aria-current="@(pageNum == CurrentPage ? "page" : null)"
+                            @onclick="() => OnPageChanged.InvokeAsync(pageNum)">
+                        @pageNum
+                    </button>
+                }
+            }
+
+            <FfButton Variant="FfButtonVariant.Secondary"
+                      Size="FfButtonSize.Sm"
+                      Icon="FfIconName.ChevronRight"
+                      Disabled="@(CurrentPage >= TotalPages)"
+                      AriaLabel="Следующая страница"
+                      OnClick="() => OnPageChanged.InvokeAsync(CurrentPage + 1)" />
+        </div>
+    }
+
+    <div style="display: inline-flex; align-items: center; gap: 8px;">
+        <span>На странице</span>
+        <FfSelect TValue="int"
+                  Options="TaskListWorkspaceHelper.PageSizeOptions"
+                  Value="@PageSize"
+                  ValueChanged="OnPageSizeChanged"
+                  AriaLabel="Задач на странице"
+                  AlignRight="true"
+                  OpenUpward="true"
+                  Style="width: 78px;" />
+    </div>
+</div>
+
+@code {
+    [Parameter] public int CurrentPage { get; set; }
+    [Parameter] public int TotalPages { get; set; }
+    [Parameter] public int TotalCount { get; set; }
+    [Parameter] public int PageSize { get; set; }
+    [Parameter] public EventCallback<int> OnPageChanged { get; set; }
+    [Parameter] public EventCallback<int> OnPageSizeChanged { get; set; }
+}

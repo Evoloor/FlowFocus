@@ -20,6 +20,7 @@ using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Tests;
 
+[Collection("StaticState")]
 public class TaskInspectorUiTests : IntegrationTestBase
 {
     private BunitContext CreateContext()

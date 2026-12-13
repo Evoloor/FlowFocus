@@ -1,0 +1,46 @@
+@namespace FlowFocus.UI.Components.TaskCard
+
+@{
+    var targetDate = IsCompleted
+        ? (Task.CompletedDate ?? (IsOptimisticCompleted ? Today.ToDateTime() : null))
+        : Task.ScheduledDate;
+}
+
+@if (targetDate.HasValue)
+{
+    var dateLabel = TaskCardDisplayHelper.FormatRelativeDate(Today, targetDate.Value, IsCompleted);
+    var hideSameContextDate = !IsCompleted && !IsOverdue && ContextDay.HasValue && ContextDay.Value.IsSameDay(targetDate.Value);
+    var icon = TaskCardDisplayHelper.ResolveDateIcon(IsCompleted, DateInfo.Kind);
+    var modifierClass = IsOverdue ? "ff-temporal ff-temporal--overdue" : "ff-temporal";
+    var formattedFullDate = targetDate.Value.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+
+    var tooltip = IsCompleted
+        ? $"Выполнено {formattedFullDate}"
+        : IsOverdue
+            ? $"Просрочено ({formattedFullDate}) · {DateInfo.Tooltip}"
+            : $"{dateLabel} · {DateInfo.Tooltip}";
+
+    <span class="@modifierClass" title="@tooltip">
+        <FfIcon Name="@icon" Size="12" />
+        @if (!hideSameContextDate)
+        {
+            <span>@dateLabel</span>
+        }
+        @if (!Compact && !IsCompleted && !string.IsNullOrEmpty(RecurrenceText))
+        {
+            <span style="opacity: 0.72;">@(hideSameContextDate ? RecurrenceText : $"· {RecurrenceText}")</span>
+        }
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public TaskItem Task { get; set; } = default!;
+    [Parameter] public TodoDay Today { get; set; }
+    [Parameter] public TodoDay? ContextDay { get; set; }
+    [Parameter] public bool IsCompleted { get; set; }
+    [Parameter] public bool IsOptimisticCompleted { get; set; }
+    [Parameter] public bool IsOverdue { get; set; }
+    [Parameter, EditorRequired] public TaskDateDisplayInfo DateInfo { get; set; } = default!;
+    [Parameter] public string RecurrenceText { get; set; } = string.Empty;
+    [Parameter] public bool Compact { get; set; }
+}

@@ -22,11 +22,10 @@ public static class EscalationModule
         }
 
         var currentTaskPriorityOrder = priorities.FirstOrDefault(pp => pp.Id == task.PriorityId)?.Order ?? 99;
-        return priorities.Where(p =>
+        return [.. priorities.Where(p =>
             p.Id != task.PriorityId &&
             p.Order < currentTaskPriorityOrder &&
-            (current?.TargetPriorityId == p.Id || escalations.Where(e => !e.IsApplied).All(e => e.TargetPriorityId != p.Id))
-        ).ToList();
+            (current?.TargetPriorityId == p.Id || escalations.Where(e => !e.IsApplied).All(e => e.TargetPriorityId != p.Id)))];
     }
 
     public static bool CanAddEscalation(

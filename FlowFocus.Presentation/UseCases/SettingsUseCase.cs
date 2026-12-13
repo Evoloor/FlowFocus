@@ -18,6 +18,7 @@ public sealed record PriorityDeleteResult(bool Deleted, string? BlockReason = nu
 /// <summary>
 /// Сценарий загрузки и сохранения настроек пользователя, приоритетов и внешних условий.
 /// </summary>
+#pragma warning disable CA1822 // Методы сценария вызываются через внедряемый экземпляр
 public sealed class SettingsUseCase(
     ISettingsRepository settingsRepo,
     IPriorityRepository priorityRepo,
@@ -165,7 +166,7 @@ public sealed class SettingsUseCase(
                 priorityItems[i].Order = i + 1;
             }
 
-            Dictionary<int, int> tempIdToRealId = new();
+            Dictionary<int, int> tempIdToRealId = [];
             foreach (var item in priorityItems)
             {
                 PriorityLevel priority = new()
@@ -189,7 +190,7 @@ public sealed class SettingsUseCase(
                 }
             }
 
-            priorityRepo.Reorder(priorityItems.Where(p => p.Id > 0).Select(p => p.Id).ToList());
+            priorityRepo.Reorder([.. priorityItems.Where(p => p.Id > 0).Select(p => p.Id)]);
 
             if (settings.DefaultPriorityId is { } defaultId)
             {
@@ -215,3 +216,4 @@ public sealed class SettingsUseCase(
         }
     }
 }
+#pragma warning restore CA1822

@@ -1,172 +1,41 @@
 @namespace FlowFocus.UI.Components.TaskCard
 
 @{
-    var today = ReferenceDay ?? TodoDay.Today;
-    var isBlocked = Task.Status == TaskStatus.Blocked || (Task.Status == TaskStatus.Planned && Task.IsBlocked);
-    var isCompleted = Task.Status == TaskStatus.Completed || IsOptimisticCompleted;
-    var isNotConfigured = Task.Status == TaskStatus.NotConfigured;
-    var isIrrelevant = Task.Status == TaskStatus.Irrelevant;
-
-    var isOverdue = !isCompleted && !isIrrelevant && today.IsOverdue(Task.ScheduledDate);
-    var dateInfo = TaskCardPresenter.ResolveDateDisplayInfo(Task);
-    var relations = TaskCardPresenter.BuildRelationsSummary(Task);
-    var recurrenceText = RecurrenceFormatHelper.GetRecurrenceText(Task);
-
+    var viewState = TaskCardDisplayHelper.BuildViewState(Task, ReferenceDay, IsOptimisticCompleted, HideTaskTitlesDefault);
     var maskMain = HideTaskTitlesDefault && Task.HideUnderSpoiler && !_revealSpoiler;
     var displayTitle = maskMain ? PrivacyHelper.MaskText(Task.Title) : Task.Title;
     var displayDescription = maskMain ? PrivacyHelper.MaskText(Task.Description) : Task.Description;
-
-    var priorityColor = Task.Priority?.Color ?? "var(--ff-rim-side)";
-    var pendingEscalations = Task.PriorityEscalations
-        .Where(e => !e.IsApplied)
-        .OrderBy(e => e.EscalationDate)
-        .ToList();
-
-    var completedSubtasksCount = relations.OrderedSubtasks.Count(s => s.Status == TaskStatus.Completed);
-    var totalSubtasksCount = relations.OrderedSubtasks.Count;
-    var remainingSubtaskMinutes = relations.OrderedSubtasks
-        .Where(s => s.Status != TaskStatus.Completed)
-        .Sum(s => s.EstimatedMinutes ?? 0);
-    var hasFavoriteOpenSubtask = relations.OrderedSubtasks
-        .Any(s => s.Status != TaskStatus.Completed && s.IsFavorite);
-    var subtaskProgressPct = totalSubtasksCount > 0
-        ? (int)Math.Round(completedSubtasksCount * 100.0 / totalSubtasksCount)
-        : 0;
-
-    var blockingReason = ResolveBlockingReason(isBlocked, relations);
 }
 
 @if (ViewMode == FfTaskCardViewMode.Compact)
 {
-    <article class="@BuildRowClass(isBlocked, isCompleted, isNotConfigured, isIrrelevant)"
-             style="--_priority-color: @priorityColor;"
-             title="@(Task.Priority is not null ? $"Приоритет: {Task.Priority.Name}" : null)">
-        <div class="ff-row-left">
-            @RenderStatusControl(isBlocked, isCompleted, isNotConfigured, isIrrelevant, blockingReason)
-
-            @if (HideTaskTitlesDefault && Task.HideUnderSpoiler)
-            {
-                <button type="button"
-                        class="ff-card-title-btn ff-card-title-btn--spoiler"
-                        style="flex: 0 1 auto; overflow: hidden;"
-                        title="@(maskMain ? "Нажмите, чтобы показать название" : "Нажмите, чтобы скрыть название")"
-                        @onclick="() => _revealSpoiler = !_revealSpoiler">
-                    <span class="ff-row-title">@displayTitle</span>
-                </button>
-
-                <button type="button"
-                        class="ff-icon-toggle"
-                        title="@(_revealSpoiler ? "Скрыть название" : "Показать название")"
-                        aria-label="@(_revealSpoiler ? "Скрыть название" : "Показать название")"
-                        @onclick="() => _revealSpoiler = !_revealSpoiler">
-                    <FfIcon Name="@(_revealSpoiler ? FfIconName.EyeOff : FfIconName.Eye)" Size="13" />
-                </button>
-            }
-            else
-            {
-                <span class="ff-row-title" style="flex: 0 1 auto; overflow: hidden;" title="@Task.Title">@displayTitle</span>
-            }
-
-            <button type="button"
-                    class="ff-icon-toggle ff-fav-toggle @(Task.IsFavorite ? "is-favorite" : null)"
-                    title="@(Task.IsFavorite ? "Убрать из избранного" : "В избранное")"
-                    aria-label="@(Task.IsFavorite ? "Убрать из избранного" : "В избранное")"
-                    aria-pressed="@(Task.IsFavorite ? "true" : "false")"
-                    @onclick="() => OnToggleFavorite.InvokeAsync(Task)">
-                <FfIcon Name="FfIconName.Star" Size="13" Fill="@Task.IsFavorite" />
-            </button>
-
-            <div class="ff-row-indicators">
-                @if (isBlocked)
-                {
-                    <span class="ff-micro-ind ff-micro-ind--warn" title="@(blockingReason ?? "Задача заблокирована")">
-                        <FfIcon Name="FfIconName.Lock" Size="11" />
-                        <span>Блок</span>
-                    </span>
-                }
-                else if (isNotConfigured)
-                {
-                    <span class="ff-micro-ind" title="Требует настройки">
-                        <FfIcon Name="FfIconName.DashedCircle" Size="11" />
-                        <span>Настроить</span>
-                    </span>
-                }
-
-                @if (!string.IsNullOrEmpty(recurrenceText))
-                {
-                    <span class="ff-micro-ind" title="Повтор: @recurrenceText">
-                        <FfIcon Name="FfIconName.Repeat" Size="11" />
-                    </span>
-                }
-
-                @if (pendingEscalations.Count > 0)
-                {
-                    <span class="ff-micro-ind ff-micro-ind--esc"
-                          title="@BuildEscalationsTooltip(pendingEscalations)">
-                        <FfIcon Name="FfIconName.TrendingUp" Size="11" />
-                        @if (pendingEscalations.Count > 1)
-                        {
-                            <span>@pendingEscalations.Count</span>
-                        }
-                    </span>
-                }
-
-                @if (Task.Conditions.Count > 0)
-                {
-                    var hasBlockingCond = Task.Conditions.Any(c => c.IsBlocking);
-                    <span class="ff-micro-ind @(hasBlockingCond ? "ff-micro-ind--warn" : null)"
-                          title="@BuildConditionsTooltip(Task.Conditions)">
-                        <FfIcon Name="FfIconName.SlidersHorizontal" Size="11" />
-                        <span>@Task.Conditions.Count</span>
-                    </span>
-                }
-
-                @if (relations.BlocksTasks.Count + relations.BlockedByTasks.Count + relations.RelatedToTasks.Count > 0)
-                {
-                    var relCount = relations.BlocksTasks.Count + relations.BlockedByTasks.Count + relations.RelatedToTasks.Count;
-                    <span class="ff-micro-ind" title="Связей с задачами: @relCount">
-                        <FfIcon Name="FfIconName.Link2" Size="11" />
-                        <span>@relCount</span>
-                    </span>
-                }
-
-                @if (totalSubtasksCount > 0)
-                {
-                    <span class="ff-micro-ind" title="Подзадачи: @completedSubtasksCount из @totalSubtasksCount">
-                        <FfIcon Name="FfIconName.ListChecks" Size="11" />
-                        <span>@completedSubtasksCount/@totalSubtasksCount</span>
-                    </span>
-                }
-            </div>
-        </div>
-
-        <div class="ff-row-right">
-            @RenderTemporalBadge(today, isCompleted, isOverdue, dateInfo, recurrenceText, compact: true)
-
-            @if (Task.TotalEstimatedMinutes > 0)
-            {
-                <span class="ff-row-duration" title="Суммарное время: @Task.TotalEstimatedMinutes мин">
-                    @DurationFormatHelper.FormatMinutes(Task.TotalEstimatedMinutes)
-                </span>
-            }
-        </div>
-
-        <div class="ff-row-actions">
-            <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Pencil" IconOnly="true"
-                      AriaLabel="Редактировать" Title="Редактировать" OnClick="() => OnEdit.InvokeAsync(Task)" />
-            <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Trash" IconOnly="true"
-                      AriaLabel="Удалить" Title="Удалить" OnClick="() => OnDelete.InvokeAsync(Task)" />
-        </div>
-    </article>
+    <FfTaskCardCompactRow Task="Task"
+                          ViewState="viewState"
+                          ContextDay="ContextDay"
+                          HideTaskTitlesDefault="HideTaskTitlesDefault"
+                          IsOptimisticCompleted="IsOptimisticCompleted"
+                          RevealSpoiler="_revealSpoiler"
+                          MaskMain="maskMain"
+                          DisplayTitle="@displayTitle"
+                          OnToggleSpoiler="() => _revealSpoiler = !_revealSpoiler"
+                          OnToggleComplete="OnToggleComplete"
+                          OnToggleFavorite="OnToggleFavorite"
+                          OnEdit="OnEdit"
+                          OnDelete="OnDelete" />
 }
 else
 {
-    <article class="@BuildCardClass(isBlocked, isCompleted, isNotConfigured, isIrrelevant)"
-             style="--_priority-color: @priorityColor;"
+    <article class="@TaskCardDisplayHelper.BuildCardClass(viewState.IsBlocked, viewState.IsCompleted, viewState.IsNotConfigured, viewState.IsIrrelevant)"
+             style="--_priority-color: @viewState.PriorityColor;"
              title="@(Task.Priority is not null ? $"Приоритет: {Task.Priority.Name}" : null)">
         <header class="ff-card-header">
             <div class="ff-card-main">
-                @RenderStatusControl(isBlocked, isCompleted, isNotConfigured, isIrrelevant, blockingReason)
+                <FfTaskStatusControl IsBlocked="viewState.IsBlocked"
+                                     IsCompleted="viewState.IsCompleted"
+                                     IsNotConfigured="viewState.IsNotConfigured"
+                                     IsIrrelevant="viewState.IsIrrelevant"
+                                     BlockingReason="@viewState.BlockingReason"
+                                     OnToggleComplete="() => OnToggleComplete.InvokeAsync(Task)" />
 
                 <div class="ff-card-title-group">
                     <div class="ff-card-title-line">
@@ -201,21 +70,21 @@ else
                             <FfIcon Name="FfIconName.Star" Size="14" Fill="@Task.IsFavorite" />
                         </button>
 
-                        @if (isBlocked)
+                        @if (viewState.IsBlocked)
                         {
-                            <span class="ff-badge ff-badge--status-blocked" title="@(blockingReason ?? "Заблокирована")">
+                            <span class="ff-badge ff-badge--status-blocked" title="@(viewState.BlockingReason ?? "Заблокирована")">
                                 <FfIcon Name="FfIconName.Lock" Size="12" />
-                                <span class="ff-truncate">@(blockingReason ?? "Заблокирована")</span>
+                                <span class="ff-truncate">@(viewState.BlockingReason ?? "Заблокирована")</span>
                             </span>
                         }
-                        else if (isNotConfigured)
+                        else if (viewState.IsNotConfigured)
                         {
                             <span class="ff-badge ff-badge--status-not-configured">
                                 <FfIcon Name="FfIconName.DashedCircle" Size="12" />
                                 <span>Требует настройки</span>
                             </span>
                         }
-                        else if (isIrrelevant)
+                        else if (viewState.IsIrrelevant)
                         {
                             <span class="ff-badge">
                                 <FfIcon Name="FfIconName.Archive" Size="12" />
@@ -227,18 +96,26 @@ else
             </div>
 
             <div class="ff-card-aside">
-                @RenderTemporalBadge(today, isCompleted, isOverdue, dateInfo, recurrenceText, compact: false)
+                <FfTaskTemporalBadge Task="Task"
+                                     Today="viewState.Today"
+                                     ContextDay="ContextDay"
+                                     IsCompleted="viewState.IsCompleted"
+                                     IsOptimisticCompleted="IsOptimisticCompleted"
+                                     IsOverdue="viewState.IsOverdue"
+                                     DateInfo="viewState.DateInfo"
+                                     RecurrenceText="@viewState.RecurrenceText"
+                                     Compact="false" />
             </div>
 
             <div class="ff-card-actions">
                 <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Pencil" IconOnly="true"
                           AriaLabel="Редактировать задачу" Title="Редактировать" OnClick="() => OnEdit.InvokeAsync(Task)" />
-                @if (isIrrelevant)
+                @if (viewState.IsIrrelevant)
                 {
                     <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.RotateCcw" IconOnly="true"
                               AriaLabel="Вернуть из неактуальных" Title="Вернуть из неактуальных" OnClick="() => OnRestore.InvokeAsync(Task)" />
                 }
-                else if (!isCompleted)
+                else if (!viewState.IsCompleted)
                 {
                     <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Archive" IconOnly="true"
                               AriaLabel="Сделать неактуальной" Title="Сделать неактуальной" OnClick="() => OnMakeIrrelevant.InvokeAsync(Task)" />
@@ -253,121 +130,16 @@ else
             <p class="ff-card-description" title="@(maskMain ? null : displayDescription)">@displayDescription</p>
         }
 
-        @if (pendingEscalations.Count > 0 || Task.Conditions.Count > 0 || Task.Tags.Count > 0)
+        @if (viewState.PendingEscalations.Count > 0 || Task.Conditions.Count > 0 || Task.Tags.Count > 0)
         {
-            <div class="ff-meta-stack">
-                @if (pendingEscalations.Count == 1)
-                {
-                    var esc = pendingEscalations[0];
-                    var escTooltip = $"Повышение до «{esc.TargetPriority?.Name ?? "Выше"}» {esc.EscalationDate:dd.MM.yyyy}{(esc.IsRecurring ? " (ежегодно)" : "")}";
-                    var escLabel = $"↑ {esc.TargetPriority?.Name ?? "Выше"} · {esc.EscalationDate:dd.MM}{(esc.IsRecurring ? " ↻" : "")}";
-                    <div class="ff-meta-group">
-                        <span class="ff-badge ff-badge--escalation" title="@escTooltip">
-                            <FfIcon Name="FfIconName.TrendingUp" Size="12" />
-                            <span class="ff-truncate">@escLabel</span>
-                        </span>
-                    </div>
-                }
-                else if (pendingEscalations.Count > 1)
-                {
-                    var nextEsc = pendingEscalations[0];
-                    <div class="ff-meta-group">
-                        <button type="button"
-                                class="ff-badge ff-badge--escalation ff-badge--toggle @(_escalationsExpanded ? "is-open" : null)"
-                                aria-expanded="@(_escalationsExpanded ? "true" : "false")"
-                                title="@BuildEscalationsTooltip(pendingEscalations)"
-                                @onclick="() => _escalationsExpanded = !_escalationsExpanded">
-                            <FfIcon Name="FfIconName.TrendingUp" Size="12" />
-                            <span class="ff-truncate">@($"↑ {pendingEscalations.Count} повыш. · ближ. {nextEsc.EscalationDate:dd.MM}")</span>
-                            <FfIcon Name="@(_escalationsExpanded ? FfIconName.ChevronUp : FfIconName.ChevronDown)" Size="11" />
-                        </button>
-
-                        @if (_escalationsExpanded)
-                        {
-                            @foreach (var esc in pendingEscalations)
-                            {
-                                var escTooltip = $"Повышение до «{esc.TargetPriority?.Name ?? "Выше"}» {esc.EscalationDate:dd.MM.yyyy}{(esc.IsRecurring ? " (ежегодно)" : "")}";
-                                var escLabel = $"↑ {esc.TargetPriority?.Name ?? "Выше"} · {esc.EscalationDate:dd.MM}{(esc.IsRecurring ? " ↻" : "")}";
-                                <span class="ff-badge ff-badge--escalation" title="@escTooltip">
-                                    <span class="ff-truncate">@escLabel</span>
-                                </span>
-                            }
-                        }
-                    </div>
-                }
-
-                @if (Task.Conditions.Count > 0)
-                {
-                    var hasBlockingCond = Task.Conditions.Any(c => c.IsBlocking);
-                    if (hasBlockingCond)
-                    {
-                        <div class="ff-meta-group" data-testid="task-conditions-blocking">
-                            @foreach (var tc in Task.Conditions)
-                            {
-                                var condName = tc.Condition?.Name ?? "Условие";
-                                var condPrefix = tc.RequireActive ? "" : "НЕ: ";
-                                var condState = tc.Condition?.IsActive == true ? "вкл." : "выкл.";
-                                var condLabel = $"{condPrefix}{condName} · {condState}";
-                                var condTooltip = tc.IsBlocking
-                                    ? $"Блокирует задачу ({condPrefix}{condName}: {condState})"
-                                    : $"Условие выполнено ({condPrefix}{condName}: {condState})";
-                                <span class="ff-badge ff-badge--cond-chip @(tc.IsBlocking ? "ff-badge--cond-blocking" : "ff-badge--cond-ok")"
-                                      title="@condTooltip">
-                                    <span class="ff-cond-dot" aria-hidden="true"></span>
-                                    <span class="ff-truncate">@condLabel</span>
-                                </span>
-                            }
-                        </div>
-                    }
-                    else
-                    {
-                        <div class="ff-meta-group" data-testid="task-conditions-summary">
-                            <button type="button"
-                                    class="ff-badge ff-badge--cond-ok ff-badge--toggle @(_conditionsExpanded ? "is-open" : null)"
-                                    aria-expanded="@(_conditionsExpanded ? "true" : "false")"
-                                    title="@BuildConditionsTooltip(Task.Conditions)"
-                                    @onclick="() => _conditionsExpanded = !_conditionsExpanded">
-                                <FfIcon Name="FfIconName.SlidersHorizontal" Size="12" />
-                                <span>Условия · @Task.Conditions.Count</span>
-                                <FfIcon Name="@(_conditionsExpanded ? FfIconName.ChevronUp : FfIconName.ChevronDown)" Size="11" />
-                            </button>
-
-                            @if (_conditionsExpanded)
-                            {
-                                @foreach (var tc in Task.Conditions)
-                                {
-                                    var condName = tc.Condition?.Name ?? "Условие";
-                                    var condPrefix = tc.RequireActive ? "" : "НЕ: ";
-                                    var condState = tc.Condition?.IsActive == true ? "вкл." : "выкл.";
-                                    var condLabel = $"{condPrefix}{condName} · {condState}";
-                                    var condTooltip = $"Условие выполнено ({condPrefix}{condName}: {condState})";
-                                    <span class="ff-badge ff-badge--cond-chip ff-badge--cond-ok"
-                                          title="@condTooltip">
-                                        <span class="ff-cond-dot" aria-hidden="true"></span>
-                                        <span class="ff-truncate">@condLabel</span>
-                                    </span>
-                                }
-                            }
-                        </div>
-                    }
-                }
-
-                @if (Task.Tags.Count > 0)
-                {
-                    <div class="ff-meta-group">
-                        @foreach (var tt in Task.Tags)
-                        {
-                            if (tt.Tag is not null)
-                            {
-                                <span class="ff-tag-chip" title="@tt.Tag.Name">@tt.Tag.Name</span>
-                            }
-                        }
-                    </div>
-                }
-            </div>
+            <FfTaskCardMetaStack TaskId="Task.Id"
+                                 PendingEscalations="viewState.PendingEscalations"
+                                 Conditions="Task.Conditions"
+                                 Tags="Task.Tags" />
         }
 
-        @if (Task.TotalEstimatedMinutes > 0 || Task.TotalComplexity > 0 || Task.Interest.HasValue || relations.BlocksTasks.Count > 0 || relations.BlockedByTasks.Count > 0 || relations.RelatedToTasks.Count > 0)
+        @if (Task.TotalEstimatedMinutes > 0 || Task.TotalComplexity > 0 || Task.Interest.HasValue
+            || viewState.Relations.BlocksTasks.Count > 0 || viewState.Relations.BlockedByTasks.Count > 0 || viewState.Relations.RelatedToTasks.Count > 0)
         {
             <footer class="ff-card-footer">
                 <div class="ff-metrics">
@@ -405,34 +177,31 @@ else
                     }
                 </div>
 
-                @if (relations.BlocksTasks.Count > 0 || relations.BlockedByTasks.Count > 0 || relations.RelatedToTasks.Count > 0)
+                @if (viewState.Relations.BlocksTasks.Count > 0 || viewState.Relations.BlockedByTasks.Count > 0 || viewState.Relations.RelatedToTasks.Count > 0)
                 {
                     <div class="ff-relations">
-                        @foreach (var blockedBy in relations.BlockedByTasks)
+                        @foreach (var blockedBy in viewState.Relations.BlockedByTasks)
                         {
                             var bTitle = HideTaskTitlesDefault && blockedBy.HideUnderSpoiler ? PrivacyHelper.MaskText(blockedBy.Title) : blockedBy.Title;
-                            <span class="ff-rel-chip ff-rel-chip--blocked-by"
-                                  title="Блокирована задачей «@bTitle»">
+                            <span class="ff-rel-chip ff-rel-chip--blocked-by" title="Блокирована задачей «@bTitle»">
                                 <FfIcon Name="FfIconName.ShieldAlert" Size="12" />
                                 <span class="ff-truncate">Блокирована: @bTitle</span>
                             </span>
                         }
 
-                        @foreach (var blocks in relations.BlocksTasks)
+                        @foreach (var blocks in viewState.Relations.BlocksTasks)
                         {
                             var tTitle = HideTaskTitlesDefault && blocks.HideUnderSpoiler ? PrivacyHelper.MaskText(blocks.Title) : blocks.Title;
-                            <span class="ff-rel-chip ff-rel-chip--blocks"
-                                  title="Блокирует задачу «@tTitle»">
+                            <span class="ff-rel-chip ff-rel-chip--blocks" title="Блокирует задачу «@tTitle»">
                                 <FfIcon Name="FfIconName.ArrowRight" Size="12" />
                                 <span class="ff-truncate">Блокирует: @tTitle</span>
                             </span>
                         }
 
-                        @foreach (var rel in relations.RelatedToTasks)
+                        @foreach (var rel in viewState.Relations.RelatedToTasks)
                         {
                             var rTitle = HideTaskTitlesDefault && rel.HideUnderSpoiler ? PrivacyHelper.MaskText(rel.Title) : rel.Title;
-                            <span class="ff-rel-chip ff-rel-chip--related"
-                                  title="Связана с задачей «@rTitle»">
+                            <span class="ff-rel-chip ff-rel-chip--related" title="Связана с задачей «@rTitle»">
                                 <FfIcon Name="FfIconName.Link2" Size="12" />
                                 <span class="ff-truncate">@rTitle</span>
                             </span>
@@ -442,78 +211,18 @@ else
             </footer>
         }
 
-        @if (totalSubtasksCount > 0)
+        @if (viewState.TotalSubtasksCount > 0)
         {
-            <details class="ff-subtasks" open="@SubtasksExpandedDefault">
-                <summary class="ff-subtasks__summary">
-                    <span class="ff-subtasks__chevron">
-                        <FfIcon Name="FfIconName.ChevronDown" Size="13" />
-                    </span>
-                    <FfIcon Name="FfIconName.ListChecks" Size="13" />
-                    <span class="ff-tabular">Подзадачи @completedSubtasksCount/@totalSubtasksCount</span>
-                    <span class="ff-subtask-progress" aria-hidden="true">
-                        <span class="ff-subtask-progress__fill" style="width: @subtaskProgressPct%;"></span>
-                    </span>
-                    @if (remainingSubtaskMinutes > 0)
-                    {
-                        <span class="ff-metric-sub ff-tabular">· @DurationFormatHelper.FormatMinutes(remainingSubtaskMinutes)</span>
-                    }
-                    @if (hasFavoriteOpenSubtask)
-                    {
-                        <FfIcon Name="FfIconName.Star" Size="11" Fill="true" CssClass="is-favorite" />
-                    }
-                </summary>
-
-                <ul class="ff-subtask-list">
-                    @foreach (var sub in relations.OrderedSubtasks)
-                    {
-                        var subCompleted = sub.Status == TaskStatus.Completed;
-                        var subRevealed = _revealedSubtasks.Contains(sub.Id);
-                        var maskSub = HideTaskTitlesDefault && sub.HideUnderSpoiler && !subRevealed;
-                        var subTitle = maskSub ? PrivacyHelper.MaskText(sub.Title) : sub.Title;
-                        var subMetaTooltip = BuildSubtaskTooltip(sub);
-
-                        <li class="ff-subtask-item @(subCompleted ? "is-completed" : null)" title="@subMetaTooltip">
-                            <div class="ff-subtask-item__left">
-                                <button type="button"
-                                        class="ff-status-btn @(subCompleted ? "ff-status-btn--completed" : null)"
-                                        aria-label="@(subCompleted ? "Открыть подзадачу" : "Завершить подзадачу")"
-                                        aria-pressed="@(subCompleted ? "true" : "false")"
-                                        @onclick="() => OnToggleSubtaskComplete.InvokeAsync(sub)">
-                                    @if (subCompleted)
-                                    {
-                                        <FfIcon Name="FfIconName.Check" Size="12" />
-                                    }
-                                </button>
-                                <span class="ff-subtask-item__title" title="@(maskSub ? null : subTitle)">@subTitle</span>
-
-                                @if (HideTaskTitlesDefault && sub.HideUnderSpoiler)
-                                {
-                                    <button type="button"
-                                            class="ff-icon-toggle"
-                                            title="@(subRevealed ? "Скрыть подзадачу" : "Показать подзадачу")"
-                                            aria-label="@(subRevealed ? "Скрыть подзадачу" : "Показать подзадачу")"
-                                            @onclick="() => ToggleSubtaskSpoiler(sub.Id)">
-                                        <FfIcon Name="@(subRevealed ? FfIconName.EyeOff : FfIconName.Eye)" Size="12" />
-                                    </button>
-                                }
-
-                                @if (sub.IsFavorite)
-                                {
-                                    <FfIcon Name="FfIconName.Star" Size="12" Fill="true" CssClass="is-favorite" />
-                                }
-                            </div>
-
-                            <div class="ff-subtask-item__meta">
-                                @if (sub.EstimatedMinutes.HasValue)
-                                {
-                                    <span>@DurationFormatHelper.FormatMinutes(sub.EstimatedMinutes.Value)</span>
-                                }
-                            </div>
-                        </li>
-                    }
-                </ul>
-            </details>
+            <FfTaskCardSubtasks TaskId="Task.Id"
+                                Subtasks="viewState.Relations.OrderedSubtasks"
+                                CompletedCount="viewState.CompletedSubtasksCount"
+                                TotalCount="viewState.TotalSubtasksCount"
+                                ProgressPct="viewState.SubtaskProgressPct"
+                                RemainingMinutes="viewState.RemainingSubtaskMinutes"
+                                HasFavoriteOpen="viewState.HasFavoriteOpenSubtask"
+                                HideTaskTitlesDefault="HideTaskTitlesDefault"
+                                SubtasksExpandedDefault="SubtasksExpandedDefault"
+                                OnToggleSubtaskComplete="OnToggleSubtaskComplete" />
         }
     </article>
 }
@@ -536,177 +245,14 @@ else
     [Parameter] public EventCallback<SubtaskItem> OnToggleSubtaskComplete { get; set; }
 
     private bool _revealSpoiler;
-    private bool _conditionsExpanded;
-    private bool _escalationsExpanded;
-    private readonly HashSet<int> _revealedSubtasks = [];
+    private int _lastTaskId;
 
-    private void ToggleSubtaskSpoiler(int subtaskId)
+    protected override void OnParametersSet()
     {
-        if (!_revealedSubtasks.Add(subtaskId))
+        if (Task.Id != _lastTaskId)
         {
-            _revealedSubtasks.Remove(subtaskId);
+            _lastTaskId = Task.Id;
+            _revealSpoiler = false;
         }
-    }
-
-    private string? ResolveBlockingReason(bool isBlocked, TaskRelationsSummary relations)
-    {
-        if (!isBlocked) return null;
-
-        var blockingCond = Task.Conditions.FirstOrDefault(c => c.IsBlocking);
-        if (blockingCond is not null)
-        {
-            var prefix = blockingCond.RequireActive ? "" : "НЕ: ";
-            var state = blockingCond.Condition?.IsActive == true ? "вкл." : "выкл.";
-            return $"Заблокирована · «{prefix}{blockingCond.Condition?.Name ?? "Условие"}» ({state})";
-        }
-
-        var activeBlocker = relations.BlockedByTasks.FirstOrDefault(t => t.IsActive);
-        if (activeBlocker is not null)
-        {
-            var title = HideTaskTitlesDefault && activeBlocker.HideUnderSpoiler
-                ? PrivacyHelper.MaskText(activeBlocker.Title)
-                : activeBlocker.Title;
-            return $"Заблокирована · «{title}»";
-        }
-
-        return "Заблокирована";
-    }
-
-    private static string BuildConditionsTooltip(IReadOnlyCollection<TaskCondition> conditions) =>
-        string.Join("\n", conditions.Select(tc =>
-        {
-            var name = tc.Condition?.Name ?? "Условие";
-            var prefix = tc.RequireActive ? "" : "НЕ: ";
-            var state = tc.Condition?.IsActive == true ? "вкл." : "выкл.";
-            var role = tc.IsBlocking ? "блокирует" : "ок";
-            return $"• {prefix}{name}: {state} ({role})";
-        }));
-
-    private static string BuildEscalationsTooltip(IReadOnlyCollection<PriorityEscalation> escalations) =>
-        string.Join("\n", escalations.Select(e =>
-            $"• ↑ {e.TargetPriority?.Name ?? "Выше"} с {e.EscalationDate:dd.MM.yyyy}{(e.IsRecurring ? " (ежегодно)" : "")}"));
-
-    private static string? BuildSubtaskTooltip(SubtaskItem sub)
-    {
-        var parts = new List<string>();
-        if (sub.EstimatedMinutes.HasValue) parts.Add($"Время: {DurationFormatHelper.FormatMinutes(sub.EstimatedMinutes.Value)}");
-        if (sub.Complexity.HasValue) parts.Add($"Сложность: {sub.Complexity}");
-        if (sub.Interest.HasValue) parts.Add($"Интерес: {sub.Interest}/10");
-        return parts.Count > 0 ? string.Join(" · ", parts) : null;
-    }
-
-    private RenderFragment RenderStatusControl(bool isBlocked, bool isCompleted, bool isNotConfigured, bool isIrrelevant, string? blockingReason) => __builder =>
-    {
-        if (isBlocked)
-        {
-            <button type="button" class="ff-status-btn ff-status-btn--blocked" disabled title="@(blockingReason ?? "Заблокирована")">
-                <FfIcon Name="FfIconName.Lock" Size="12" />
-            </button>
-        }
-        else if (isNotConfigured)
-        {
-            <button type="button" class="ff-status-btn ff-status-btn--not-configured" disabled title="Требует настройки">
-                <FfIcon Name="FfIconName.DashedCircle" Size="12" />
-            </button>
-        }
-        else if (isIrrelevant)
-        {
-            <button type="button" class="ff-status-btn ff-status-btn--irrelevant" disabled title="Неактуальна">
-                <FfIcon Name="FfIconName.Archive" Size="12" />
-            </button>
-        }
-        else
-        {
-            <button type="button"
-                    class="ff-status-btn @(isCompleted ? "ff-status-btn--completed" : null)"
-                    title="@(isCompleted ? "Вернуть в план" : "Отметить выполненной")"
-                    aria-label="@(isCompleted ? "Вернуть в план" : "Отметить выполненной")"
-                    aria-pressed="@(isCompleted ? "true" : "false")"
-                    @onclick="() => OnToggleComplete.InvokeAsync(Task)">
-                @if (isCompleted)
-                {
-                    <FfIcon Name="FfIconName.Check" Size="12" />
-                }
-            </button>
-        }
-    };
-
-    private RenderFragment RenderTemporalBadge(
-        TodoDay today,
-        bool isCompleted,
-        bool isOverdue,
-        TaskDateDisplayInfo dateInfo,
-        string recurrenceText,
-        bool compact) => __builder =>
-    {
-        var targetDate = isCompleted ? (Task.CompletedDate ?? (IsOptimisticCompleted ? DateTime.Today : null)) : Task.ScheduledDate;
-        if (!targetDate.HasValue)
-        {
-            return;
-        }
-
-        var dateLabel = FormatRelativeDate(today, targetDate.Value, isCompleted);
-        var hideSameContextDate = !isCompleted && !isOverdue && ContextDay.HasValue && ContextDay.Value.IsSameDay(targetDate.Value);
-        var icon = isCompleted
-            ? FfIconName.Check
-            : dateInfo.Kind switch
-            {
-                TaskDateDisplayKind.Manual => FfIconName.Pin,
-                TaskDateDisplayKind.AutoFlexible => FfIconName.CalendarSync,
-                TaskDateDisplayKind.RecurringAutoFixed => FfIconName.Repeat,
-                TaskDateDisplayKind.BlockerPulledAutoFixed => FfIconName.Link2,
-                _ => FfIconName.AlertTriangle
-            };
-
-        var modifierClass = isOverdue ? "ff-temporal ff-temporal--overdue" : "ff-temporal";
-
-        var tooltip = isCompleted
-            ? $"Выполнено {targetDate.Value:dd.MM.yyyy}"
-            : isOverdue
-                ? $"Просрочено ({targetDate.Value:dd.MM.yyyy}) · {dateInfo.Tooltip}"
-                : $"{dateLabel} · {dateInfo.Tooltip}";
-
-        <span class="@modifierClass" title="@tooltip">
-            <FfIcon Name="@icon" Size="12" />
-            @if (!hideSameContextDate)
-            {
-                <span>@dateLabel</span>
-            }
-            @if (!compact && !isCompleted && !string.IsNullOrEmpty(recurrenceText))
-            {
-                <span style="opacity: 0.72;">@(hideSameContextDate ? recurrenceText : $"· {recurrenceText}")</span>
-            }
-        </span>
-    };
-
-    private static string FormatRelativeDate(TodoDay today, DateTime date, bool isCompleted)
-    {
-        if (isCompleted)
-        {
-            return date.ToString("dd.MM.yyyy");
-        }
-
-        if (today.IsSameDay(date)) return "Сегодня";
-        if (today.IsTomorrow(date)) return "Завтра";
-        if (today.Yesterday == new TodoDay(date)) return "Вчера";
-        return date.ToString("dd.MM");
-    }
-
-    private static string BuildCardClass(bool isBlocked, bool isCompleted, bool isNotConfigured, bool isIrrelevant)
-    {
-        if (isBlocked) return "ff-task-card ff-task-card--blocked";
-        if (isNotConfigured) return "ff-task-card ff-task-card--not-configured";
-        if (isCompleted) return "ff-task-card ff-task-card--completed";
-        if (isIrrelevant) return "ff-task-card ff-task-card--irrelevant";
-        return "ff-task-card";
-    }
-
-    private static string BuildRowClass(bool isBlocked, bool isCompleted, bool isNotConfigured, bool isIrrelevant)
-    {
-        if (isBlocked) return "ff-task-row ff-task-row--blocked";
-        if (isNotConfigured) return "ff-task-row ff-task-row--not-configured";
-        if (isCompleted) return "ff-task-row ff-task-row--completed";
-        if (isIrrelevant) return "ff-task-row ff-task-row--irrelevant";
-        return "ff-task-row";
     }
 }

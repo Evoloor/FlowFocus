@@ -53,10 +53,9 @@ public sealed class LabelInputUseCase(
     {
         if (items == null) return [];
 
-        return items
+        return [.. items
             .Where(item => selectedIds == null || !selectedIds.Contains(item.Id))
-            .DistinctBy(item => item.Id)
-            .ToList();
+            .DistinctBy(item => item.Id)];
     }
 
     public static bool TryAddLabel<TLabel>(

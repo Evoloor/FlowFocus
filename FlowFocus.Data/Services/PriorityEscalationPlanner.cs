@@ -49,13 +49,16 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
         var taskMap = tasks.ToDictionary(t => t.Id);
 
         bool changed;
+        var iterations = 0;
+        var maxIterations = tasks.Count + 1;
         do
         {
             changed = false;
+            iterations++;
             foreach (var task in tasks)
             {
-                var targetOrder = GetEffectivePriorityOrder(task);
-                if (!task.PriorityId.HasValue) continue;
+                if (!task.PriorityId.HasValue || task.Priority == null) continue;
+                var targetOrder = task.Priority.Order;
 
                 foreach (var relation in task.InverseRelations.Where(r => r.Type == RelationType.Blocks))
                 {
@@ -86,7 +89,7 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
                 tasks = taskRepository.GetActiveTasks();
                 taskMap = tasks.ToDictionary(t => t.Id);
             }
-        } while (changed);
+        } while (changed && iterations < maxIterations);
     }
 
     public void UpdateBlockedStatuses(bool saveChanges = true)

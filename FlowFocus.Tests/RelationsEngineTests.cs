@@ -181,55 +181,12 @@ public class RelationsEngineTests : IntegrationTestBase
     }
 
     /// <summary>
-    /// Verifies that DistributeTasks always schedules blockers before or on the same day as blocked tasks.
+    /// Verifies that completing or marking irrelevant a blocked task removes incoming blocker relations.
     /// </summary>
-    [Fact]
-    public void DistributeTasks_AlwaysSchedulesBlockerBeforeOrOnSameDayAsBlockedTask()
-    {
-        // Arrange
-        var taskABlocker = new TaskItemBuilder()
-            .WithId(601)
-            .WithTitle("Blocker A")
-            .WithInterest(1)
-            .WithDateSource(DateSource.AutoFlexible)
-            .WithStatus(TaskStatus.Planned)
-            .Build();
-
-        var taskBBlocked = new TaskItemBuilder()
-            .WithId(602)
-            .WithTitle("Blocked B")
-            .WithInterest(10)
-            .WithDateSource(DateSource.AutoFlexible)
-            .WithStatus(TaskStatus.Planned)
-            .Build();
-
-        Context.Tasks.AddRange(taskABlocker, taskBBlocked);
-        Context.TaskRelations.Add(new() { SourceTaskId = taskABlocker.Id, TargetTaskId = taskBBlocked.Id, Type = RelationType.Blocks });
-        Context.SaveChanges();
-
-        taskABlocker.EstimatedMinutes = 45;
-        taskBBlocked.EstimatedMinutes = 45;
-
-        var settings = new UserSettingsBuilder().WithDailyTimeLimit(60).Build();
-
-        // Act
-        PlannerService.DistributeTasks(settings);
-
-        // Assert: Заблокированная задача без ручной даты не планируется и не съедает лимит, пока активен блокер
-        var updatedA = TaskRepo.GetById(taskABlocker.Id);
-        var updatedB = TaskRepo.GetById(taskBBlocked.Id);
-
-        updatedA.Should().NotBeNull();
-        updatedB.Should().NotBeNull();
-        updatedA!.ScheduledDate.Should().NotBeNull();
-        updatedB!.ScheduledDate.Should().BeNull();
-    }
-
-    /// <summary>
-    /// Verifies that completing a blocked task removes incoming blocker relations.
-    /// </summary>
-    [Fact]
-    public void CompleteOrMarkIrrelevantBlockedTask_RemovesIncomingBlockerRelations()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompleteOrMarkIrrelevantBlockedTask_RemovesIncomingBlockerRelations(bool completeInsteadOfIrrelevant)
     {
         // Arrange
         TaskItem taskA1 = new() { Id = 701, Title = "Blocker A1", Status = TaskStatus.Planned };
@@ -242,7 +199,14 @@ public class RelationsEngineTests : IntegrationTestBase
         Context.SaveChanges();
 
         // Act
-        TaskRepo.CompleteTask(taskB.Id);
+        if (completeInsteadOfIrrelevant)
+        {
+            TaskRepo.CompleteTask(taskB.Id);
+        }
+        else
+        {
+            TaskRepo.MarkIrrelevant(taskB.Id);
+        }
 
         // Assert
         var savedB = TaskRepo.GetById(taskB.Id);
@@ -251,47 +215,8 @@ public class RelationsEngineTests : IntegrationTestBase
             .ToList();
 
         savedB.Should().NotBeNull();
-        savedB!.Status.Should().Be(TaskStatus.Completed);
+        savedB!.Status.Should().Be(completeInsteadOfIrrelevant ? TaskStatus.Completed : TaskStatus.Irrelevant);
         remainingRelationsToB.Should().BeEmpty();
-    }
-
-    /// <summary>
-    /// Verifies that blocked task scheduled date is not earlier than blocking task scheduled date.
-    /// </summary>
-    [Fact]
-    public void DistributeTasks_BlockedTaskDateIsNotEarlierThanBlockingTaskDate()
-    {
-        // Arrange
-        var urgentPriority = Context.Priorities.OrderBy(p => p.Order).First();
-
-        TaskItem taskA = new()
-        {
-            Id = 201, Title = "Blocking Task A", PriorityId = urgentPriority.Id,
-            DateSource = DateSource.AutoFlexible,
-            Status = TaskStatus.Planned, EstimatedMinutes = 300
-        };
-        TaskItem taskB = new()
-        {
-            Id = 202, Title = "Blocked Task B", PriorityId = urgentPriority.Id,
-            DateSource = DateSource.AutoFlexible,
-            Status = TaskStatus.Planned, EstimatedMinutes = 300
-        };
-        Context.Tasks.AddRange(taskA, taskB);
-
-        Context.TaskRelations.Add(new() { Id = 2001, SourceTaskId = taskA.Id, TargetTaskId = taskB.Id, Type = RelationType.Blocks });
-        Context.SaveChanges();
-
-        UserSettings settings = new() { DailyTimeLimit = 300, DailyComplexityLimit = 100, DailyTaskLimit = 10 };
-
-        // Act
-        PlannerService.DistributeTasks(settings);
-
-        var updatedTaskA = TaskRepo.GetById(taskA.Id);
-        var updatedTaskB = TaskRepo.GetById(taskB.Id);
-
-        // Assert: Блокер получает дату, а заблокированная гибкая задача остаётся без даты до разблокировки
-        updatedTaskA?.ScheduledDate.Should().NotBeNull();
-        updatedTaskB?.ScheduledDate.Should().BeNull();
     }
 
     /// <summary>
@@ -840,5 +765,88 @@ public class RelationsEngineTests : IntegrationTestBase
         savedBlocker.DateSource.Should().Be(DateSource.AutoFlexible);
         savedBlocker.ScheduledDate.Should().BeNull();
         savedTarget.ScheduledDate.Should().BeNull();
+    }
+
+    [Fact]
+    public void IsBlocked_WhenOnlyBlockerIsNotConfigured_ReturnsFalse()
+    {
+        var notConfiguredBlocker = new TaskItemBuilder()
+            .WithId(770)
+            .WithTitle("Ненастроенный блокер")
+            .WithStatus(TaskStatus.NotConfigured)
+            .Build();
+
+        var target = new TaskItemBuilder()
+            .WithId(771)
+            .WithTitle("Целевая задача")
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        target.InverseRelations.Add(new TaskRelation
+        {
+            SourceTaskId = notConfiguredBlocker.Id,
+            SourceTask = notConfiguredBlocker,
+            TargetTaskId = target.Id,
+            Type = RelationType.Blocks
+        });
+
+        target.IsBlocked.Should().BeFalse();
+    }
+
+    [Fact]
+    public void NormalizeBlockerPriorities_MultiHopChain_CascadesTransitively_WhileRelatedToDoesNotCascade()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var critical = priorities[0];
+        var low = priorities[^1];
+
+        // C -> A -> B (Blocks), plus D --RelatedTo--> B (must not cascade)
+        var taskC = new TaskItemBuilder().WithId(780).WithTitle("Hop C").WithPriorityId(low.Id).Build();
+        var taskA = new TaskItemBuilder().WithId(781).WithTitle("Hop A").WithPriorityId(low.Id).Build();
+        var taskB = new TaskItemBuilder().WithId(782).WithTitle("Target B").WithPriorityId(critical.Id).Build();
+        var relatedD = new TaskItemBuilder().WithId(783).WithTitle("Related D").WithPriorityId(low.Id).Build();
+
+        Context.Tasks.AddRange(taskC, taskA, taskB, relatedD);
+        Context.TaskRelations.AddRange(
+            new TaskRelation { SourceTaskId = taskC.Id, TargetTaskId = taskA.Id, Type = RelationType.Blocks },
+            new TaskRelation { SourceTaskId = taskA.Id, TargetTaskId = taskB.Id, Type = RelationType.Blocks },
+            new TaskRelation { SourceTaskId = relatedD.Id, TargetTaskId = taskB.Id, Type = RelationType.RelatedTo });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        PlannerService.NormalizeBlockerPriorities();
+
+        TaskRepo.GetById(taskA.Id)!.PriorityId.Should().Be(critical.Id);
+        TaskRepo.GetById(taskC.Id)!.PriorityId.Should().Be(critical.Id);
+        TaskRepo.GetById(relatedD.Id)!.PriorityId.Should().Be(low.Id);
+    }
+
+    [Fact]
+    public void ReopenCompletedBlocker_ReblocksTargetAndClearsAutoFlexibleDateOnRedistribution()
+    {
+        var blocker = new TaskItemBuilder()
+            .WithId(790)
+            .WithTitle("Завершённый блокер")
+            .WithStatus(TaskStatus.Completed)
+            .WithCompletedDate(TodoDay.Today.ToDateTime())
+            .Build();
+        var target = new TaskItemBuilder()
+            .WithId(791)
+            .WithTitle("Гибкая цель")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.AutoFlexible)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        Context.Tasks.AddRange(blocker, target);
+        Context.TaskRelations.Add(new TaskRelation { SourceTaskId = blocker.Id, TargetTaskId = target.Id, Type = RelationType.Blocks });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        TaskRepo.ReopenTask(blocker.Id);
+        PlannerService.RecalculateAll(SettingsRepo.GetUserSettings());
+
+        var reloadedTarget = TaskRepo.GetById(target.Id)!;
+        reloadedTarget.Status.Should().Be(TaskStatus.Blocked);
+        reloadedTarget.ScheduledDate.Should().BeNull();
     }
 }

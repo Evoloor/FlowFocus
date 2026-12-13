@@ -170,4 +170,34 @@ public class RelationFixTests : IntegrationTestBase
         var hasTag = Context.TaskTags.Any(tt => tt.TaskId == 1002 && tt.Tag != null && tt.Tag.Name == RelationNormalizer.BrokenBlockerTagName);
         hasTag.Should().BeTrue();
     }
+
+    [Fact]
+    public void NormalizeTaskRelations_WhenBrokenBlockerTagAlreadyExists_PersistsIncrementedUsageCount()
+    {
+        // Arrange: Тег уже существует в БД с UsageCount = 1
+        var existingTag = TagRepo.GetOrCreate(RelationNormalizer.BrokenBlockerTagName);
+        var initialUsage = existingTag.UsageCount;
+
+        var brokenTask = new TaskItemBuilder().WithId(1003).WithTitle("Повторно сломанная").WithStatus(TaskStatus.Blocked).Build();
+        TaskRepo.Add(brokenTask);
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            Id = 10004,
+            SourceTaskId = 1003,
+            TargetTaskId = 1003,
+            Type = RelationType.Blocks
+        });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        // Act
+        TaskRepo.NormalizeTaskRelations(saveChanges: true);
+        Context.ChangeTracker.Clear();
+
+        // Assert
+        var reloadedTag = TagRepo.GetByName(RelationNormalizer.BrokenBlockerTagName);
+        reloadedTag.Should().NotBeNull();
+        reloadedTag!.UsageCount.Should().Be(initialUsage + 1);
+        reloadedTag.LastUsedDate.Should().NotBeNull();
+    }
 }

@@ -1,0 +1,155 @@
+@namespace FlowFocus.UI.Components.TaskCard
+
+<article class="@TaskCardDisplayHelper.BuildRowClass(ViewState.IsBlocked, ViewState.IsCompleted, ViewState.IsNotConfigured, ViewState.IsIrrelevant)"
+         style="--_priority-color: @ViewState.PriorityColor;"
+         title="@(Task.Priority is not null ? $"Приоритет: {Task.Priority.Name}" : null)">
+    <div class="ff-row-left">
+        <FfTaskStatusControl IsBlocked="ViewState.IsBlocked"
+                             IsCompleted="ViewState.IsCompleted"
+                             IsNotConfigured="ViewState.IsNotConfigured"
+                             IsIrrelevant="ViewState.IsIrrelevant"
+                             BlockingReason="@ViewState.BlockingReason"
+                             OnToggleComplete="() => OnToggleComplete.InvokeAsync(Task)" />
+
+        @if (HideTaskTitlesDefault && Task.HideUnderSpoiler)
+        {
+            <button type="button"
+                    class="ff-card-title-btn ff-card-title-btn--spoiler"
+                    style="flex: 0 1 auto; overflow: hidden;"
+                    title="@(MaskMain ? "Нажмите, чтобы показать название" : "Нажмите, чтобы скрыть название")"
+                    @onclick="OnToggleSpoiler">
+                <span class="ff-row-title">@DisplayTitle</span>
+            </button>
+
+            <button type="button"
+                    class="ff-icon-toggle"
+                    title="@(RevealSpoiler ? "Скрыть название" : "Показать название")"
+                    aria-label="@(RevealSpoiler ? "Скрыть название" : "Показать название")"
+                    @onclick="OnToggleSpoiler">
+                <FfIcon Name="@(RevealSpoiler ? FfIconName.EyeOff : FfIconName.Eye)" Size="13" />
+            </button>
+        }
+        else
+        {
+            <span class="ff-row-title" style="flex: 0 1 auto; overflow: hidden;" title="@Task.Title">@DisplayTitle</span>
+        }
+
+        <button type="button"
+                class="ff-icon-toggle ff-fav-toggle @(Task.IsFavorite ? "is-favorite" : null)"
+                title="@(Task.IsFavorite ? "Убрать из избранного" : "В избранное")"
+                aria-label="@(Task.IsFavorite ? "Убрать из избранного" : "В избранное")"
+                aria-pressed="@(Task.IsFavorite ? "true" : "false")"
+                @onclick="() => OnToggleFavorite.InvokeAsync(Task)">
+            <FfIcon Name="FfIconName.Star" Size="13" Fill="@Task.IsFavorite" />
+        </button>
+
+        <div class="ff-row-indicators">
+            @if (ViewState.IsBlocked)
+            {
+                <span class="ff-micro-ind ff-micro-ind--warn" title="@(ViewState.BlockingReason ?? "Задача заблокирована")">
+                    <FfIcon Name="FfIconName.Lock" Size="11" />
+                    <span>Блок</span>
+                </span>
+            }
+            else if (ViewState.IsNotConfigured)
+            {
+                <span class="ff-micro-ind" title="Требует настройки">
+                    <FfIcon Name="FfIconName.DashedCircle" Size="11" />
+                    <span>Настроить</span>
+                </span>
+            }
+
+            @if (!string.IsNullOrEmpty(ViewState.RecurrenceText))
+            {
+                <span class="ff-micro-ind" title="Повтор: @ViewState.RecurrenceText">
+                    <FfIcon Name="FfIconName.Repeat" Size="11" />
+                </span>
+            }
+
+            @if (ViewState.PendingEscalations.Count > 0)
+            {
+                <span class="ff-micro-ind ff-micro-ind--esc"
+                      title="@TaskCardDisplayHelper.BuildEscalationsTooltip(ViewState.PendingEscalations)">
+                    <FfIcon Name="FfIconName.TrendingUp" Size="11" />
+                    @if (ViewState.PendingEscalations.Count > 1)
+                    {
+                        <span>@ViewState.PendingEscalations.Count</span>
+                    }
+                </span>
+            }
+
+            @if (Task.Conditions.Count > 0)
+            {
+                var hasBlockingCond = Task.Conditions.Any(c => c.IsBlocking);
+                <span class="ff-micro-ind @(hasBlockingCond ? "ff-micro-ind--warn" : null)"
+                      title="@TaskCardDisplayHelper.BuildConditionsTooltip(Task.Conditions)">
+                    <FfIcon Name="FfIconName.SlidersHorizontal" Size="11" />
+                    <span>@Task.Conditions.Count</span>
+                </span>
+            }
+
+            @{
+                var relCount = ViewState.Relations.BlocksTasks.Count
+                    + ViewState.Relations.BlockedByTasks.Count
+                    + ViewState.Relations.RelatedToTasks.Count;
+            }
+            @if (relCount > 0)
+            {
+                <span class="ff-micro-ind" title="Связей с задачами: @relCount">
+                    <FfIcon Name="FfIconName.Link2" Size="11" />
+                    <span>@relCount</span>
+                </span>
+            }
+
+            @if (ViewState.TotalSubtasksCount > 0)
+            {
+                <span class="ff-micro-ind" title="Подзадачи: @ViewState.CompletedSubtasksCount из @ViewState.TotalSubtasksCount">
+                    <FfIcon Name="FfIconName.ListChecks" Size="11" />
+                    <span>@ViewState.CompletedSubtasksCount/@ViewState.TotalSubtasksCount</span>
+                </span>
+            }
+        </div>
+    </div>
+
+    <div class="ff-row-right">
+        <FfTaskTemporalBadge Task="Task"
+                             Today="ViewState.Today"
+                             ContextDay="ContextDay"
+                             IsCompleted="ViewState.IsCompleted"
+                             IsOptimisticCompleted="IsOptimisticCompleted"
+                             IsOverdue="ViewState.IsOverdue"
+                             DateInfo="ViewState.DateInfo"
+                             RecurrenceText="@ViewState.RecurrenceText"
+                             Compact="true" />
+
+        @if (Task.TotalEstimatedMinutes > 0)
+        {
+            <span class="ff-row-duration" title="Суммарное время: @Task.TotalEstimatedMinutes мин">
+                @DurationFormatHelper.FormatMinutes(Task.TotalEstimatedMinutes)
+            </span>
+        }
+    </div>
+
+    <div class="ff-row-actions">
+        <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Pencil" IconOnly="true"
+                  AriaLabel="Редактировать" Title="Редактировать" OnClick="() => OnEdit.InvokeAsync(Task)" />
+        <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Trash" IconOnly="true"
+                  AriaLabel="Удалить" Title="Удалить" OnClick="() => OnDelete.InvokeAsync(Task)" />
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public TaskItem Task { get; set; } = default!;
+    [Parameter, EditorRequired] public TaskCardViewState ViewState { get; set; } = default!;
+    [Parameter] public TodoDay? ContextDay { get; set; }
+    [Parameter] public bool HideTaskTitlesDefault { get; set; }
+    [Parameter] public bool IsOptimisticCompleted { get; set; }
+    [Parameter] public bool RevealSpoiler { get; set; }
+    [Parameter] public bool MaskMain { get; set; }
+    [Parameter] public string DisplayTitle { get; set; } = string.Empty;
+    [Parameter] public EventCallback OnToggleSpoiler { get; set; }
+    [Parameter] public EventCallback<TaskItem> OnToggleComplete { get; set; }
+    [Parameter] public EventCallback<TaskItem> OnToggleFavorite { get; set; }
+    [Parameter] public EventCallback<TaskItem> OnEdit { get; set; }
+    [Parameter] public EventCallback<TaskItem> OnDelete { get; set; }
+}

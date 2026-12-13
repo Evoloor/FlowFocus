@@ -35,38 +35,34 @@ public static class TaskFilterEvaluator
 
     public static List<Tag> GetSortedAvailableTags(IEnumerable<TaskItem> tasks)
     {
-        var taskList = tasks as ICollection<TaskItem> ?? tasks.ToList();
+        var taskList = tasks as ICollection<TaskItem> ?? [.. tasks];
         var tagCounts = taskList
             .SelectMany(t => t.Tags)
             .GroupBy(tt => tt.TagId)
             .ToDictionary(g => g.Key, g => g.Count());
 
-        return taskList
+        return [.. taskList
             .SelectMany(t => t.Tags.Select(tt => tt.Tag))
-            .Where(t => t != null)
-            .Cast<Tag>()
+            .OfType<Tag>()
             .DistinctBy(t => t.Id)
             .OrderByDescending(t => tagCounts.GetValueOrDefault(t.Id, 0))
-            .ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
+            .ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
 
     public static List<ExternalCondition> GetSortedAvailableConditions(IEnumerable<TaskItem> tasks)
     {
-        var taskList = tasks as ICollection<TaskItem> ?? tasks.ToList();
+        var taskList = tasks as ICollection<TaskItem> ?? [.. tasks];
         var conditionCounts = taskList
             .SelectMany(t => t.Conditions)
             .GroupBy(tc => tc.ConditionId)
             .ToDictionary(g => g.Key, g => g.Count());
 
-        return taskList
+        return [.. taskList
             .SelectMany(t => t.Conditions.Select(tc => tc.Condition))
-            .Where(c => c != null)
-            .Cast<ExternalCondition>()
+            .OfType<ExternalCondition>()
             .DistinctBy(c => c.Id)
             .OrderByDescending(c => conditionCounts.GetValueOrDefault(c.Id, 0))
-            .ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
+            .ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
 
     public static IEnumerable<TaskItem> ApplySearchAndFilters(
@@ -111,25 +107,25 @@ public static class TaskFilterEvaluator
             _ => tasks
         };
 
-        var tagFilterList = selectedTagIds as ICollection<int?> ?? selectedTagIds?.ToList();
+        var tagFilterList = selectedTagIds as ICollection<int?> ?? (selectedTagIds is not null ? [.. selectedTagIds] : null);
         if (tagFilterList is { Count: > 0 })
         {
             var hasNoTags = tagFilterList.Contains(0) || tagFilterList.Contains(null);
             var tagIds = tagFilterList.Where(id => id is > 0).Select(id => id!.Value).ToHashSet();
 
             tasks = tasks.Where(t =>
-                (hasNoTags && !t.Tags.Any()) ||
+                (hasNoTags && t.Tags.Count == 0) ||
                 (tagIds.Count > 0 && t.Tags.Any(tt => tagIds.Contains(tt.TagId))));
         }
 
-        var conditionFilterList = selectedConditionIds as ICollection<int?> ?? selectedConditionIds?.ToList();
+        var conditionFilterList = selectedConditionIds as ICollection<int?> ?? (selectedConditionIds is not null ? [.. selectedConditionIds] : null);
         if (conditionFilterList is { Count: > 0 })
         {
             var hasNoConditions = conditionFilterList.Contains(0) || conditionFilterList.Contains(null);
             var conditionIds = conditionFilterList.Where(id => id is > 0).Select(id => id!.Value).ToHashSet();
 
             tasks = tasks.Where(t =>
-                (hasNoConditions && !t.Conditions.Any()) ||
+                (hasNoConditions && t.Conditions.Count == 0) ||
                 (conditionIds.Count > 0 && t.Conditions.Any(tc => conditionIds.Contains(tc.ConditionId))));
         }
 
