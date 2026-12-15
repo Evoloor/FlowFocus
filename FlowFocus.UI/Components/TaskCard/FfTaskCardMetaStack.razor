@@ -44,31 +44,14 @@
     @if (Conditions.Count > 0)
     {
         var hasBlockingCond = Conditions.Any(c => c.IsBlocking);
-        if (hasBlockingCond)
+        var allSameStatus = Conditions.All(c => c.IsBlocking == Conditions[0].IsBlocking);
+        var shouldCollapse = Conditions.Count >= 3 && allSameStatus;
+        if (shouldCollapse)
         {
-            <div class="ff-meta-group" data-testid="task-conditions-blocking">
-                @foreach (var tc in Conditions)
-                {
-                    var condName = tc.Condition?.Name ?? "Условие";
-                    var condPrefix = tc.RequireActive ? "" : "НЕ: ";
-                    var condState = tc.Condition?.IsActive == true ? "вкл." : "выкл.";
-                    var condLabel = $"{condPrefix}{condName} · {condState}";
-                    var condTooltip = tc.IsBlocking
-                        ? $"Блокирует задачу ({condPrefix}{condName}: {condState})"
-                        : $"Условие выполнено ({condPrefix}{condName}: {condState})";
-                    <span class="ff-badge ff-badge--cond-chip @(tc.IsBlocking ? "ff-badge--cond-blocking" : "ff-badge--cond-ok")"
-                          title="@condTooltip">
-                        <span class="ff-cond-dot" aria-hidden="true"></span>
-                        <span class="ff-truncate">@condLabel</span>
-                    </span>
-                }
-            </div>
-        }
-        else
-        {
+            var summaryClass = hasBlockingCond ? "ff-badge--cond-blocking" : "ff-badge--cond-ok";
             <div class="ff-meta-group" data-testid="task-conditions-summary">
                 <button type="button"
-                        class="ff-badge ff-badge--cond-ok ff-badge--toggle @(_conditionsExpanded ? "is-open" : null)"
+                        class="ff-badge @summaryClass ff-badge--toggle @(_conditionsExpanded ? "is-open" : null)"
                         aria-expanded="@(_conditionsExpanded ? "true" : "false")"
                         title="@TaskCardDisplayHelper.BuildConditionsTooltip(Conditions)"
                         @onclick="() => _conditionsExpanded = !_conditionsExpanded">
@@ -81,17 +64,17 @@
                 {
                     @foreach (var tc in Conditions)
                     {
-                        var condName = tc.Condition?.Name ?? "Условие";
-                        var condPrefix = tc.RequireActive ? "" : "НЕ: ";
-                        var condState = tc.Condition?.IsActive == true ? "вкл." : "выкл.";
-                        var condLabel = $"{condPrefix}{condName} · {condState}";
-                        var condTooltip = $"Условие выполнено ({condPrefix}{condName}: {condState})";
-                        <span class="ff-badge ff-badge--cond-chip ff-badge--cond-ok"
-                              title="@condTooltip">
-                            <span class="ff-cond-dot" aria-hidden="true"></span>
-                            <span class="ff-truncate">@condLabel</span>
-                        </span>
+                        @RenderConditionChip(tc)
                     }
+                }
+            </div>
+        }
+        else
+        {
+            <div class="ff-meta-group" data-testid="@(hasBlockingCond ? "task-conditions-blocking" : "task-conditions-list")">
+                @foreach (var tc in Conditions)
+                {
+                    @RenderConditionChip(tc)
                 }
             </div>
         }
@@ -130,4 +113,20 @@
             _escalationsExpanded = false;
         }
     }
+
+    private RenderFragment RenderConditionChip(TaskCondition tc) => __builder =>
+    {
+        var condName = tc.Condition?.Name ?? "Условие";
+        var condPrefix = tc.RequireActive ? "" : "НЕ: ";
+        var condState = tc.Condition?.IsActive == true ? "вкл." : "выкл.";
+        var condLabel = $"{condPrefix}{condName} · {condState}";
+        var condTooltip = tc.IsBlocking
+            ? $"Блокирует задачу ({condPrefix}{condName}: {condState})"
+            : $"Условие выполнено ({condPrefix}{condName}: {condState})";
+        <span class="ff-badge ff-badge--cond-chip @(tc.IsBlocking ? "ff-badge--cond-blocking" : "ff-badge--cond-ok")"
+              title="@condTooltip">
+            <span class="ff-cond-dot" aria-hidden="true"></span>
+            <span class="ff-truncate">@condLabel</span>
+        </span>
+    };
 }

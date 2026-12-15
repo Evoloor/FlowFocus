@@ -396,30 +396,60 @@ public class TaskInspectorUiTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task TaskCard_Conditions_CollapsedWhenSatisfied_AndExpandedImmediatelyWhenBlocking()
+    public async Task TaskCard_Conditions_CollapsedOnlyWhenThreeOrMoreWithSameStatus()
     {
         await using var ctx = new BunitContext();
         var cond1 = new ExternalCondition { Id = 1, Name = "Интернет", IsActive = true };
         var cond2 = new ExternalCondition { Id = 2, Name = "Тишина", IsActive = false };
+        var cond3 = new ExternalCondition { Id = 3, Name = "Утро", IsActive = true };
+        var cond4 = new ExternalCondition { Id = 4, Name = "Свет", IsActive = false };
 
-        var okTask = new TaskItemBuilder().WithId(401).WithTitle("Все условия ок").Build();
-        okTask.Conditions.Add(new TaskCondition { ConditionId = 1, Condition = cond1, RequireActive = true });
-        okTask.Conditions.Add(new TaskCondition { ConditionId = 2, Condition = cond2, RequireActive = false });
+        // 2 выполненных условия -> не сворачиваются
+        var twoOkTask = new TaskItemBuilder().WithId(401).WithTitle("Два ок").Build();
+        twoOkTask.Conditions.Add(new TaskCondition { ConditionId = 1, Condition = cond1, RequireActive = true });
+        twoOkTask.Conditions.Add(new TaskCondition { ConditionId = 2, Condition = cond2, RequireActive = false });
 
-        var okCut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, okTask));
-        var summaryBtn = okCut.Find("[data-testid='task-conditions-summary'] button.ff-badge--toggle");
-        summaryBtn.TextContent.Should().Contain("Условия · 2");
-        okCut.FindAll("[data-testid='task-conditions-summary'] .ff-badge--cond-chip").Should().BeEmpty();
+        var twoOkCut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, twoOkTask));
+        twoOkCut.FindAll("[data-testid='task-conditions-summary']").Should().BeEmpty();
+        twoOkCut.FindAll("[data-testid='task-conditions-list'] .ff-badge--cond-chip").Should().HaveCount(2);
 
-        summaryBtn.Click();
-        okCut.FindAll("[data-testid='task-conditions-summary'] .ff-badge--cond-chip").Should().HaveCount(2);
+        // 3 выполненных условия -> сворачиваются и раскрываются по клику
+        var threeOkTask = new TaskItemBuilder().WithId(402).WithTitle("Три ок").Build();
+        threeOkTask.Conditions.Add(new TaskCondition { ConditionId = 1, Condition = cond1, RequireActive = true });
+        threeOkTask.Conditions.Add(new TaskCondition { ConditionId = 2, Condition = cond2, RequireActive = false });
+        threeOkTask.Conditions.Add(new TaskCondition { ConditionId = 3, Condition = cond3, RequireActive = true });
 
-        var blockedTask = new TaskItemBuilder().WithId(402).WithTitle("Заблокировано условием").WithStatus(TaskStatus.Blocked).Build();
-        blockedTask.Conditions.Add(new TaskCondition { ConditionId = 1, Condition = cond1, RequireActive = true });
-        blockedTask.Conditions.Add(new TaskCondition { ConditionId = 2, Condition = cond2, RequireActive = true });
+        var threeOkCut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, threeOkTask));
+        var okSummaryBtn = threeOkCut.Find("[data-testid='task-conditions-summary'] button.ff-badge--toggle.ff-badge--cond-ok");
+        okSummaryBtn.TextContent.Should().Contain("Условия · 3");
+        threeOkCut.FindAll("[data-testid='task-conditions-summary'] .ff-badge--cond-chip").Should().BeEmpty();
 
-        var blockedCut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, blockedTask));
-        blockedCut.FindAll("[data-testid='task-conditions-blocking'] .ff-badge--cond-chip").Should().HaveCount(2);
+        okSummaryBtn.Click();
+        threeOkCut.FindAll("[data-testid='task-conditions-summary'] .ff-badge--cond-chip").Should().HaveCount(3);
+
+        // 3 блокирующих условия -> сворачиваются с блокирующим стилем и раскрываются по клику
+        var threeBlockedTask = new TaskItemBuilder().WithId(403).WithTitle("Три блок").WithStatus(TaskStatus.Blocked).Build();
+        threeBlockedTask.Conditions.Add(new TaskCondition { ConditionId = 1, Condition = cond1, RequireActive = false });
+        threeBlockedTask.Conditions.Add(new TaskCondition { ConditionId = 2, Condition = cond2, RequireActive = true });
+        threeBlockedTask.Conditions.Add(new TaskCondition { ConditionId = 4, Condition = cond4, RequireActive = true });
+
+        var threeBlockedCut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, threeBlockedTask));
+        var blockedSummaryBtn = threeBlockedCut.Find("[data-testid='task-conditions-summary'] button.ff-badge--toggle.ff-badge--cond-blocking");
+        blockedSummaryBtn.TextContent.Should().Contain("Условия · 3");
+        threeBlockedCut.FindAll("[data-testid='task-conditions-summary'] .ff-badge--cond-chip").Should().BeEmpty();
+
+        blockedSummaryBtn.Click();
+        threeBlockedCut.FindAll("[data-testid='task-conditions-summary'] .ff-badge--cond-chip.ff-badge--cond-blocking").Should().HaveCount(3);
+
+        // 3+ смешанных условия (разные статусы) -> не сворачиваются
+        var mixedTask = new TaskItemBuilder().WithId(404).WithTitle("Смешанные").WithStatus(TaskStatus.Blocked).Build();
+        mixedTask.Conditions.Add(new TaskCondition { ConditionId = 1, Condition = cond1, RequireActive = true });
+        mixedTask.Conditions.Add(new TaskCondition { ConditionId = 2, Condition = cond2, RequireActive = true });
+        mixedTask.Conditions.Add(new TaskCondition { ConditionId = 3, Condition = cond3, RequireActive = true });
+
+        var mixedCut = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, mixedTask));
+        mixedCut.FindAll("[data-testid='task-conditions-summary']").Should().BeEmpty();
+        mixedCut.FindAll("[data-testid='task-conditions-blocking'] .ff-badge--cond-chip").Should().HaveCount(3);
     }
 
     [Fact]
