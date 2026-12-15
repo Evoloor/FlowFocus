@@ -9,6 +9,8 @@
 <div style="display: flex; flex-direction: column; gap: 14px;">
     @{
         var visibleTasks = GetVisibleTasks();
+        var dailyBudgetTasks = ShowDailyBudget ? GetDailyBudgetTasks(visibleTasks) : [];
+        var showBudgetPills = ShowDailyBudget && (visibleTasks.Count > 0 || dailyBudgetTasks.Count > 0);
     }
 
     @if (!string.IsNullOrEmpty(PageTitleText))
@@ -22,15 +24,15 @@
                 }
             </div>
 
-            @if (ShowDailyBudget && visibleTasks.Count > 0)
+            @if (showBudgetPills)
             {
-                <FfDailyBudgetPills VisibleTasks="visibleTasks" Settings="ShellState.Settings" />
+                <FfDailyBudgetPills VisibleTasks="dailyBudgetTasks" Settings="ShellState.Settings" />
             }
         </header>
     }
-    else if (ShowDailyBudget && visibleTasks.Count > 0)
+    else if (showBudgetPills)
     {
-        <FfDailyBudgetPills VisibleTasks="visibleTasks" Settings="ShellState.Settings" />
+        <FfDailyBudgetPills VisibleTasks="dailyBudgetTasks" Settings="ShellState.Settings" />
     }
 
     @if (TopBanner is not null)

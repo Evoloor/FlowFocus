@@ -1,5 +1,6 @@
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
+using FlowFocus.Core.Helpers;
 using FlowFocus.Core.Models;
 using FlowFocus.Core.Services;
 using FlowFocus.Presentation.Models;
@@ -40,6 +41,7 @@ public sealed class TaskListState : IDisposable
     public event Action? StateChanged;
 
     public IReadOnlyList<TaskItem> DisplayedTasks { get; private set; } = [];
+    public IReadOnlyList<TaskItem> DailyBudgetTasks { get; private set; } = [];
     public int TotalCount { get; private set; }
     public IReadOnlyList<Tag> AvailableTags { get; private set; } = [];
     public IReadOnlyList<ExternalCondition> AvailableConditions { get; private set; } = [];
@@ -140,6 +142,7 @@ public sealed class TaskListState : IDisposable
                 SelectedConditionIds,
                 OnlyFavorites);
             var allFiltered = TaskFilterEvaluator.ApplySort(tasks, SortType).ToList();
+            var customBudgetTasks = ResolveDailyBudgetTasks(sourceTasks);
 
             lock (_syncRoot)
             {
@@ -161,6 +164,7 @@ public sealed class TaskListState : IDisposable
                 DisplayedTasks = _showPagination
                     ? [.. allFiltered.Skip((CurrentPage - 1) * PageSize).Take(PageSize)]
                     : allFiltered;
+                DailyBudgetTasks = customBudgetTasks;
             }
 
             return;
@@ -198,6 +202,11 @@ public sealed class TaskListState : IDisposable
             result = taskRepo.GetPagedTasks(BuildPageQuery(pageToLoad));
         }
 
+        var budgetDay = GetBudgetDay();
+        var budgetTasks = budgetDay.HasValue
+            ? ResolveDailyBudgetTasks(taskRepo.GetTasksForDistribution(budgetDay.Value.Date, budgetDay.Value.Date))
+            : [];
+
         lock (_syncRoot)
         {
             if (_disposed) return;
@@ -211,6 +220,7 @@ public sealed class TaskListState : IDisposable
             TotalCount = totalCount;
             CurrentPage = pageToLoad;
             DisplayedTasks = result.Items;
+            DailyBudgetTasks = budgetTasks;
         }
     }
 
@@ -390,6 +400,23 @@ public sealed class TaskListState : IDisposable
             Page = page,
             PageSize = _showPagination ? PageSize : int.MaxValue
         };
+    }
+
+    private TodoDay? GetBudgetDay() =>
+        _defaultFilter?.Type switch
+        {
+            TaskListFilterType.Today => TodoDay.Today,
+            TaskListFilterType.Tomorrow => TodoDay.Today.Tomorrow,
+            _ => null
+        };
+
+    private List<TaskItem> ResolveDailyBudgetTasks(IEnumerable<TaskItem> tasks)
+    {
+        var budgetDay = GetBudgetDay();
+        if (!budgetDay.HasValue)
+            return [];
+
+        return [.. tasks.Where(t => DailyLimitHelper.CountsTowardDayLimit(t, budgetDay.Value))];
     }
 
     private static TaskListPreset MapPreset(TaskListFilterType? type) =>

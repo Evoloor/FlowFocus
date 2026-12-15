@@ -261,4 +261,176 @@ public class TaskCardUiTests : IntegrationTestBase
         cut.Find("button[aria-label='Удалить задачу']").Click();
         cut.FindAll(".ff-header-budget").Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task FfTaskListWorkspace_TodayBudgetPills_IncludeCompletedToday_AndExcludeOtherDaysAndIrrelevant()
+    {
+        var today = TodoDay.Today.ToDateTime();
+        var yesterday = TodoDay.Today.AddDays(-1).ToDateTime();
+
+        // 1. Активная на сегодня — учитывается
+        TaskRepo.Add(new TaskItemBuilder()
+            .WithId(561)
+            .WithTitle("Активная на сегодня")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithEstimatedMinutes(30)
+            .WithComplexity(10)
+            .WithStatus(TaskStatus.Planned)
+            .Build());
+
+        // 2. Выполненная сегодня (и запланированная на сегодня) — учитывается
+        TaskRepo.Add(new TaskItemBuilder()
+            .WithId(562)
+            .WithTitle("Выполненная сегодня по плану")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithCompletedDate(today)
+            .WithEstimatedMinutes(45)
+            .WithComplexity(20)
+            .WithStatus(TaskStatus.Completed)
+            .Build());
+
+        // 3. Выполненная сегодня (была запланирована на вчера) — учитывается в сегодняшнем лимите
+        TaskRepo.Add(new TaskItemBuilder()
+            .WithId(563)
+            .WithTitle("Выполненная сегодня из вчера")
+            .WithScheduledDate(yesterday, DateSource.Manual)
+            .WithCompletedDate(today)
+            .WithEstimatedMinutes(15)
+            .WithComplexity(5)
+            .WithStatus(TaskStatus.Completed)
+            .Build());
+
+        // 4. Ложный кейс: запланирована на сегодня, но выполнена вчера — НЕ должна учитываться сегодня
+        TaskRepo.Add(new TaskItemBuilder()
+            .WithId(564)
+            .WithTitle("Выполненная вчера")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithCompletedDate(yesterday)
+            .WithEstimatedMinutes(60)
+            .WithComplexity(30)
+            .WithStatus(TaskStatus.Completed)
+            .Build());
+
+        // 5. Ложный кейс: неактуальная на сегодня — НЕ должна учитываться
+        TaskRepo.Add(new TaskItemBuilder()
+            .WithId(565)
+            .WithTitle("Неактуальная на сегодня")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithEstimatedMinutes(20)
+            .WithComplexity(15)
+            .WithStatus(TaskStatus.Irrelevant)
+            .Build());
+
+        var settingsRepo = Substitute.For<ISettingsRepository>();
+        settingsRepo.GetUserSettings().Returns(new UserSettings { DailyTaskLimit = 10, DailyTimeLimit = 480, DailyComplexityLimit = 100 });
+
+        await using BunitContext listCtx = new();
+        listCtx.Services.AddPresentationLayer();
+        listCtx.Services.AddFlowFocusUi();
+        listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
+        listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
+        listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        listCtx.Services.AddSingleton<ISettingsRepository>(settingsRepo);
+        listCtx.Services.AddSingleton<INotificationService>(NotificationService);
+        listCtx.Services.AddSingleton<IPlannerService>(PlannerService);
+        listCtx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var cut = listCtx.Render<FfTaskListWorkspace>(parameters => parameters
+            .Add(p => p.DefaultFilter, new TaskListFilter { Type = TaskListFilterType.Today })
+            .Add(p => p.ContextDay, TodoDay.Today)
+            .Add(p => p.PageTitleText, "Сегодня")
+            .Add(p => p.ShowDailyBudget, true)
+            .Add(p => p.ShowFilters, false)
+            .Add(p => p.ShowQuickAdd, false));
+
+        var budgetText = cut.Find(".ff-header-budget").TextContent;
+        budgetText.Should().Contain("3 / 10");
+        budgetText.Should().Contain("1 ч 30 мин / 8 ч");
+        budgetText.Should().Contain("35 / 100");
+
+        // Завершаем единственную активную задачу (pending-completed): список видимых пуст, но лимиты остаются 3 / 10
+        cut.Find("button[aria-label='Отметить выполненной']").Click();
+        var budgetAfterComplete = cut.Find(".ff-header-budget").TextContent;
+        budgetAfterComplete.Should().Contain("3 / 10");
+        budgetAfterComplete.Should().Contain("1 ч 30 мин / 8 ч");
+        budgetAfterComplete.Should().Contain("35 / 100");
+    }
+
+    [Fact]
+    public async Task FfTaskListWorkspace_TodayBudgetPills_IgnoreSearchFilter_AndTomorrowExcludesCompletedToday()
+    {
+        var today = TodoDay.Today.ToDateTime();
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+
+        TaskRepo.Add(new TaskItemBuilder()
+            .WithId(571)
+            .WithTitle("Купить молоко")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithEstimatedMinutes(30)
+            .WithComplexity(10)
+            .WithStatus(TaskStatus.Planned)
+            .Build());
+
+        TaskRepo.Add(new TaskItemBuilder()
+            .WithId(572)
+            .WithTitle("Позвонить")
+            .WithScheduledDate(tomorrow, DateSource.Manual)
+            .WithCompletedDate(today)
+            .WithEstimatedMinutes(45)
+            .WithComplexity(20)
+            .WithStatus(TaskStatus.Completed)
+            .Build());
+
+        TaskRepo.Add(new TaskItemBuilder()
+            .WithId(573)
+            .WithTitle("План на завтра")
+            .WithScheduledDate(tomorrow, DateSource.Manual)
+            .WithEstimatedMinutes(25)
+            .WithComplexity(15)
+            .WithStatus(TaskStatus.Planned)
+            .Build());
+
+        var settingsRepo = Substitute.For<ISettingsRepository>();
+        settingsRepo.GetUserSettings().Returns(new UserSettings { DailyTaskLimit = 10, DailyTimeLimit = 480, DailyComplexityLimit = 100 });
+
+        await using BunitContext listCtx = new();
+        listCtx.Services.AddPresentationLayer();
+        listCtx.Services.AddFlowFocusUi();
+        listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
+        listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
+        listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        listCtx.Services.AddSingleton<ISettingsRepository>(settingsRepo);
+        listCtx.Services.AddSingleton<INotificationService>(NotificationService);
+        listCtx.Services.AddSingleton<IPlannerService>(PlannerService);
+        listCtx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        // На «Сегодня» поиск не должен искажать картину лимитов
+        var todayCut = listCtx.Render<FfTaskListWorkspace>(parameters => parameters
+            .Add(p => p.DefaultFilter, new TaskListFilter { Type = TaskListFilterType.Today })
+            .Add(p => p.ContextDay, TodoDay.Today)
+            .Add(p => p.PageTitleText, "Сегодня")
+            .Add(p => p.ShowDailyBudget, true)
+            .Add(p => p.ShowFilters, false)
+            .Add(p => p.ShowQuickAdd, false));
+
+        todayCut.Find("input[aria-label='Поиск задач']").Input("несуществующий запрос");
+        var todayBudget = todayCut.Find(".ff-header-budget").TextContent;
+        todayBudget.Should().Contain("2 / 10");
+        todayBudget.Should().Contain("1 ч 15 мин / 8 ч");
+        todayBudget.Should().Contain("30 / 100");
+
+        // На «Завтра» досрочно выполненная сегодня задача не должна занимать завтрашний лимит
+        var tomorrowCut = listCtx.Render<FfTaskListWorkspace>(parameters => parameters
+            .Add(p => p.DefaultFilter, new TaskListFilter { Type = TaskListFilterType.Tomorrow })
+            .Add(p => p.ContextDay, TodoDay.Today.Tomorrow)
+            .Add(p => p.PageTitleText, "Завтра")
+            .Add(p => p.ShowDailyBudget, true)
+            .Add(p => p.ShowFilters, false)
+            .Add(p => p.ShowQuickAdd, false));
+
+        var tomorrowBudget = tomorrowCut.Find(".ff-header-budget").TextContent;
+        tomorrowBudget.Should().Contain("1 / 10");
+        tomorrowBudget.Should().Contain("25 мин / 8 ч");
+        tomorrowBudget.Should().Contain("15 / 100");
+    }
 }

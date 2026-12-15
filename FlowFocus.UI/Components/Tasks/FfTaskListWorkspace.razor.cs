@@ -56,6 +56,21 @@ public partial class FfTaskListWorkspace : IDisposable
             .Where(t => showCompletedInView || !Coordinator.IsPendingCompleted(t.Id))];
     }
 
+    private List<TaskItem> GetDailyBudgetTasks(List<TaskItem> visibleTasks)
+    {
+        if (DefaultFilter?.Type is not (TaskListFilterType.Today or TaskListFilterType.Tomorrow))
+        {
+            return visibleTasks;
+        }
+
+        var isToday = (ContextDay ?? (DefaultFilter?.Type == TaskListFilterType.Today ? TodoDay.Today : null))
+            ?.IsSameDay(TodoDay.Today.Date) == true;
+
+        return [.. _state.DailyBudgetTasks
+            .Where(t => !Coordinator.IsPendingHidden(t.Id))
+            .Where(t => isToday || !Coordinator.IsPendingCompleted(t.Id))];
+    }
+
     private async Task GoToPageAsync(int page)
     {
         _state.SetPage(page);
