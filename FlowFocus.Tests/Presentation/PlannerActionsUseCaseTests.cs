@@ -100,4 +100,20 @@ public class PlannerActionsUseCaseTests
         _scopeFactory.Received(1).CreateScope();
         _scope.Received(1).Dispose();
     }
+
+    [Fact]
+    public async Task RecalculateAllAsync_WithClearDayFreeze_CallsClearOverload_AndFreezeHelpersDelegateToPlanner()
+    {
+        UserSettings settings = new();
+        _settingsRepo.GetUserSettings().Returns(settings);
+        _plannerService.IsDayFrozen(Arg.Any<TodoDay>()).Returns(true);
+
+        _sut.IsTodayFrozen().Should().BeTrue();
+        _sut.SetTodayFrozen(false);
+        _plannerService.Received(1).SetDayFrozen(TodoDay.Today, false, settings);
+
+        var result = await _sut.RecalculateAllAsync(autoDistributeEnabled: true, clearDayFreeze: true);
+        result.Status.Should().Be(RecalculationStatus.Success);
+        _plannerService.Received(1).RecalculateAll(settings, clearDayFreeze: true);
+    }
 }

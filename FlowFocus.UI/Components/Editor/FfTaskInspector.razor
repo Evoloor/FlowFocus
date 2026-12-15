@@ -1,6 +1,7 @@
 @namespace FlowFocus.UI.Components.Editor
 @inject IServiceProvider Services
 @inject LabelInputUseCase LabelUseCase
+@inject TaskActionsUseCase TaskActions
 @inject FfWorkspaceCoordinator Coordinator
 @inject FfToastService ToastService
 
@@ -55,6 +56,21 @@
                                   ClearText="Автоматически"
                                   AriaLabel="Дата назначения"
                                   FullWidth="true" />
+                    @if (_editor.IsEdit && _editor.Task.IsSnoozedToday && _editor.Task.SnoozedUntilDate.HasValue)
+                    {
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px;">
+                            <span class="ff-badge ff-badge--snoozed">
+                                <FfIcon Name="FfIconName.Clock" Size="12" />
+                                <span>Отложено до @_editor.Task.SnoozedUntilDate.Value.ToString("dd.MM.yyyy")</span>
+                            </span>
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.RotateCcw"
+                                      OnClick="_editor.ClearSnooze">
+                                Снять отсрочку
+                            </FfButton>
+                        </div>
+                    }
                 </div>
 
                 <div class="ff-field">
@@ -209,7 +225,31 @@
             </div>
         }
 
-        @if (_pendingConfirmations.Count > 0)
+        @if (_confirmingDelete)
+        {
+            <div class="ff-inline-confirm" data-testid="inspector-delete-confirm">
+                <div style="font-weight: 600; font-size: var(--ff-text-sm);">
+                    Удалить задачу «@_editor.Task.Title»?
+                </div>
+                <div style="font-size: var(--ff-text-xs); color: var(--ff-text-secondary);">
+                    Это действие нельзя отменить. Все подзадачи и связи этой задачи будут удалены.
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              OnClick="() => _confirmingDelete = false">
+                        Отмена
+                    </FfButton>
+                    <FfButton Variant="FfButtonVariant.Danger"
+                              Size="FfButtonSize.Sm"
+                              Icon="FfIconName.Trash"
+                              OnClick="ConfirmDelete">
+                        Удалить
+                    </FfButton>
+                </div>
+            </div>
+        }
+        else if (_pendingConfirmations.Count > 0)
         {
             <div class="ff-inline-confirm" data-testid="inspector-inline-confirm">
                 <div style="font-weight: 600; font-size: var(--ff-text-sm);">
@@ -238,14 +278,28 @@
         else
         {
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-                <FfButton Variant="FfButtonVariant.Ghost" OnClick="HandleClose">
-                    Отмена
-                </FfButton>
-                <FfButton Variant="FfButtonVariant.Primary"
-                          Icon="FfIconName.Check"
-                          OnClick="TrySave">
-                    @(_editor.IsEdit ? "Сохранить изменения" : "Создать задачу")
-                </FfButton>
+                <div>
+                    @if (_editor.IsEdit)
+                    {
+                        <FfButton Variant="FfButtonVariant.Ghost"
+                                  Icon="FfIconName.Trash"
+                                  AriaLabel="Удалить задачу"
+                                  OnClick="() => _confirmingDelete = true">
+                            Удалить
+                        </FfButton>
+                    }
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <FfButton Variant="FfButtonVariant.Ghost" OnClick="HandleClose">
+                        Отмена
+                    </FfButton>
+                    <FfButton Variant="FfButtonVariant.Primary"
+                              Icon="FfIconName.Check"
+                              OnClick="TrySave">
+                        @(_editor.IsEdit ? "Сохранить изменения" : "Создать задачу")
+                    </FfButton>
+                </div>
             </div>
         }
     </Footer>
@@ -255,6 +309,7 @@
     private TaskEditorState _editor = default!;
     private List<string> _errors = [];
     private List<TaskSaveConfirmation> _pendingConfirmations = [];
+    private bool _confirmingDelete;
 
     protected override void OnInitialized()
     {
@@ -366,6 +421,24 @@
 
     private void HandleClose()
     {
+        Coordinator.CloseOverlay();
+    }
+
+    private void ConfirmDelete()
+    {
+        var taskId = _editor.Task.Id;
+        var res = TaskActions.DeleteTask(taskId);
+        ToastService.ShowSuccess("Задача удалена");
+        if (res.UnblockedTasks.Count > 0)
+        {
+            ToastService.ShowActionable(
+                $"Разблокировано задач: {res.UnblockedTasks.Count}",
+                FfToastSeverity.Success,
+                "Настроить",
+                () => Coordinator.OpenUnblockedPanel(res.UnblockedTasks),
+                "Пропустить",
+                () => { });
+        }
         Coordinator.CloseOverlay();
     }
 

@@ -45,7 +45,22 @@ public sealed class PlannerActionsUseCase(
         settingsRepo.UpdateSettings(settings);
     }
 
-    public async Task<RecalculationResult> RecalculateAllAsync(bool autoDistributeEnabled)
+    public bool IsTodayFrozen()
+    {
+        using var scope = scopeFactory.CreateScope();
+        var plannerService = scope.ServiceProvider.GetRequiredService<IPlannerService>();
+        return plannerService.IsDayFrozen(TodoDay.Today);
+    }
+
+    public void SetTodayFrozen(bool isFrozen)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var plannerService = scope.ServiceProvider.GetRequiredService<IPlannerService>();
+        var settings = settingsRepo.GetUserSettings();
+        plannerService.SetDayFrozen(TodoDay.Today, isFrozen, settings);
+    }
+
+    public async Task<RecalculationResult> RecalculateAllAsync(bool autoDistributeEnabled, bool clearDayFreeze = false)
     {
         try
         {
@@ -62,7 +77,14 @@ public sealed class PlannerActionsUseCase(
             {
                 using var scope = scopeFactory.CreateScope();
                 var plannerService = scope.ServiceProvider.GetRequiredService<IPlannerService>();
-                plannerService.RecalculateAll(settings);
+                if (clearDayFreeze)
+                {
+                    plannerService.RecalculateAll(settings, clearDayFreeze: true);
+                }
+                else
+                {
+                    plannerService.RecalculateAll(settings);
+                }
             });
 
             return new RecalculationResult(RecalculationStatus.Success);

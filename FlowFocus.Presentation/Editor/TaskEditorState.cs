@@ -123,6 +123,16 @@ public sealed class TaskEditorState(
         Task.DateSource = value.HasValue
             ? DateSource.Manual
             : (Task.IsRecurring ? DateSource.AutoFixed : DateSource.AutoFlexible);
+        if (value.HasValue)
+        {
+            ClearSnooze();
+        }
+    }
+
+    public void ClearSnooze()
+    {
+        Task.SnoozedUntilDate = null;
+        Task.IsSnoozeActive = false;
     }
 
     public void SetRecurring(bool isRecurring)

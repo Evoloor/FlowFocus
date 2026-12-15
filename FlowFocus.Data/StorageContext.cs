@@ -16,6 +16,7 @@ public class StorageContext : DbContext
     public DbSet<RecurringRelationRule> RecurringRelationRules { get; set; } = null!;
     public DbSet<PriorityEscalation> PriorityEscalations { get; set; } = null!;
     public DbSet<UserSettings> Settings { get; set; } = null!;
+    public DbSet<DayPlanState> DayPlanStates { get; set; } = null!;
 
     public StorageContext()
     {
@@ -56,6 +57,11 @@ public class StorageContext : DbContext
                 if (entry.Entity.Status != Core.Enums.TaskStatus.Completed)
                 {
                     entry.Entity.CompletedDate = null;
+                }
+
+                if (entry.Entity.IsInactive)
+                {
+                    entry.Entity.IsSnoozeActive = false;
                 }
 
                 if (entry.Entity.RecurrenceType == Core.Enums.RecurrenceType.EveryN && (entry.Entity.RecurrenceInterval == null || entry.Entity.RecurrenceInterval <= 0))
@@ -220,6 +226,13 @@ public class StorageContext : DbContext
         modelBuilder.Entity<UserSettings>(entity =>
         {
             entity.HasKey(e => e.Id);
+        });
+
+        // DayPlanState
+        modelBuilder.Entity<DayPlanState>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.TodoDayDate).IsUnique();
         });
 
         // Seed default priorities

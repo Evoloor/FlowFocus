@@ -61,16 +61,26 @@ public class UiAndUxEngineTests : IntegrationTestBase
     }
 
     /// <summary>
-    /// Verifies that RequiresDisplacement returns true when current scheduled minutes equals daily limit.
+    /// Verifies that SelectIdealProcrastinationTask excludes snoozed tasks even with highest interest.
     /// </summary>
     [Fact]
-    public void DisplacementNeeded_WhenDailyLimitFull()
+    public void SelectIdealTask_ExcludesSnoozedTasks()
     {
-        // Act
-        var requiresDisplacement = ProcrastinationEngine.RequiresDisplacement(currentScheduledMinutes: 180, dailyTimeLimit: 180);
+        var snoozed = new TaskItemBuilder()
+            .WithId(10)
+            .WithInterest(10)
+            .WithSnooze(TodoDay.Today.Tomorrow.ToDateTime(), isActive: true)
+            .Build();
+        var available = new TaskItemBuilder()
+            .WithId(11)
+            .WithInterest(8)
+            .WithPriority(PriorityLevelBuilder.Medium)
+            .Build();
 
-        // Assert
-        requiresDisplacement.Should().BeTrue();
+        var ideal = ProcrastinationEngine.SelectIdealProcrastinationTask([snoozed, available]);
+
+        ideal.Should().NotBeNull();
+        ideal!.Id.Should().Be(11);
     }
 
     /// <summary>

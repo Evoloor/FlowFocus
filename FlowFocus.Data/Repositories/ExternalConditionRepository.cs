@@ -74,6 +74,64 @@ public class ExternalConditionRepository(
             .ToDictionary(x => x.Key, x => x.Count);
     }
 
+    public List<TaskItem> GetTasksUnblockedByConditionToggle(int conditionId, bool newIsActive)
+    {
+        var candidates = Context.Tasks
+            .AsNoTracking()
+            .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
+            .Include(t => t.InverseRelations).ThenInclude(r => r.SourceTask)
+            .Where(t => t.Status == Core.Enums.TaskStatus.Blocked
+                        && t.Conditions.Any(tc => tc.ConditionId == conditionId))
+            .ToList();
+
+        return
+        [
+            .. candidates.Where(t =>
+            {
+                var allConditionsSatisfied = t.Conditions.All(tc =>
+                {
+                    var effectiveActive = tc.ConditionId == conditionId
+                        ? newIsActive
+                        : tc.Condition?.IsActive ?? false;
+                    return effectiveActive == tc.RequireActive;
+                });
+
+                var hasActiveBlocker = t.InverseRelations.Any(r =>
+                    r.Type == Core.Enums.RelationType.Blocks
+                    && r.SourceTask is { IsActive: true });
+
+                return allConditionsSatisfied && !hasActiveBlocker;
+            })
+        ];
+    }
+
+    public List<TaskItem> GetTasksUnblockedByConditionDelete(int conditionId)
+    {
+        var candidates = Context.Tasks
+            .AsNoTracking()
+            .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
+            .Include(t => t.InverseRelations).ThenInclude(r => r.SourceTask)
+            .Where(t => t.Status == Core.Enums.TaskStatus.Blocked
+                        && t.Conditions.Any(tc => tc.ConditionId == conditionId))
+            .ToList();
+
+        return
+        [
+            .. candidates.Where(t =>
+            {
+                var remainingSatisfied = t.Conditions
+                    .Where(tc => tc.ConditionId != conditionId)
+                    .All(tc => (tc.Condition?.IsActive ?? false) == tc.RequireActive);
+
+                var hasActiveBlocker = t.InverseRelations.Any(r =>
+                    r.Type == Core.Enums.RelationType.Blocks
+                    && r.SourceTask is { IsActive: true });
+
+                return remainingSatisfied && !hasActiveBlocker;
+            })
+        ];
+    }
+
     public void ToggleConditionActive(int conditionId, bool isActive)
     {
         var condition = Context.ExternalConditions.Find(conditionId);

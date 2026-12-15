@@ -19,6 +19,7 @@ public abstract class IntegrationTestBase : IDisposable
     protected TagRepository TagRepo { get; }
     protected ExternalConditionRepository ConditionRepo { get; }
     protected SettingsRepository SettingsRepo { get; }
+    protected DayPlanRepository DayPlanRepo { get; }
     protected PlannerService PlannerService { get; }
 
     protected IntegrationTestBase()
@@ -30,7 +31,8 @@ public abstract class IntegrationTestBase : IDisposable
         TagRepo = new(Context, NotificationService);
         ConditionRepo = new(Context, NotificationService);
         SettingsRepo = new(Context, NotificationService);
-        PlannerService = new(TaskRepo);
+        DayPlanRepo = new(Context, NotificationService);
+        PlannerService = new(TaskRepo, DayPlanRepo, SettingsRepo);
     }
 
     public void Dispose()

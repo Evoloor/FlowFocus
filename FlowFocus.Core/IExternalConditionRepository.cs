@@ -19,6 +19,12 @@ public interface IExternalConditionRepository : IRepository<ExternalCondition>
     /// <summary>Получить самые популярные условия</summary>
     List<ExternalCondition> GetPopularConditions(int count);
 
+    /// <summary>Определить задачи, которые разблокируются при переключении указанного условия</summary>
+    List<TaskItem> GetTasksUnblockedByConditionToggle(int conditionId, bool newIsActive);
+
+    /// <summary>Определить задачи, которые разблокируются при удалении указанного условия</summary>
+    List<TaskItem> GetTasksUnblockedByConditionDelete(int conditionId);
+
     /// <summary>Переключить флаг активности условия</summary>
     void ToggleConditionActive(int conditionId, bool isActive);
 

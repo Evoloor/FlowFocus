@@ -43,7 +43,7 @@
                             }
                         </div>
 
-                        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
                             <FfButton Variant="FfButtonVariant.Primary"
                                       Size="FfButtonSize.Sm"
                                       Icon="FfIconName.Pencil"
@@ -57,12 +57,12 @@
                                       OnClick="() => CompleteTask(task)">
                                 Выполнена
                             </FfButton>
-                            <FfButton Variant="FfButtonVariant.Ghost"
-                                      Size="FfButtonSize.Sm"
-                                      Icon="FfIconName.Archive"
-                                      OnClick="() => MarkIrrelevant(task)">
-                                Неактуальна
-                            </FfButton>
+                            <FlowFocus.UI.Components.TaskCard.FfSnoozePopover Task="task"
+                                                                             AlignLeft="true"
+                                                                             OnSnooze="d => SnoozeTask(task, d)"
+                                                                             OnUnsnooze="() => UnsnoozeTask(task)"
+                                                                             OnMoveToDate="d => MoveTaskToDate(task, d)"
+                                                                             OnMarkIrrelevant="() => MarkIrrelevant(task)" />
                         </div>
                     </div>
                 }
@@ -71,11 +71,7 @@
     </ChildContent>
 
     <Footer>
-        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
-            <FfButton Variant="FfButtonVariant.Ghost" OnClick="() => Coordinator.SnoozeOverdue()">
-                Напомнить позже
-            </FfButton>
-
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px;">
             <FfButton Variant="FfButtonVariant.Primary"
                       Icon="FfIconName.RefreshCw"
                       Disabled="@(_tasks.Count == 0)"
@@ -86,8 +82,23 @@
     </Footer>
 </FfDrawer>
 
+<FfBlockerSnoozeConflictDialog BlockerTask="_pendingBlockerSnooze?.Task"
+                               UntilDate="@(_pendingBlockerSnooze?.UntilDate ?? DateTime.Today)"
+                               Conflicts="_pendingBlockerSnooze?.Conflicts ?? []"
+                               IsManualMove="_pendingBlockerSnooze?.IsManualMove ?? false"
+                               OnCascade="() => ResolveBlockerSnooze(cascade: true)"
+                               OnBlockerOnly="() => ResolveBlockerSnooze(cascade: false)"
+                               OnCancel="() => _pendingBlockerSnooze = null" />
+
 @code {
     private List<TaskItem> _tasks = [];
+    private PendingBlockerSnooze? _pendingBlockerSnooze;
+
+    private sealed record PendingBlockerSnooze(
+        TaskItem Task,
+        DateTime UntilDate,
+        IReadOnlyList<TaskItem> Conflicts,
+        bool IsManualMove = false);
 
     protected override void OnInitialized()
     {
@@ -121,10 +132,127 @@
         Reload();
     }
 
+    private void SnoozeTask(TaskItem task, DateTime untilDate)
+    {
+        var conflicts = TaskActions.GetBlockerSnoozeConflicts(task.Id, untilDate);
+        if (conflicts.Count > 0)
+        {
+            _pendingBlockerSnooze = new PendingBlockerSnooze(task, untilDate, conflicts);
+            return;
+        }
+
+        ExecuteSnooze(task, untilDate, cascade: false);
+    }
+
+    private void ResolveBlockerSnooze(bool cascade)
+    {
+        var pending = _pendingBlockerSnooze;
+        _pendingBlockerSnooze = null;
+        if (pending is null) return;
+
+        if (pending.IsManualMove)
+        {
+            ExecuteMoveTaskToDate(pending.Task, pending.UntilDate, cascade);
+        }
+        else
+        {
+            ExecuteSnooze(pending.Task, pending.UntilDate, cascade);
+        }
+    }
+
+    private void ExecuteSnooze(TaskItem task, DateTime untilDate, bool cascade)
+    {
+        var snapshot = TaskActions.SnoozeTask(task.Id, untilDate, cascade);
+        if (snapshot is not null)
+        {
+            ToastService.ShowUndoable(
+                $"Отложено до {untilDate:dd.MM}",
+                FfToastSeverity.Info,
+                onUndo: () =>
+                {
+                    TaskActions.UndoTaskChange(snapshot);
+                    Reload();
+                });
+        }
+        Reload();
+    }
+
+    private void UnsnoozeTask(TaskItem task)
+    {
+        var snapshot = TaskActions.UnsnoozeTask(task.Id);
+        if (snapshot is not null)
+        {
+            ToastService.ShowUndoable(
+                "Отсрочка снята",
+                FfToastSeverity.Info,
+                onUndo: () =>
+                {
+                    TaskActions.UndoTaskChange(snapshot);
+                    Reload();
+                });
+        }
+        Reload();
+    }
+
+    private void MoveTaskToDate(TaskItem task, DateTime targetDate)
+    {
+        var conflicts = TaskActions.GetBlockerSnoozeConflicts(task.Id, targetDate);
+        if (conflicts.Count > 0)
+        {
+            _pendingBlockerSnooze = new PendingBlockerSnooze(task, targetDate, conflicts, IsManualMove: true);
+            return;
+        }
+
+        ExecuteMoveTaskToDate(task, targetDate, cascade: false);
+    }
+
+    private void ExecuteMoveTaskToDate(TaskItem task, DateTime targetDate, bool cascade)
+    {
+        var snapshot = TaskActions.MoveTaskToDate(task.Id, targetDate, cascade);
+        if (snapshot is not null)
+        {
+            ToastService.ShowUndoable(
+                $"Перенесено на {targetDate:dd.MM}",
+                FfToastSeverity.Info,
+                onUndo: () =>
+                {
+                    TaskActions.UndoTaskChange(snapshot);
+                    Reload();
+                });
+        }
+        Reload();
+    }
+
     private void MarkIrrelevant(TaskItem task)
     {
-        TaskActions.MarkIrrelevant(task.Id);
-        ToastService.ShowInfo("Задача отмечена как неактуальная");
+        var snapshot = TaskActions.CaptureUndoSnapshot(task.Id);
+        var result = TaskActions.MarkIrrelevant(task.Id);
+        if (result.UnblockedTasks.Count > 0)
+        {
+            ToastService.ShowActionable(
+                $"Разблокировано задач: {result.UnblockedTasks.Count}",
+                FfToastSeverity.Success,
+                "Настроить",
+                () => Coordinator.OpenUnblockedPanel(result.UnblockedTasks));
+        }
+        else if (task.IsRecurring)
+        {
+            ToastService.ShowUndoable(
+                "Цикл пропущен",
+                FfToastSeverity.Info,
+                onUndo: () => TaskActions.RestoreFromIrrelevant(task.Id));
+        }
+        else if (snapshot is not null)
+        {
+            ToastService.ShowUndoable(
+                "Задача отмечена как неактуальная",
+                FfToastSeverity.Info,
+                onUndo: () => TaskActions.UndoTaskChange(snapshot));
+        }
+        else
+        {
+            ToastService.ShowInfo("Задача отмечена как неактуальная");
+        }
         Reload();
     }
 

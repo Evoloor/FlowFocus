@@ -96,7 +96,7 @@ public class TaskRepositoryTests : IntegrationTestBase
     }
 
     [Fact]
-    public void MarkIrrelevant_EnsuresCompletedDateIsNull()
+    public void MarkIrrelevant_IgnoresCompletedTask_AndUpdateTaskStatusToIrrelevantClearsCompletedDate()
     {
         // Arrange: завершённая задача с заполненной CompletedDate
         var task = new TaskItemBuilder()
@@ -111,8 +111,12 @@ public class TaskRepositoryTests : IntegrationTestBase
         completed!.Status.Should().Be(TaskStatus.Completed);
         completed.CompletedDate.Should().NotBeNull();
 
-        // Act: помечаем неактуальной
+        // Act 1: по RULE-IRRELEVANT-RESTORE выполненную задачу нельзя перевести в неактуальные через MarkIrrelevant
         TaskRepo.MarkIrrelevant(task.Id);
+        TaskRepo.GetById(task.Id)!.Status.Should().Be(TaskStatus.Completed);
+
+        // Act 2: принудительный перевод статуса через UpdateTaskStatus сбрасывает CompletedDate в null
+        TaskRepo.UpdateTaskStatus(task.Id, TaskStatus.Irrelevant);
 
         // Assert
         var irrelevant = TaskRepo.GetById(task.Id);

@@ -1,0 +1,66 @@
+@namespace FlowFocus.UI.Components.Workflows
+
+@if (BlockerTask is not null && Conflicts.Count > 0)
+{
+    <div class="ff-dialog-backdrop"
+         role="presentation"
+         @onclick="() => OnCancel.InvokeAsync()">
+        <div class="ff-dialog"
+             style="width: min(500px, 100%);"
+             role="alertdialog"
+             aria-modal="true"
+             aria-label="Срок зависимых задач"
+             @onclick:stopPropagation="true">
+            <div style="display: flex; align-items: flex-start; gap: 12px;">
+                <span style="color: var(--ff-status-overdue); margin-top: 2px;">
+                    <FfIcon Name="FfIconName.AlertTriangle" Size="20" />
+                </span>
+                <div style="min-width: 0; flex: 1;">
+                    <h2 class="ff-dialog__title">Зависимые задачи имеют более ранний срок</h2>
+                    <p style="margin: 6px 0 0; font-size: var(--ff-text-sm); color: var(--ff-text-secondary);">
+                        Блокер «@BlockerTask.Title» @(IsManualMove ? "переносится на" : "откладывается до") @UntilDate.ToString("dd.MM.yyyy"). Следующие задачи запланированы раньше этой даты:
+                    </p>
+                </div>
+            </div>
+
+            <ul class="ff-inline-confirm__list" style="margin: 0; max-height: 180px; overflow-y: auto;">
+                @foreach (var target in Conflicts)
+                {
+                    <li>
+                        <strong>@target.Title</strong> — @(target.ScheduledDate?.ToString("dd.MM.yyyy") ?? "—")
+                    </li>
+                }
+            </ul>
+
+            <div class="ff-dialog__actions" style="flex-wrap: wrap;">
+                <FfButton Variant="FfButtonVariant.Ghost" OnClick="() => OnCancel.InvokeAsync()">
+                    Отмена
+                </FfButton>
+                <FfButton Variant="FfButtonVariant.Secondary" OnClick="() => OnBlockerOnly.InvokeAsync()">
+                    @(IsManualMove ? "Перенести только блокер" : "Отложить только блокер")
+                </FfButton>
+                <FfButton Variant="FfButtonVariant.Primary" OnClick="() => OnCascade.InvokeAsync()">
+                    @{
+                        var tomorrowDt = TodoDay.Today.Tomorrow.ToDateTime();
+                        var cascadeDt = UntilDate.Date < tomorrowDt ? tomorrowDt : UntilDate;
+                    }
+                    @(IsManualMove
+                        ? (cascadeDt.Date != UntilDate.Date
+                            ? $"Перенести блокер и отложить их до {cascadeDt:dd.MM}"
+                            : "Перенести блокер и отложить их")
+                        : "Отложить и их тоже")
+                </FfButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public TaskItem? BlockerTask { get; set; }
+    [Parameter] public DateTime UntilDate { get; set; }
+    [Parameter] public IReadOnlyList<TaskItem> Conflicts { get; set; } = [];
+    [Parameter] public bool IsManualMove { get; set; }
+    [Parameter] public EventCallback OnCascade { get; set; }
+    [Parameter] public EventCallback OnBlockerOnly { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+}

@@ -257,10 +257,23 @@
     private async Task HandleRecalculateAsync()
     {
         if (_isRecalculating) return;
+
+        var clearFreeze = false;
+        if (PlannerActions.IsTodayFrozen())
+        {
+            var confirmed = await Coordinator.RequestConfirmAsync(
+                "Снять фиксацию сегодняшнего дня?",
+                "План на сегодня зафиксирован. Ручной пересчёт снимет фиксацию и перераспределит задачи. Продолжить?",
+                confirmLabel: "Пересчитать",
+                cancelLabel: "Отмена");
+            if (!confirmed) return;
+            clearFreeze = true;
+        }
+
         _isRecalculating = true;
         try
         {
-            var result = await PlannerActions.RecalculateAllAsync(_autoDistributeEnabled);
+            var result = await PlannerActions.RecalculateAllAsync(_autoDistributeEnabled, clearFreeze);
             switch (result.Status)
             {
                 case RecalculationStatus.Success:

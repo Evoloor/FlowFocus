@@ -79,72 +79,35 @@
                     }
                 </div>
             </div>
-
-            @if (_displaceCandidate is not null)
-            {
-                var candTitle = hideTitles && _displaceCandidate.HideUnderSpoiler
-                    ? PrivacyHelper.MaskText(_displaceCandidate.Title)
-                    : _displaceCandidate.Title;
-
-                <div class="ff-inline-confirm" data-testid="procrastination-displace-choice">
-                    <div style="font-size: var(--ff-text-sm); font-weight: 600;">
-                        Дневной лимит на сегодня заполнен
-                    </div>
-                    <div style="font-size: var(--ff-text-xs); color: var(--ff-text-secondary);">
-                        Можно вытеснить наименее приоритетную задачу «@candTitle» в авто-план или добавить сверх лимита.
-                    </div>
-                    <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;">
-                        <FfButton Variant="FfButtonVariant.Ghost"
-                                  Size="FfButtonSize.Sm"
-                                  OnClick="() => _displaceCandidate = null">
-                            Назад
-                        </FfButton>
-                        <FfButton Variant="FfButtonVariant.Secondary"
-                                  Size="FfButtonSize.Sm"
-                                  OnClick="AddOverLimit">
-                            Добавить сверх лимита
-                        </FfButton>
-                        <FfButton Variant="FfButtonVariant.Primary"
-                                  Size="FfButtonSize.Sm"
-                                  OnClick="DisplaceAndAdd">
-                            Вытеснить «@candTitle»
-                        </FfButton>
-                    </div>
-                </div>
-            }
         }
 
-        @if (_displaceCandidate is null)
-        {
-            <div class="ff-dialog__actions" style="justify-content: space-between;">
-                <FfButton Variant="FfButtonVariant.Outline"
-                          Icon="FfIconName.RotateCcw"
-                          OnClick="LoadNext">
-                    Другая задача
+        <div class="ff-dialog__actions" style="justify-content: space-between;">
+            <FfButton Variant="FfButtonVariant.Outline"
+                      Icon="FfIconName.RotateCcw"
+                      OnClick="LoadNext">
+                Другая задача
+            </FfButton>
+
+            <div style="display: flex; gap: 8px;">
+                <FfButton Variant="FfButtonVariant.Ghost" OnClick="() => Coordinator.CloseOverlay()">
+                    Закрыть
                 </FfButton>
-
-                <div style="display: flex; gap: 8px;">
-                    <FfButton Variant="FfButtonVariant.Ghost" OnClick="() => Coordinator.CloseOverlay()">
-                        Закрыть
+                @if (_currentTask is not null)
+                {
+                    <FfButton Variant="FfButtonVariant.Primary"
+                              Icon="FfIconName.Check"
+                              OnClick="AddToToday">
+                        Взять в сегодняшние планы
                     </FfButton>
-                    @if (_currentTask is not null)
-                    {
-                        <FfButton Variant="FfButtonVariant.Primary"
-                                  Icon="FfIconName.Check"
-                                  OnClick="TryAddToToday">
-                            Взять в сегодняшние планы
-                        </FfButton>
-                    }
-                </div>
+                }
             </div>
-        }
+        </div>
     </div>
 </div>
 
 @code {
     private readonly List<int> _excludedIds = [];
     private TaskItem? _currentTask;
-    private TaskItem? _displaceCandidate;
 
     protected override void OnInitialized()
     {
@@ -153,7 +116,6 @@
 
     private void LoadNext()
     {
-        _displaceCandidate = null;
         if (_currentTask is not null && !_excludedIds.Contains(_currentTask.Id))
         {
             _excludedIds.Add(_currentTask.Id);
@@ -162,38 +124,10 @@
         _currentTask = ProcrastinationUseCase.GetNextTask(_excludedIds);
     }
 
-    private void TryAddToToday()
+    private void AddToToday()
     {
         if (_currentTask is null) return;
-
-        var check = ProcrastinationUseCase.CheckAddToToday(_currentTask);
-        if (!check.CanAdd)
-        {
-            ToastService.ShowWarning("Не удалось проверить настройки лимитов дня");
-            return;
-        }
-
-        if (!check.HasSpace && check.DisplaceCandidate is not null)
-        {
-            _displaceCandidate = check.DisplaceCandidate;
-            return;
-        }
-
-        AddOverLimit();
-    }
-
-    private void DisplaceAndAdd()
-    {
-        if (_currentTask is null || _displaceCandidate is null) return;
-        ProcrastinationUseCase.AddToToday(_currentTask, _displaceCandidate);
-        ToastService.ShowSuccess($"Задача «{_currentTask.Title}» добавлена на сегодня");
-        Coordinator.CloseOverlay();
-    }
-
-    private void AddOverLimit()
-    {
-        if (_currentTask is null) return;
-        ProcrastinationUseCase.AddToToday(_currentTask, taskToDisplace: null);
+        ProcrastinationUseCase.AddToToday(_currentTask);
         ToastService.ShowSuccess($"Задача «{_currentTask.Title}» добавлена на сегодня");
         Coordinator.CloseOverlay();
     }
