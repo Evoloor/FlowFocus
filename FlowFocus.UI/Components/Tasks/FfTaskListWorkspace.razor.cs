@@ -3,6 +3,7 @@ using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Presentation.Models;
 using FlowFocus.Presentation.State;
+using FlowFocus.Presentation.UseCases;
 using FlowFocus.UI.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
@@ -30,6 +31,15 @@ public partial class FfTaskListWorkspace : IDisposable
     private bool _initialized;
     private volatile bool _disposed;
     private readonly Dictionary<int, Guid> _pendingCompleteToasts = [];
+    private PendingBlockerSnooze? _pendingBlockerSnooze;
+
+    private sealed record PendingBlockerSnooze(
+        TaskItem Task,
+        DateTime UntilDate,
+        IReadOnlyList<TaskItem> Conflicts,
+        bool IsManualMove = false);
+
+    private bool IsTodayWorkspace => DefaultFilter?.Type == TaskListFilterType.Today;
 
     protected override void OnInitialized()
     {
@@ -175,8 +185,14 @@ public partial class FfTaskListWorkspace : IDisposable
             onCommit: () =>
             {
                 _pendingCompleteToasts.Remove(taskId);
-                Coordinator.ClearPendingCompleted(taskId);
-                TaskActions.CompleteTask(taskId);
+                try
+                {
+                    TaskActions.CompleteTask(taskId);
+                }
+                finally
+                {
+                    Coordinator.ClearPendingCompleted(taskId);
+                }
             });
         _pendingCompleteToasts[taskId] = toastId;
     }
@@ -192,46 +208,198 @@ public partial class FfTaskListWorkspace : IDisposable
         TaskActions.ToggleSubtaskStatus(subtask, targetCompleted);
     }
 
-    private Task HandleMakeIrrelevantAsync(TaskItem task)
+    private void ToggleTodayFrozen(bool freeze)
     {
-        var taskId = task.Id;
-        Coordinator.MarkPendingHidden(taskId);
-        ToastService.ShowUndoable(
-            "Задача отмечена как неактуальная",
-            FfToastSeverity.Info,
-            onUndo: () => Coordinator.ClearPendingHidden(taskId),
-            onCommit: () =>
-            {
-                Coordinator.ClearPendingHidden(taskId);
-                TaskActions.MarkIrrelevant(taskId);
-            });
-        return Task.CompletedTask;
+        PlannerActions.SetTodayFrozen(freeze);
+        ToastService.ShowInfo(freeze
+            ? "План на сегодня зафиксирован от авто-добора"
+            : "Фиксация дня снята, план актуализирован");
     }
 
-    private void HandleRestore(TaskItem task)
+    private void HandleSnooze((TaskItem Task, DateTime UntilDate) args)
     {
-        var taskId = task.Id;
-        TaskActions.RestoreFromIrrelevant(taskId);
-        ToastService.ShowUndoable(
-            "Задача возвращена из неактуальных",
-            FfToastSeverity.Success,
-            onUndo: () => TaskActions.RevertToIrrelevantWithoutRecurrence(taskId));
+        var conflicts = TaskActions.GetBlockerSnoozeConflicts(args.Task.Id, args.UntilDate);
+        if (conflicts.Count > 0)
+        {
+            _pendingBlockerSnooze = new PendingBlockerSnooze(args.Task, args.UntilDate, conflicts);
+            return;
+        }
+
+        ExecuteSnooze(args.Task, args.UntilDate, cascade: false);
     }
 
-    private Task HandleDeleteAsync(TaskItem task)
+    private void ResolveBlockerSnooze(bool cascade)
+    {
+        var pending = _pendingBlockerSnooze;
+        _pendingBlockerSnooze = null;
+        if (pending is null) return;
+
+        if (pending.IsManualMove)
+        {
+            ExecuteMoveToDate(pending.Task, pending.UntilDate, cascade);
+        }
+        else
+        {
+            ExecuteSnooze(pending.Task, pending.UntilDate, cascade);
+        }
+    }
+
+    private void ExecuteSnooze(TaskItem task, DateTime untilDate, bool cascade)
+    {
+        var snapshot = TaskActions.SnoozeTask(task.Id, untilDate, cascade);
+        if (snapshot is null) return;
+
+        ShowSnoozeOrMoveToast($"Отложено до {untilDate:dd.MM}", snapshot, showFreezeOption: true);
+    }
+
+    private void HandleUnsnooze(TaskItem task)
+    {
+        var snapshot = TaskActions.UnsnoozeTask(task.Id);
+        if (snapshot is null) return;
+
+        ToastService.ShowUndoable(
+            "Отсрочка снята",
+            FfToastSeverity.Info,
+            onUndo: () => TaskActions.UndoTaskChange(snapshot));
+    }
+
+    private void HandleMoveToDate((TaskItem Task, DateTime TargetDate) args)
+    {
+        var conflicts = TaskActions.GetBlockerSnoozeConflicts(args.Task.Id, args.TargetDate);
+        if (conflicts.Count > 0)
+        {
+            _pendingBlockerSnooze = new PendingBlockerSnooze(args.Task, args.TargetDate, conflicts, IsManualMove: true);
+            return;
+        }
+
+        ExecuteMoveToDate(args.Task, args.TargetDate, cascade: false);
+    }
+
+    private void ExecuteMoveToDate(TaskItem task, DateTime targetDate, bool cascade)
+    {
+        var snapshot = TaskActions.MoveTaskToDate(task.Id, targetDate, cascade);
+        if (snapshot is null) return;
+
+        var isSameToday = TodoDay.Today.IsSameDay(targetDate);
+        ShowSnoozeOrMoveToast($"Перенесено на {targetDate:dd.MM}", snapshot, showFreezeOption: !isSameToday);
+    }
+
+    private void ShowSnoozeOrMoveToast(string message, TaskUndoSnapshot snapshot, bool showFreezeOption)
+    {
+        if (showFreezeOption && IsTodayWorkspace && !PlannerActions.IsTodayFrozen())
+        {
+            ToastService.ShowActionable(
+                message,
+                FfToastSeverity.Info,
+                "Отменить",
+                () => TaskActions.UndoTaskChange(snapshot),
+                "Не добирать сегодня",
+                () =>
+                {
+                    TaskActions.FreezeTodayAndRevertAutoFill(snapshot);
+                    ToastService.ShowInfo("План на сегодня зафиксирован");
+                },
+                durationMs: 7000);
+        }
+        else
+        {
+            ToastService.ShowUndoable(
+                message,
+                FfToastSeverity.Info,
+                onUndo: () => TaskActions.UndoTaskChange(snapshot));
+        }
+    }
+
+    private void HandleMakeIrrelevant(TaskItem task)
     {
         var taskId = task.Id;
-        Coordinator.MarkPendingHidden(taskId);
-        ToastService.ShowUndoable(
-            "Задача удалена",
-            FfToastSeverity.Info,
-            onUndo: () => Coordinator.ClearPendingHidden(taskId),
-            onCommit: () =>
-            {
-                Coordinator.ClearPendingHidden(taskId);
-                TaskActions.DeleteTask(taskId);
-            });
-        return Task.CompletedTask;
+        var isRecurring = task.IsRecurring;
+        var snapshot = TaskActions.CaptureUndoSnapshot(taskId);
+
+        var result = TaskActions.MarkIrrelevant(taskId);
+        if (result.UnblockedTasks.Count > 0)
+        {
+            ToastService.ShowActionable(
+                $"Разблокировано задач: {result.UnblockedTasks.Count}",
+                FfToastSeverity.Success,
+                "Настроить",
+                () => Coordinator.OpenUnblockedPanel(result.UnblockedTasks),
+                "Пропустить",
+                () => { });
+        }
+        else if (isRecurring)
+        {
+            ToastService.ShowUndoable(
+                "Цикл пропущен",
+                FfToastSeverity.Info,
+                onUndo: () => TaskActions.RestoreFromIrrelevant(taskId));
+        }
+        else if (snapshot is not null)
+        {
+            ToastService.ShowUndoable(
+                "Задача отмечена как неактуальная",
+                FfToastSeverity.Info,
+                onUndo: () => TaskActions.UndoTaskChange(snapshot));
+        }
+        else
+        {
+            ToastService.ShowInfo("Задача отмечена как неактуальная");
+        }
+    }
+
+    private async Task HandleRestoreAsync(TaskItem task)
+    {
+        var taskId = task.Id;
+        var result = TaskActions.RestoreFromIrrelevant(taskId);
+
+        switch (result.Status)
+        {
+            case RestoreIrrelevantStatus.Restored:
+                var restoredSnoozeUntil = TaskActions.GetActiveSnoozeUntilDate(taskId);
+                var restoredMessage = restoredSnoozeUntil.HasValue
+                    ? $"Задача возвращена (отложена до {restoredSnoozeUntil.Value:dd.MM})"
+                    : "Задача возвращена из неактуальных";
+                ToastService.ShowUndoable(
+                    restoredMessage,
+                    FfToastSeverity.Success,
+                    onUndo: () =>
+                    {
+                        if (task.IsRecurring)
+                        {
+                            TaskActions.MarkIrrelevant(taskId);
+                        }
+                        else
+                        {
+                            TaskActions.RevertToIrrelevantWithoutRecurrence(taskId);
+                        }
+                    });
+                break;
+
+            case RestoreIrrelevantStatus.BlockedNextCompleted:
+                ToastService.ShowWarning(result.Message ?? "Нельзя вернуть задачу: следующий экземпляр уже выполнен.");
+                break;
+
+            case RestoreIrrelevantStatus.RequiresConfirmationNextModified:
+                var confirmed = await Coordinator.RequestConfirmAsync(
+                    "Удалить изменённый повтор?",
+                    result.Message ?? "Следующий экземпляр серии был изменён. При возврате этой задачи его изменения будут потеряны.",
+                    confirmLabel: "Вернуть и удалить",
+                    cancelLabel: "Отмена",
+                    isDanger: true);
+
+                if (confirmed)
+                {
+                    var forced = TaskActions.RestoreFromIrrelevant(taskId, forceDeleteModifiedNext: true);
+                    if (forced.Status == RestoreIrrelevantStatus.Restored)
+                    {
+                        var forcedSnoozeUntil = TaskActions.GetActiveSnoozeUntilDate(taskId);
+                        ToastService.ShowSuccess(forcedSnoozeUntil.HasValue
+                            ? $"Задача возвращена (отложена до {forcedSnoozeUntil.Value:dd.MM})"
+                            : "Задача возвращена из неактуальных");
+                    }
+                }
+                break;
+        }
     }
 
     private void ResetFilters()
@@ -245,6 +413,7 @@ public partial class FfTaskListWorkspace : IDisposable
         _state.SetHideWithDates(false);
         _state.SetOnlyFavorites(false);
         _state.SetShowInactive(false);
+        _state.SetSnoozeFilter(SnoozeFilter.All);
     }
 
     public void Dispose()

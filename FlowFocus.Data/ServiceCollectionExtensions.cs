@@ -1,3 +1,5 @@
+using System.Data;
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using FlowFocus.Core;
@@ -24,6 +26,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPriorityRepository, PriorityRepository>();
         services.AddScoped<ITagRepository, TagRepository>();
         services.AddScoped<IExternalConditionRepository, ExternalConditionRepository>();
+        services.AddScoped<IDayPlanRepository, DayPlanRepository>();
 
         // Сервисы
         services.AddScoped<ITaskRecurrenceService, TaskRecurrenceService>();
@@ -48,6 +51,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPriorityRepository, PriorityRepository>();
         services.AddScoped<ITagRepository, TagRepository>();
         services.AddScoped<IExternalConditionRepository, ExternalConditionRepository>();
+        services.AddScoped<IDayPlanRepository, DayPlanRepository>();
 
         // Сервисы
         services.AddScoped<ITaskRecurrenceService, TaskRecurrenceService>();
@@ -71,6 +75,8 @@ public static class ServiceCollectionExtensions
             {
                 context.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
             }
+
+            ReconcileLegacySnoozeSchemaIfNeeded(context);
         }
 
         // Автоматическое создание БД и применение миграций
@@ -82,5 +88,117 @@ public static class ServiceCollectionExtensions
 
         // Актуализация отложенных повышений приоритета на текущий Todo-день
         scope.ServiceProvider.GetRequiredService<IPlannerService>().ActualizePriorities();
+    }
+
+    private static void ReconcileLegacySnoozeSchemaIfNeeded(StorageContext context)
+    {
+        const string targetMigrationId = "20261214214517_AddSnoozeAndDayPlanState";
+
+        var conn = context.Database.GetDbConnection();
+        var shouldClose = conn.State != ConnectionState.Open;
+        if (shouldClose)
+        {
+            conn.Open();
+        }
+
+        try
+        {
+            if (!TableExists(conn, "__EFMigrationsHistory") || !TableExists(conn, "Tasks"))
+            {
+                return;
+            }
+
+            using (var checkMig = conn.CreateCommand())
+            {
+                checkMig.CommandText = "SELECT COUNT(1) FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" = @id;";
+                var p = checkMig.CreateParameter();
+                p.ParameterName = "@id";
+                p.Value = targetMigrationId;
+                checkMig.Parameters.Add(p);
+
+                if (Convert.ToInt32(checkMig.ExecuteScalar(), CultureInfo.InvariantCulture) > 0)
+                {
+                    return;
+                }
+            }
+
+            var taskColumns = GetTableColumns(conn, "Tasks");
+            if (!taskColumns.Contains("SnoozedUntilDate"))
+            {
+                return;
+            }
+
+            using var tx = conn.BeginTransaction();
+
+            if (!taskColumns.Contains("IsSnoozeActive"))
+            {
+                ExecuteNonQuery(conn, tx, "ALTER TABLE \"Tasks\" ADD COLUMN \"IsSnoozeActive\" INTEGER NOT NULL DEFAULT 0;");
+            }
+
+            ExecuteNonQuery(conn, tx,
+                """
+                CREATE TABLE IF NOT EXISTS "DayPlanStates" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_DayPlanStates" PRIMARY KEY AUTOINCREMENT,
+                    "TodoDayDate" TEXT NOT NULL,
+                    "IsFrozen" INTEGER NOT NULL,
+                    "LastChangesOn" TEXT NOT NULL
+                );
+                """);
+
+            ExecuteNonQuery(conn, tx,
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_DayPlanStates_TodoDayDate\" ON \"DayPlanStates\" (\"TodoDayDate\");");
+
+            using (var insertMig = conn.CreateCommand())
+            {
+                insertMig.Transaction = tx;
+                insertMig.CommandText = "INSERT INTO \"__EFMigrationsHistory\" (\"MigrationId\", \"ProductVersion\") VALUES (@id, '9.0.10');";
+                var p = insertMig.CreateParameter();
+                p.ParameterName = "@id";
+                p.Value = targetMigrationId;
+                insertMig.Parameters.Add(p);
+                insertMig.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+        }
+        finally
+        {
+            if (shouldClose && conn.State == ConnectionState.Open)
+            {
+                conn.Close();
+            }
+        }
+    }
+
+    private static bool TableExists(System.Data.Common.DbConnection conn, string tableName)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(1) FROM sqlite_master WHERE type = 'table' AND name = @name;";
+        var p = cmd.CreateParameter();
+        p.ParameterName = "@name";
+        p.Value = tableName;
+        cmd.Parameters.Add(p);
+        return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) > 0;
+    }
+
+    private static HashSet<string> GetTableColumns(System.Data.Common.DbConnection conn, string tableName)
+    {
+        HashSet<string> columns = new(StringComparer.OrdinalIgnoreCase);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info(\"{tableName}\");";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            columns.Add(reader.GetString(1));
+        }
+        return columns;
+    }
+
+    private static void ExecuteNonQuery(System.Data.Common.DbConnection conn, System.Data.Common.DbTransaction tx, string sql)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
     }
 }

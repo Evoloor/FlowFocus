@@ -14,3 +14,5 @@
 | subtasks | Подзадачи и суммарные оценки времени и сложности | `FlowFocus.Core/Models/SubtaskItem.cs` |
 | daily_limits | Дневные лимиты (время, сложность, число задач) и флаг авто-распределения | `FlowFocus.Core/Models/UserSettings.cs`, `FlowFocus.Core/Models/TaskItem.cs` |
 | todo_day | Логический туду-день с учётом часа начала дня | `FlowFocus.Core/TodoDay.cs` |
+| snooze | Отсрочка задачи: нижняя граница туду-дня, раньше которой задача не назначается и не показывается в плане; хранится и после снятия, чтобы отмена могла её вернуть | `FlowFocus.Core/Models/TaskItem.cs` |
+| day_freeze | Фиксация плана туду-дня: запрет авто-добора из бэклога на этот день; хранится по туду-дню, а не в настройках пользователя | `FlowFocus.Core/Models/DayPlanState.cs`, `FlowFocus.Core/TodoDay.cs` |

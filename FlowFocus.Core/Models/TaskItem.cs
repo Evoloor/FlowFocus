@@ -29,6 +29,12 @@ public class TaskItem : WorkItemBase
     /// <summary>Определяет, кем и как была назначена дата <see cref="ScheduledDate"/>.</summary>
     public DateSource DateSource { get; set; } = DateSource.AutoFlexible;
 
+    /// <summary>Целевой туду-день, до которого задача отложена</summary>
+    public DateTime? SnoozedUntilDate { get; set; }
+
+    /// <summary>Активна ли отсрочка в данный момент (при снятии сохраняет дату для отмены)</summary>
+    public bool IsSnoozeActive { get; set; }
+
     // === Повторение ===
     /// <summary>Включено ли повторение</summary>
     public bool IsRecurring { get; set; }
@@ -154,6 +160,14 @@ public class TaskItem : WorkItemBase
     [NotMapped]
     public int TotalComplexity => (Complexity ?? 0) + Subtasks.Sum(s => s.Complexity ?? 0);
 
+    /// <summary>Проверяет, активна ли отсрочка задачи относительно указанного туду-дня.</summary>
+    public bool IsCurrentlySnoozed(TodoDay today) =>
+        IsSnoozeActive && SnoozedUntilDate.HasValue && new TodoDay(SnoozedUntilDate.Value) > today;
+
+    /// <summary>Активна ли отсрочка задачи относительно текущего туду-дня.</summary>
+    [NotMapped]
+    public bool IsSnoozedToday => IsCurrentlySnoozed(TodoDay.Today);
+
     /// <summary>
     /// Конструктор по умолчанию
     /// </summary>
@@ -178,6 +192,8 @@ public class TaskItem : WorkItemBase
         EstimatedMinutes = source.EstimatedMinutes;
         ScheduledDate = source.ScheduledDate;
         DateSource = source.DateSource;
+        SnoozedUntilDate = source.SnoozedUntilDate;
+        IsSnoozeActive = source.IsSnoozeActive;
         CompletedDate = source.CompletedDate;
         CreatedDate = source.CreatedDate;
         IsRecurring = source.IsRecurring;

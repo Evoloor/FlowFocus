@@ -1,3 +1,5 @@
+using System.Globalization;
+using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 
@@ -105,5 +107,40 @@ public static class TaskCardPresenter
             blocksTasks,
             blockedByTasks,
             totalCount);
+    }
+
+    public static string? GetSnoozedBlockerAtRiskTooltip(TaskItem task)
+    {
+        if (!task.IsActive || task.DateSource is not (DateSource.Manual or DateSource.AutoFixed) || !task.ScheduledDate.HasValue)
+        {
+            return null;
+        }
+
+        var today = TodoDay.Today;
+        var targetDay = new TodoDay(task.ScheduledDate.Value);
+
+        var snoozedBlockers = task.InverseRelations
+            .Where(r => r.Type == RelationType.Blocks)
+            .Select(r => r.SourceTask)
+            .Where(b => b is { IsActive: true }
+                        && b.IsCurrentlySnoozed(today)
+                        && new TodoDay(b.SnoozedUntilDate!.Value) > targetDay)
+            .Cast<TaskItem>()
+            .OrderByDescending(b => b.SnoozedUntilDate!.Value)
+            .ToList();
+
+        if (snoozedBlockers.Count == 0)
+        {
+            return null;
+        }
+
+        var first = snoozedBlockers[0];
+        var tooltip = $"Срок под угрозой: блокер «{first.Title}» отложен до {first.SnoozedUntilDate!.Value.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}";
+        if (snoozedBlockers.Count > 1)
+        {
+            tooltip += $" и ещё {snoozedBlockers.Count - 1}";
+        }
+
+        return tooltip;
     }
 }

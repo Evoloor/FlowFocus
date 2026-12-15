@@ -29,8 +29,10 @@ internal static class ProgressTimelineCalculator
         var mode = filter.AggregationMode;
         var (granularity, buckets) = BuildTimelineBuckets(scopedTasks, filter.DateRange, today);
 
-        Dictionary<DateTime, int> createdFlowByDate = [];
-        Dictionary<DateTime, int> completedFlowByDate = [];
+        Dictionary<DateTime, int> createdOneOffFlowByDate = [];
+        Dictionary<DateTime, int> createdRecurringFlowByDate = [];
+        Dictionary<DateTime, int> completedOneOffFlowByDate = [];
+        Dictionary<DateTime, int> completedRecurringFlowByDate = [];
         Dictionary<DateTime, int> oneOffCreatedByDate = [];
         Dictionary<DateTime, int> oneOffCompletedByDate = [];
 
@@ -40,12 +42,14 @@ internal static class ProgressTimelineCalculator
             if (weight == 0) continue;
 
             var createdDate = t.CreatedDate.Date;
-            createdFlowByDate[createdDate] = createdFlowByDate.GetValueOrDefault(createdDate) + weight;
+            var createdDict = t.IsRecurring ? createdRecurringFlowByDate : createdOneOffFlowByDate;
+            createdDict[createdDate] = createdDict.GetValueOrDefault(createdDate) + weight;
 
             if (t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
             {
                 var completedDate = t.CompletedDate.Value.Date;
-                completedFlowByDate[completedDate] = completedFlowByDate.GetValueOrDefault(completedDate) + weight;
+                var completedDict = t.IsRecurring ? completedRecurringFlowByDate : completedOneOffFlowByDate;
+                completedDict[completedDate] = completedDict.GetValueOrDefault(completedDate) + weight;
             }
 
             if (!t.IsRecurring && (t.Status == TaskStatus.Completed || t.Status.IsActive()))
@@ -66,13 +70,17 @@ internal static class ProgressTimelineCalculator
             }
         }
 
-        var createdArr = ToSortedDateWeights(createdFlowByDate);
-        var completedArr = ToSortedDateWeights(completedFlowByDate);
+        var createdOneOffArr = ToSortedDateWeights(createdOneOffFlowByDate);
+        var createdRecurringArr = ToSortedDateWeights(createdRecurringFlowByDate);
+        var completedOneOffArr = ToSortedDateWeights(completedOneOffFlowByDate);
+        var completedRecurringArr = ToSortedDateWeights(completedRecurringFlowByDate);
         var oneOffCreatedArr = ToSortedDateWeights(oneOffCreatedByDate);
         var oneOffCompletedArr = ToSortedDateWeights(oneOffCompletedByDate);
 
-        var createdIdx = 0;
-        var completedIdx = 0;
+        var createdOneOffIdx = 0;
+        var createdRecurringIdx = 0;
+        var completedOneOffIdx = 0;
+        var completedRecurringIdx = 0;
         var oneOffCreatedIdx = 0;
         var oneOffCompletedIdx = 0;
         var runningOneOffTotal = 0;
@@ -81,10 +89,10 @@ internal static class ProgressTimelineCalculator
         if (buckets.Count > 0)
         {
             var windowStart = buckets[0].Start;
-            while (createdIdx < createdArr.Length && createdArr[createdIdx].Date < windowStart)
-                createdIdx++;
-            while (completedIdx < completedArr.Length && completedArr[completedIdx].Date < windowStart)
-                completedIdx++;
+            SkipBefore(createdOneOffArr, ref createdOneOffIdx, windowStart);
+            SkipBefore(createdRecurringArr, ref createdRecurringIdx, windowStart);
+            SkipBefore(completedOneOffArr, ref completedOneOffIdx, windowStart);
+            SkipBefore(completedRecurringArr, ref completedRecurringIdx, windowStart);
 
             var baselineDate = windowStart.AddDays(-1);
             while (oneOffCreatedIdx < oneOffCreatedArr.Length && oneOffCreatedArr[oneOffCreatedIdx].Date <= baselineDate)
@@ -108,21 +116,13 @@ internal static class ProgressTimelineCalculator
 
         foreach (var (start, end, label, tooltipLabel) in buckets)
         {
-            var createdValue = 0;
-            while (createdIdx < createdArr.Length && createdArr[createdIdx].Date <= end)
-            {
-                if (createdArr[createdIdx].Date >= start)
-                    createdValue += createdArr[createdIdx].Weight;
-                createdIdx++;
-            }
+            var createdOneOffValue = SumBucketRange(createdOneOffArr, ref createdOneOffIdx, start, end);
+            var createdRecurringValue = SumBucketRange(createdRecurringArr, ref createdRecurringIdx, start, end);
+            var createdValue = createdOneOffValue + createdRecurringValue;
 
-            var completedValue = 0;
-            while (completedIdx < completedArr.Length && completedArr[completedIdx].Date <= end)
-            {
-                if (completedArr[completedIdx].Date >= start)
-                    completedValue += completedArr[completedIdx].Weight;
-                completedIdx++;
-            }
+            var completedOneOffValue = SumBucketRange(completedOneOffArr, ref completedOneOffIdx, start, end);
+            var completedRecurringValue = SumBucketRange(completedRecurringArr, ref completedRecurringIdx, start, end);
+            var completedValue = completedOneOffValue + completedRecurringValue;
 
             while (oneOffCreatedIdx < oneOffCreatedArr.Length && oneOffCreatedArr[oneOffCreatedIdx].Date <= end)
             {
@@ -153,7 +153,11 @@ internal static class ProgressTimelineCalculator
                 Label = label,
                 TooltipRangeLabel = tooltipLabel,
                 CreatedValue = createdValue,
+                CreatedOneOffValue = createdOneOffValue,
+                CreatedRecurringValue = createdRecurringValue,
                 CompletedValue = completedValue,
+                CompletedOneOffValue = completedOneOffValue,
+                CompletedRecurringValue = completedRecurringValue,
                 CompletionRatePercentage = completionRate,
                 CompletedOneOffWeight = completedOneOffWeight,
                 TotalOneOffWeight = totalOneOffWeight,
@@ -209,6 +213,24 @@ internal static class ProgressTimelineCalculator
             ActiveBacklogDelta = activeBacklogDelta,
             Points = points
         };
+    }
+
+    private static void SkipBefore((DateTime Date, int Weight)[] arr, ref int idx, DateTime windowStart)
+    {
+        while (idx < arr.Length && arr[idx].Date < windowStart)
+            idx++;
+    }
+
+    private static int SumBucketRange((DateTime Date, int Weight)[] arr, ref int idx, DateTime start, DateTime end)
+    {
+        var sum = 0;
+        while (idx < arr.Length && arr[idx].Date <= end)
+        {
+            if (arr[idx].Date >= start)
+                sum += arr[idx].Weight;
+            idx++;
+        }
+        return sum;
     }
 
     private static (DateTime Date, int Weight)[] ToSortedDateWeights(Dictionary<DateTime, int> dict)

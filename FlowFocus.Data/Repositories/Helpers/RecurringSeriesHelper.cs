@@ -1,3 +1,4 @@
+using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Helpers;
 using FlowFocus.Core.Models;
@@ -394,8 +395,17 @@ public static class RecurringSeriesHelper
         if (source.Id == target.Id) return false;
         if (type != RelationType.Blocks) return true;
 
-        if (source.ScheduledDate.HasValue && target.ScheduledDate.HasValue
-            && source.ScheduledDate.Value.Date > target.ScheduledDate.Value.Date)
+        DateTime? effectiveSourceDate = source.ScheduledDate?.Date;
+        if (source.IsCurrentlySnoozed(TodoDay.Today))
+        {
+            var snoozeDate = new TodoDay(source.SnoozedUntilDate!.Value).Date;
+            effectiveSourceDate = effectiveSourceDate.HasValue && effectiveSourceDate.Value > snoozeDate
+                ? effectiveSourceDate.Value
+                : snoozeDate;
+        }
+
+        if (effectiveSourceDate.HasValue && target.ScheduledDate.HasValue
+            && effectiveSourceDate.Value > target.ScheduledDate.Value.Date)
         {
             return false;
         }

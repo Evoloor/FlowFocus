@@ -2,6 +2,7 @@
 @inject IPresentationStateFactory StateFactory
 @inject ShellState ShellState
 @inject TaskActionsUseCase TaskActions
+@inject PlannerActionsUseCase PlannerActions
 @inject FfWorkspaceCoordinator Coordinator
 @inject FfToastService ToastService
 @inject IJSRuntime JS
@@ -24,9 +25,28 @@
                 }
             </div>
 
-            @if (showBudgetPills)
+            @if (IsTodayWorkspace || showBudgetPills)
             {
-                <FfDailyBudgetPills VisibleTasks="dailyBudgetTasks" Settings="ShellState.Settings" />
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                    @if (IsTodayWorkspace)
+                    {
+                        var frozen = PlannerActions.IsTodayFrozen();
+                        <FfButton Variant="@(frozen ? FfButtonVariant.Secondary : FfButtonVariant.Outline)"
+                                  Size="FfButtonSize.Sm"
+                                  Icon="FfIconName.Lock"
+                                  IsSelected="@frozen"
+                                  AriaLabel="@(frozen ? "Снять фиксацию дня" : "Зафиксировать день")"
+                                  Title="@(frozen ? "План на сегодня зафиксирован (авто-добор отключён). Нажмите, чтобы снять" : "Зафиксировать сегодняшний план от авто-добора из бэклога")"
+                                  OnClick="() => ToggleTodayFrozen(!frozen)">
+                            @(frozen ? "План зафиксирован" : "Зафиксировать день")
+                        </FfButton>
+                    }
+
+                    @if (showBudgetPills)
+                    {
+                        <FfDailyBudgetPills VisibleTasks="dailyBudgetTasks" Settings="ShellState.Settings" />
+                    }
+                </div>
             }
         </header>
     }
@@ -130,6 +150,14 @@
                                   OnPageSizeChanged="HandlePageSizeChangedAsync" />
         }
     }
+
+    <FfBlockerSnoozeConflictDialog BlockerTask="_pendingBlockerSnooze?.Task"
+                                   UntilDate="@(_pendingBlockerSnooze?.UntilDate ?? DateTime.Today)"
+                                   Conflicts="_pendingBlockerSnooze?.Conflicts ?? []"
+                                   IsManualMove="_pendingBlockerSnooze?.IsManualMove ?? false"
+                                   OnCascade="() => ResolveBlockerSnooze(cascade: true)"
+                                   OnBlockerOnly="() => ResolveBlockerSnooze(cascade: false)"
+                                   OnCancel="() => _pendingBlockerSnooze = null" />
 </div>
 
 @code {
@@ -145,9 +173,11 @@
                     OnToggleComplete="HandleToggleComplete"
                     OnToggleFavorite="HandleToggleFavorite"
                     OnEdit="t => Coordinator.OpenEditTask(t)"
-                    OnMakeIrrelevant="HandleMakeIrrelevantAsync"
-                    OnRestore="HandleRestore"
-                    OnDelete="HandleDeleteAsync"
+                    OnSnooze="HandleSnooze"
+                    OnUnsnooze="HandleUnsnooze"
+                    OnMoveToDate="HandleMoveToDate"
+                    OnMakeIrrelevant="HandleMakeIrrelevant"
+                    OnRestore="HandleRestoreAsync"
                     OnToggleSubtaskComplete="HandleToggleSubtaskComplete" />
     };
 }

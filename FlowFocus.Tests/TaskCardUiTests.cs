@@ -13,6 +13,7 @@ using FlowFocus.UI.Components.TaskCard;
 using FlowFocus.UI.Components.Tasks;
 using FlowFocus.UI.Services;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
@@ -253,12 +254,14 @@ public class TaskCardUiTests : IntegrationTestBase
 
         cut.Find(".ff-header-budget").TextContent.Should().Contain("2 / 10");
 
-        // Удаляем первую задачу — она становится pending-hidden и сразу исключается из плашек бюджета
-        cut.FindAll("button[aria-label='Удалить задачу']")[0].Click();
+        // Откладываем первую задачу с сегодня — она сразу исключается из плашек бюджета
+        cut.FindAll("button[aria-label='Отложить задачу']")[0].Click();
+        cut.FindAll(".ff-snooze-item").First(b => b.TextContent.Contains("Не сегодня")).Click();
         cut.Find(".ff-header-budget").TextContent.Should().Contain("1 / 10");
 
-        // Удаляем вторую — плашки бюджета скрываются вместе с пустым видимым списком
-        cut.Find("button[aria-label='Удалить задачу']").Click();
+        // Откладываем вторую — она уходит с сегодня и плашки бюджета скрываются
+        cut.Find("button[aria-label='Отложить задачу']").Click();
+        cut.FindAll(".ff-snooze-item").First(b => b.TextContent.Contains("Не сегодня")).Click();
         cut.FindAll(".ff-header-budget").Should().BeEmpty();
     }
 
@@ -432,5 +435,208 @@ public class TaskCardUiTests : IntegrationTestBase
         tomorrowBudget.Should().Contain("1 / 10");
         tomorrowBudget.Should().Contain("25 мин / 8 ч");
         tomorrowBudget.Should().Contain("15 / 100");
+    }
+
+    [Fact]
+    public async Task FfTaskListWorkspace_DeferredToastCommit_UpdatesTaskBeforeClearingPendingFlag()
+    {
+        var task = new TaskItemBuilder()
+            .WithId(553)
+            .WithTitle("Отложенное завершение")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(task);
+
+        var settingsRepo = Substitute.For<ISettingsRepository>();
+        settingsRepo.GetUserSettings().Returns(new UserSettings());
+
+        await using BunitContext listCtx = new();
+        listCtx.Services.AddPresentationLayer();
+        listCtx.Services.AddFlowFocusUi();
+        listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
+        listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
+        listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        listCtx.Services.AddSingleton<ISettingsRepository>(settingsRepo);
+        listCtx.Services.AddSingleton<INotificationService>(NotificationService);
+        listCtx.Services.AddSingleton<IPlannerService>(PlannerService);
+        listCtx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var toastService = listCtx.Services.GetRequiredService<FfToastService>();
+        var coordinator = listCtx.Services.GetRequiredService<FfWorkspaceCoordinator>();
+
+        var cut = listCtx.Render<FfTaskListWorkspace>(parameters => parameters
+            .Add(p => p.DefaultFilter, new TaskListFilter { Type = TaskListFilterType.Today })
+            .Add(p => p.ShowFilters, false)
+            .Add(p => p.ShowQuickAdd, false));
+
+        cut.FindAll(".ff-task-card").Should().ContainSingle();
+
+        cut.Find("button[aria-label='Отметить выполненной']").Click();
+        coordinator.IsPendingCompleted(task.Id).Should().BeTrue();
+        cut.FindAll(".ff-task-card").Should().BeEmpty();
+
+        TaskStatus? statusWhenPendingCleared = null;
+        coordinator.StateChanged += () =>
+        {
+            if (!coordinator.IsPendingCompleted(task.Id))
+            {
+                statusWhenPendingCleared = TaskRepo.GetById(task.Id)?.Status;
+            }
+        };
+
+        var toastId = toastService.Toasts.Single().Id;
+        toastService.Dismiss(toastId);
+
+        statusWhenPendingCleared.Should().Be(TaskStatus.Completed);
+        cut.FindAll(".ff-task-card").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void FfToastService_MutedChanged_FiresOnlyWhenMuteStateChanges()
+    {
+        using var toastService = new FfToastService();
+        var mutedChangedCount = 0;
+        toastService.MutedChanged += () => mutedChangedCount++;
+
+        var id = toastService.ShowUndoable("Тест", FfToastSeverity.Info, () => { });
+        toastService.Dismiss(id);
+        mutedChangedCount.Should().Be(0);
+
+        toastService.ToggleMute();
+        mutedChangedCount.Should().Be(1);
+
+        toastService.SetMuted(true);
+        mutedChangedCount.Should().Be(1);
+
+        toastService.ToggleMute();
+        mutedChangedCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task SnoozePopover_ContextualItems_TomorrowBacklogSnoozedAndNotConfigured()
+    {
+        await using var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var today = TodoDay.Today;
+        var tomorrow = today.Tomorrow.ToDateTime();
+
+        // 1. Задача на завтра -> пункт "Не завтра", нет "Не сегодня"
+        var tomorrowTask = new TaskItemBuilder()
+            .WithId(801)
+            .WithTitle("На завтра")
+            .WithScheduledDate(tomorrow, DateSource.Manual)
+            .Build();
+        var cutTomorrow = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, tomorrowTask));
+        cutTomorrow.Find("button[aria-label='Отложить задачу']").Click();
+        var tomorrowItems = cutTomorrow.FindAll(".ff-snooze-item").Select(e => e.TextContent).ToList();
+        tomorrowItems.Should().Contain(t => t.Contains("Не завтра"));
+        tomorrowItems.Should().NotContain(t => t.Contains("Не сегодня"));
+
+        // 2. Задача в бэклоге без даты -> нет ни "Не сегодня", ни "Не завтра"
+        var backlogTask = new TaskItemBuilder()
+            .WithId(802)
+            .WithTitle("Бэклог")
+            .WithScheduledDate(null, DateSource.AutoFlexible)
+            .Build();
+        var cutBacklog = ctx.Render<FfTaskCard>(p => p.Add(x => x.Task, backlogTask));
+        cutBacklog.Find("button[aria-label='Отложить задачу']").Click();
+        var backlogItems = cutBacklog.FindAll(".ff-snooze-item").Select(e => e.TextContent).ToList();
+        backlogItems.Should().NotContain(t => t.Contains("Не сегодня"));
+        backlogItems.Should().NotContain(t => t.Contains("Не завтра"));
+        backlogItems.Should().Contain(t => t.Contains("Выбрать дату"));
+
+        // 3. Отложенная задача -> "Снять отсрочку" вызывает OnUnsnooze
+        var snoozedTask = new TaskItemBuilder()
+            .WithId(803)
+            .WithTitle("Отложенная")
+            .WithSnooze(today.AddDays(3).ToDateTime(), isActive: true)
+            .Build();
+        TaskItem? unsnoozed = null;
+        var cutSnoozed = ctx.Render<FfTaskCard>(p => p
+            .Add(x => x.Task, snoozedTask)
+            .Add(x => x.OnUnsnooze, EventCallback.Factory.Create<TaskItem>(this, t => unsnoozed = t)));
+        cutSnoozed.Find("button[aria-label='Отложить задачу']").Click();
+        cutSnoozed.FindAll(".ff-snooze-item").First(b => b.TextContent.Contains("Снять отсрочку")).Click();
+        unsnoozed.Should().BeSameAs(snoozedTask);
+
+        // 4. Ненастроенная задача -> прямая кнопка "Неактуально" без выпадающего меню
+        var notConfiguredTask = new TaskItemBuilder()
+            .WithId(804)
+            .WithTitle("Черновик")
+            .WithStatus(TaskStatus.NotConfigured)
+            .Build();
+        TaskItem? markedIrrelevant = null;
+        var cutNotConfigured = ctx.Render<FfTaskCard>(p => p
+            .Add(x => x.Task, notConfiguredTask)
+            .Add(x => x.OnMakeIrrelevant, EventCallback.Factory.Create<TaskItem>(this, t => markedIrrelevant = t)));
+        cutNotConfigured.FindAll("button[aria-label='Отложить задачу']").Should().BeEmpty();
+        cutNotConfigured.Find("button[aria-label='Сделать неактуальной']").Click();
+        markedIrrelevant.Should().BeSameAs(notConfiguredTask);
+    }
+
+    [Fact]
+    public async Task SnoozePopover_ExactManualMode_UnlocksTodayAndInvokesMoveToDate()
+    {
+        await using var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var today = TodoDay.Today;
+        var tomorrow = today.Tomorrow.ToDateTime();
+
+        var tomorrowTask = new TaskItemBuilder()
+            .WithId(805)
+            .WithTitle("Перенос на сегодня")
+            .WithScheduledDate(tomorrow, DateSource.AutoFlexible)
+            .Build();
+
+        DateTime? movedTo = null;
+        var cut = ctx.Render<FfTaskCard>(p => p
+            .Add(x => x.Task, tomorrowTask)
+            .Add(x => x.OnMoveToDate, EventCallback.Factory.Create<(TaskItem Task, DateTime TargetDate)>(this, a => movedTo = a.TargetDate)));
+
+        cut.Find("button[aria-label='Отложить задачу']").Click();
+        cut.FindAll(".ff-snooze-item").First(b => b.TextContent.Contains("Выбрать дату")).Click();
+
+        // Сначала сегодня заблокировано для режима "Отложить до"
+        var todayBtn = cut.Find(".ff-cal-day.is-today");
+        todayBtn.HasAttribute("disabled").Should().BeTrue();
+
+        // Включаем "Ровно в этот день" -> сегодня разблокируется
+        cut.Find(".ff-snooze-custom input[type='checkbox']").Change(true);
+        todayBtn = cut.Find(".ff-cal-day.is-today");
+        todayBtn.HasAttribute("disabled").Should().BeFalse();
+
+        todayBtn.Click();
+        cut.FindAll(".ff-snooze-custom button").First(b => b.TextContent.Contains("Перенести на")).Click();
+
+        movedTo.Should().NotBeNull();
+        movedTo!.Value.Date.Should().Be(today.ToDateTime().Date);
+    }
+
+    [Fact]
+    public async Task SnoozePopover_ComputesPlacementBeforeOpening_AndClosesFromOutside()
+    {
+        await using var ctx = new BunitContext();
+        var module = ctx.JSInterop.SetupModule("./_content/FlowFocus.UI/js/ff-sound.js");
+        module.Setup<bool>("shouldOpenUpward", _ => true).SetResult(true);
+        module.SetupVoid("registerOutsideClick", _ => true).SetVoidResult();
+        module.SetupVoid("unregisterOutsideClick", _ => true).SetVoidResult();
+
+        var task = new TaskItemBuilder()
+            .WithId(806)
+            .WithTitle("Нижняя карточка")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.Manual)
+            .Build();
+
+        var cut = ctx.Render<FfSnoozePopover>(p => p.Add(x => x.Task, task));
+        cut.FindAll(".ff-snooze-menu").Should().BeEmpty();
+
+        await cut.Find("button[aria-label='Отложить задачу']").ClickAsync();
+
+        var menu = cut.Find(".ff-snooze-menu");
+        menu.ClassList.Should().Contain("ff-snooze-menu--up");
+
+        await cut.Instance.CloseFromOutsideAsync();
+        cut.FindAll(".ff-snooze-menu").Should().BeEmpty();
     }
 }

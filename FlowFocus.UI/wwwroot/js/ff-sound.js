@@ -33,6 +33,55 @@ export function scrollToTop() {
     }
 }
 
+export function shouldOpenUpward(el, requiredHeight) {
+    try {
+        if (!el) return false;
+        const rect = el.getBoundingClientRect();
+        let topBound = 0;
+        let bottomBound = window.innerHeight;
+
+        let parent = el.parentElement;
+        while (parent) {
+            const oy = getComputedStyle(parent).overflowY;
+            if (oy === "auto" || oy === "scroll" || oy === "clip" || oy === "hidden") {
+                const pRect = parent.getBoundingClientRect();
+                topBound = Math.max(topBound, pRect.top);
+                bottomBound = Math.min(bottomBound, pRect.bottom);
+            }
+            parent = parent.parentElement;
+        }
+
+        const spaceBelow = bottomBound - rect.bottom;
+        const spaceAbove = rect.top - topBound;
+        return spaceBelow < requiredHeight && spaceAbove > spaceBelow;
+    } catch {
+        return false;
+    }
+}
+
+const outsideClickCleanups = new WeakMap();
+
+export function registerOutsideClick(el, dotNetRef) {
+    unregisterOutsideClick(el);
+    if (!el || !dotNetRef) return;
+    const handler = (e) => {
+        if (!el.contains(e.target)) {
+            dotNetRef.invokeMethodAsync("CloseFromOutsideAsync").catch(() => {});
+        }
+    };
+    document.addEventListener("pointerdown", handler, true);
+    outsideClickCleanups.set(el, () => document.removeEventListener("pointerdown", handler, true));
+}
+
+export function unregisterOutsideClick(el) {
+    if (!el) return;
+    const cleanup = outsideClickCleanups.get(el);
+    if (cleanup) {
+        cleanup();
+        outsideClickCleanups.delete(el);
+    }
+}
+
 export function playToastSound(severity) {
     if (getMuted()) return;
     try {

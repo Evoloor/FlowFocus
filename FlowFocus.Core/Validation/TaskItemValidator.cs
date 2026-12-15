@@ -52,4 +52,24 @@ public static class TaskItemValidator
             throw new InvalidOperationException("Ежегодное повышение приоритета доступно только для повторяющихся задач с типом «Ежегодно по дате (DOY)».");
         }
     }
+
+    public static void ValidateSnooze(TaskItem task, DateTime snoozeUntilDate)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+
+        if (task.Status == Enums.TaskStatus.NotConfigured)
+        {
+            throw new InvalidOperationException("Ненастроенную задачу нельзя отложить.");
+        }
+
+        if (task.IsInactive)
+        {
+            throw new InvalidOperationException("Неактивную задачу нельзя отложить.");
+        }
+
+        if (new TodoDay(snoozeUntilDate) < TodoDay.Today.Tomorrow)
+        {
+            throw new InvalidOperationException("Дата окончания отсрочки должна быть не раньше завтрашнего дня.");
+        }
+    }
 }

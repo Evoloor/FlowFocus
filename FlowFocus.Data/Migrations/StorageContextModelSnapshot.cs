@@ -15,7 +15,30 @@ namespace FlowFocus.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "9.0.21");
+            modelBuilder.HasAnnotation("ProductVersion", "9.0.23");
+
+            modelBuilder.Entity("FlowFocus.Core.Models.DayPlanState", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsFrozen")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastChangesOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("TodoDayDate")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TodoDayDate")
+                        .IsUnique();
+
+                    b.ToTable("DayPlanStates");
+                });
 
             modelBuilder.Entity("FlowFocus.Core.Models.ExternalCondition", b =>
                 {
@@ -357,6 +380,9 @@ namespace FlowFocus.Data.Migrations
                     b.Property<bool>("IsRecurring")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsSnoozeActive")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("LastChangesOn")
                         .HasColumnType("TEXT");
 
@@ -387,6 +413,9 @@ namespace FlowFocus.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime?>("ScheduledDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SnoozedUntilDate")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Status")

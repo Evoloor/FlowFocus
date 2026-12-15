@@ -127,37 +127,25 @@
                     var slotCenterX = padLeft + (i + 0.5) * slotWidth;
                     var isHovered = _hoveredIndex == i;
 
-                    var createdH = pt.CreatedValue > 0
-                        ? Math.Max(2.0, (double)pt.CreatedValue / niceMaxFlow * plotHeight)
-                        : 0.0;
-                    var completedH = pt.CompletedValue > 0
-                        ? Math.Max(2.0, (double)pt.CompletedValue / niceMaxFlow * plotHeight)
-                        : 0.0;
+                    var createdLayout = ProgressTimelineChartModel.ComputeStackedBarLayout(
+                        pt.CreatedValue, pt.CreatedOneOffValue, pt.CreatedRecurringValue, niceMaxFlow, plotHeight);
+                    var completedLayout = ProgressTimelineChartModel.ComputeStackedBarLayout(
+                        pt.CompletedValue, pt.CompletedOneOffValue, pt.CompletedRecurringValue, niceMaxFlow, plotHeight);
 
                     var createdX = slotCenterX - barGap / 2.0 - barWidth;
                     var completedX = slotCenterX + barGap / 2.0;
 
-                    if (createdH > 0)
-                    {
-                        <rect x="@Fmt(createdX)"
-                              y="@Fmt(baselineY - createdH)"
-                              width="@Fmt(barWidth)"
-                              height="@Fmt(createdH)"
-                              rx="3"
-                              fill="var(--ff-chart-created)"
-                              fill-opacity="@(isHovered ? "0.92" : "0.56")" />
-                    }
+                    @RenderStackedBar(
+                        createdX, barWidth, baselineY, createdLayout,
+                        "var(--ff-chart-created)", "var(--ff-chart-created-recurring)",
+                        isHovered ? "0.92" : "0.56", isHovered ? "0.82" : "0.48",
+                        "created")
 
-                    if (completedH > 0)
-                    {
-                        <rect x="@Fmt(completedX)"
-                              y="@Fmt(baselineY - completedH)"
-                              width="@Fmt(barWidth)"
-                              height="@Fmt(completedH)"
-                              rx="3"
-                              fill="var(--ff-chart-completed)"
-                              fill-opacity="@(isHovered ? "0.95" : "0.66")" />
-                    }
+                    @RenderStackedBar(
+                        completedX, barWidth, baselineY, completedLayout,
+                        "var(--ff-chart-completed)", "var(--ff-chart-completed-recurring)",
+                        isHovered ? "0.95" : "0.66", isHovered ? "0.84" : "0.54",
+                        "completed")
 
                     @if (ProgressTimelineChartModel.ShouldShowXAxisLabel(i, pointCount, labelStep))
                     {
@@ -221,11 +209,19 @@
             <div style="display: flex; flex-wrap: wrap; gap: 14px;">
                 <span style="display: inline-flex; align-items: center; gap: 6px;">
                     <span style="width: 10px; height: 10px; border-radius: 3px; background: var(--ff-chart-created);"></span>
-                    <span>Создано (все)</span>
+                    <span>Создано (разовые)</span>
+                </span>
+                <span style="display: inline-flex; align-items: center; gap: 6px;">
+                    <span style="width: 10px; height: 10px; border-radius: 3px; background: var(--ff-chart-created-recurring);"></span>
+                    <span>Создано (повторки)</span>
                 </span>
                 <span style="display: inline-flex; align-items: center; gap: 6px;">
                     <span style="width: 10px; height: 10px; border-radius: 3px; background: var(--ff-chart-completed);"></span>
-                    <span>Выполнено (все)</span>
+                    <span>Выполнено (разовые)</span>
+                </span>
+                <span style="display: inline-flex; align-items: center; gap: 6px;">
+                    <span style="width: 10px; height: 10px; border-radius: 3px; background: var(--ff-chart-completed-recurring);"></span>
+                    <span>Выполнено (повторки)</span>
                 </span>
                 @if (Data.ShowProgressLine)
                 {
@@ -286,7 +282,7 @@
         : "Прогресс и поток задач";
 
     private string InfoTooltipText =>
-        "Столбцы показывают поток всех созданных и выполненных дел (включая повторяющиеся). Линия отражает прогресс только по разовым задачам.";
+        "Столбцы показывают поток всех созданных и выполненных дел: у основания — разовые задачи, сверху приглушённым оттенком — повторяющиеся. Линия отражает прогресс только по разовым задачам.";
 
     private string EmptyStateMessage => AggregationMode == DashboardAggregationMode.TimeMinutes
         ? "Нет задач с оценкой времени для построения динамики"
@@ -312,6 +308,70 @@
     private bool IsEmptyChart => Data.Points.Count == 0 || (Data.MaxFlowValue == 0 && !HasAnyLineValues);
 
     private static string Fmt(double value) => ProgressTimelineChartModel.Fmt(value);
+
+    private static RenderFragment RenderStackedBar(
+        double x,
+        double width,
+        double baselineY,
+        StackedBarLayout layout,
+        string oneOffColor,
+        string recurringColor,
+        string oneOffOpacity,
+        string recurringOpacity,
+        string barKind) => builder =>
+    {
+        var hasOneOff = layout.OneOffHeight > 0;
+        var hasRecurring = layout.RecurringHeight > 0;
+        if (!hasOneOff && !hasRecurring) return;
+
+        if (hasOneOff)
+        {
+            var oneOffY = baselineY - layout.OneOffHeight;
+            builder.OpenElement(0, "rect");
+            builder.AddAttribute(1, "x", Fmt(x));
+            builder.AddAttribute(2, "y", Fmt(oneOffY));
+            builder.AddAttribute(3, "width", Fmt(width));
+            builder.AddAttribute(4, "height", Fmt(layout.OneOffHeight));
+            if (!hasRecurring)
+            {
+                builder.AddAttribute(5, "rx", "3");
+            }
+            builder.AddAttribute(6, "fill", oneOffColor);
+            builder.AddAttribute(7, "fill-opacity", oneOffOpacity);
+            builder.AddAttribute(8, "data-bar", barKind);
+            builder.AddAttribute(9, "data-segment", "oneoff");
+            builder.CloseElement();
+        }
+
+        if (hasRecurring)
+        {
+            var recurringY = baselineY - layout.OneOffHeight - layout.Gap - layout.RecurringHeight;
+            if (hasOneOff)
+            {
+                builder.OpenElement(10, "path");
+                builder.AddAttribute(11, "d", ProgressTimelineChartModel.BuildTopRoundedRectPath(x, recurringY, width, layout.RecurringHeight));
+                builder.AddAttribute(12, "fill", recurringColor);
+                builder.AddAttribute(13, "fill-opacity", recurringOpacity);
+                builder.AddAttribute(14, "data-bar", barKind);
+                builder.AddAttribute(15, "data-segment", "recurring");
+                builder.CloseElement();
+            }
+            else
+            {
+                builder.OpenElement(10, "rect");
+                builder.AddAttribute(11, "x", Fmt(x));
+                builder.AddAttribute(12, "y", Fmt(recurringY));
+                builder.AddAttribute(13, "width", Fmt(width));
+                builder.AddAttribute(14, "height", Fmt(layout.RecurringHeight));
+                builder.AddAttribute(15, "rx", "3");
+                builder.AddAttribute(16, "fill", recurringColor);
+                builder.AddAttribute(17, "fill-opacity", recurringOpacity);
+                builder.AddAttribute(18, "data-bar", barKind);
+                builder.AddAttribute(19, "data-segment", "recurring");
+                builder.CloseElement();
+            }
+        }
+    };
 
     private static RenderFragment RenderSvgText(double x, double y, string textAnchor, string cssClass, string content, string? fill = null) => builder =>
     {

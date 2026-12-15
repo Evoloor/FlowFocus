@@ -24,8 +24,20 @@ public class ProgressTimelinePointDto
     /// <summary>Создано за интервал (все задачи в Scope, включая повторяющиеся)</summary>
     public int CreatedValue { get; set; }
 
+    /// <summary>Создано разовых задач за интервал</summary>
+    public int CreatedOneOffValue { get; set; }
+
+    /// <summary>Создано повторяющихся задач за интервал</summary>
+    public int CreatedRecurringValue { get; set; }
+
     /// <summary>Выполнено за интервал (все завершённые задачи в Scope, включая повторяющиеся)</summary>
     public int CompletedValue { get; set; }
+
+    /// <summary>Выполнено разовых задач за интервал</summary>
+    public int CompletedOneOffValue { get; set; }
+
+    /// <summary>Выполнено повторяющихся задач за интервал</summary>
+    public int CompletedRecurringValue { get; set; }
 
     /// <summary>Накопительный % выполненных разовых задач на конец интервала</summary>
     public double? CompletionRatePercentage { get; set; }

@@ -1773,6 +1773,40 @@ public class DashboardProgressTimelineTests
         allTime.CurrentActiveBacklogValue.Should().Be(0);
         allTime.ActiveBacklogDelta.Should().BeNull();
     }
+
+    [Fact]
+    public void CalculateProgressTimeline_SplitsCreatedAndCompletedIntoOneOffAndRecurring()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now, CompletedDate = now, Status = TaskStatus.Completed, IsRecurring = false, EstimatedMinutes = 25 },
+            new() { Id = 2, CreatedDate = now, Status = TaskStatus.Planned, IsRecurring = false, EstimatedMinutes = 15 },
+            new() { Id = 3, CreatedDate = now, CompletedDate = now, Status = TaskStatus.Completed, IsRecurring = true, EstimatedMinutes = 10 },
+            new() { Id = 4, CreatedDate = now.AddDays(-2), CompletedDate = now, Status = TaskStatus.Completed, IsRecurring = true, EstimatedMinutes = 30 }
+        ];
+
+        var countTimeline = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.Recent }, now);
+        var countLast = countTimeline.Points[^1];
+        countLast.CreatedOneOffValue.Should().Be(2);
+        countLast.CreatedRecurringValue.Should().Be(1);
+        countLast.CreatedValue.Should().Be(3);
+        countLast.CompletedOneOffValue.Should().Be(1);
+        countLast.CompletedRecurringValue.Should().Be(2);
+        countLast.CompletedValue.Should().Be(3);
+
+        var timeTimeline = _service.CalculateProgressTimeline(
+            tasks,
+            new() { DateRange = DateRangeMode.Recent, AggregationMode = DashboardAggregationMode.TimeMinutes },
+            now);
+        var timeLast = timeTimeline.Points[^1];
+        timeLast.CreatedOneOffValue.Should().Be(40);
+        timeLast.CreatedRecurringValue.Should().Be(10);
+        timeLast.CreatedValue.Should().Be(50);
+        timeLast.CompletedOneOffValue.Should().Be(25);
+        timeLast.CompletedRecurringValue.Should().Be(40);
+        timeLast.CompletedValue.Should().Be(65);
+    }
 }
 
 

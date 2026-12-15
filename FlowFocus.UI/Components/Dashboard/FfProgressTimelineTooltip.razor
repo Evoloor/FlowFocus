@@ -5,6 +5,8 @@
         ? $"right: {(100.0 - AnchorPercent).ToString("F1", CultureInfo.InvariantCulture)}%;"
         : $"left: {AnchorPercent.ToString("F1", CultureInfo.InvariantCulture)}%;";
     var netDelta = Point.CompletedValue - Point.CreatedValue;
+    var hasCreatedSplit = Point.CreatedValue > 0 && (Point.CreatedOneOffValue > 0 || Point.CreatedRecurringValue > 0);
+    var hasCompletedSplit = Point.CompletedValue > 0 && (Point.CompletedOneOffValue > 0 || Point.CompletedRecurringValue > 0);
 }
 
 <div class="ff-chart-tooltip" style="@tooltipStyle">
@@ -13,10 +15,24 @@
         <span>Создано (все):</span>
         <strong>@ProgressTimelineChartModel.FormatTooltipValue(Point.CreatedValue, AggregationMode)</strong>
     </div>
+    @if (hasCreatedSplit)
+    {
+        <div class="ff-chart-tooltip__row" style="font-size: 0.85em; color: var(--ff-text-secondary); padding-left: 8px;">
+            <span>разовые / повторки:</span>
+            <span>@ProgressTimelineChartModel.FormatTooltipValue(Point.CreatedOneOffValue, AggregationMode) / @ProgressTimelineChartModel.FormatTooltipValue(Point.CreatedRecurringValue, AggregationMode)</span>
+        </div>
+    }
     <div class="ff-chart-tooltip__row">
         <span>Выполнено (все):</span>
         <strong>@ProgressTimelineChartModel.FormatTooltipValue(Point.CompletedValue, AggregationMode)</strong>
     </div>
+    @if (hasCompletedSplit)
+    {
+        <div class="ff-chart-tooltip__row" style="font-size: 0.85em; color: var(--ff-text-secondary); padding-left: 8px;">
+            <span>разовые / повторки:</span>
+            <span>@ProgressTimelineChartModel.FormatTooltipValue(Point.CompletedOneOffValue, AggregationMode) / @ProgressTimelineChartModel.FormatTooltipValue(Point.CompletedRecurringValue, AggregationMode)</span>
+        </div>
+    }
     <div class="ff-chart-tooltip__row">
         <span>Баланс потока:</span>
         <strong style="color: @(netDelta > 0 ? "var(--ff-status-completed)" : netDelta < 0 ? "var(--ff-danger)" : "var(--ff-text-secondary)")">

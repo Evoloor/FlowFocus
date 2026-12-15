@@ -40,8 +40,23 @@ public interface ITaskRepository : IRepository<TaskItem>
     /// <summary>Пометить задачу как неактуальную</summary>
     void MarkIrrelevant(int taskId);
 
-    /// <summary>Вернуть задачу из неактуальных в актуальные</summary>
-    void RestoreFromIrrelevant(int taskId);
+    /// <summary>Вернуть задачу из неактуальных в актуальные (для повтора отменяет пропуск)</summary>
+    RestoreIrrelevantResult RestoreFromIrrelevant(int taskId, bool forceDeleteModifiedNext = false);
+
+    /// <summary>Восстановить снимок состояния расписания и отсрочки задачи (для отмены действия)</summary>
+    void RestoreTaskState(
+        int taskId,
+        Enums.TaskStatus status,
+        DateTime? scheduledDate,
+        Enums.DateSource dateSource,
+        DateTime? snoozedUntilDate,
+        bool isSnoozeActive,
+        DateTime? completedDate);
+
+    /// <summary>Восстановить даты повышений приоритета задачи (для отмены сдвига при отсрочке повторяющейся задачи)</summary>
+    void RestoreTaskEscalations(
+        int taskId,
+        IReadOnlyList<(int EscalationId, DateTime EscalationDate, bool IsApplied)> escalations);
 
     /// <summary>Переключить статус выполнения подзадачи (Planned <-> Completed)</summary>
     void ToggleSubtaskStatus(int subtaskId);
@@ -57,9 +72,6 @@ public interface ITaskRepository : IRepository<TaskItem>
 
     /// <summary>Получить интересную задачу для прокрастинации</summary>
     TaskItem? GetProcrastinationTask(List<int> excludeIds);
-
-    /// <summary>Получить наименее приоритетную задачу дня</summary>
-    TaskItem? GetLeastPriorityTaskOfDay();
 
     /// <summary>Удалить запись о связи между задачами</summary>
     void DeleteRelation(int relationId);

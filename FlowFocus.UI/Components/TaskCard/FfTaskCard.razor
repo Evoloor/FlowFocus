@@ -21,13 +21,19 @@
                           OnToggleComplete="OnToggleComplete"
                           OnToggleFavorite="OnToggleFavorite"
                           OnEdit="OnEdit"
-                          OnDelete="OnDelete" />
+                          OnSnooze="OnSnooze"
+                          OnUnsnooze="OnUnsnooze"
+                          OnMoveToDate="OnMoveToDate"
+                          OnMakeIrrelevant="OnMakeIrrelevant"
+                          OnRestore="OnRestore" />
 }
 else
 {
     <article class="@TaskCardDisplayHelper.BuildCardClass(viewState.IsBlocked, viewState.IsCompleted, viewState.IsNotConfigured, viewState.IsIrrelevant)"
              style="--_priority-color: @viewState.PriorityColor;"
-             title="@(Task.Priority is not null ? $"Приоритет: {Task.Priority.Name}" : null)">
+             title="@(Task.Priority is not null ? $"Приоритет: {Task.Priority.Name}" : null)"
+             @ontouchstart="HandleTouchStart"
+             @ontouchend="e => HandleTouchEnd(e, viewState)">
         <header class="ff-card-header">
             <div class="ff-card-main">
                 <FfTaskStatusControl IsBlocked="viewState.IsBlocked"
@@ -91,6 +97,22 @@ else
                                 <span>Неактуальна</span>
                             </span>
                         }
+
+                        @if (viewState.IsSnoozed && !string.IsNullOrEmpty(viewState.SnoozedUntilText))
+                        {
+                            <span class="ff-badge ff-badge--snoozed" title="@viewState.SnoozedUntilText">
+                                <FfIcon Name="FfIconName.Clock" Size="12" />
+                                <span>@viewState.SnoozedUntilText</span>
+                            </span>
+                        }
+
+                        @if (!string.IsNullOrEmpty(viewState.AtRiskTooltip))
+                        {
+                            <span class="ff-badge ff-badge--at-risk" title="@viewState.AtRiskTooltip">
+                                <FfIcon Name="FfIconName.AlertTriangle" Size="12" />
+                                <span>Срок под угрозой</span>
+                            </span>
+                        }
                     </div>
                 </div>
             </div>
@@ -115,13 +137,19 @@ else
                     <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.RotateCcw" IconOnly="true"
                               AriaLabel="Вернуть из неактуальных" Title="Вернуть из неактуальных" OnClick="() => OnRestore.InvokeAsync(Task)" />
                 }
-                else if (!viewState.IsCompleted)
+                else if (viewState.IsNotConfigured)
                 {
                     <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Archive" IconOnly="true"
-                              AriaLabel="Сделать неактуальной" Title="Сделать неактуальной" OnClick="() => OnMakeIrrelevant.InvokeAsync(Task)" />
+                              AriaLabel="Сделать неактуальной" Title="Неактуально" OnClick="() => OnMakeIrrelevant.InvokeAsync(Task)" />
                 }
-                <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Trash" IconOnly="true"
-                          AriaLabel="Удалить задачу" Title="Удалить" OnClick="() => OnDelete.InvokeAsync(Task)" />
+                else if (!viewState.IsCompleted)
+                {
+                    <FfSnoozePopover Task="Task"
+                                     OnSnooze="d => OnSnooze.InvokeAsync((Task, d))"
+                                     OnUnsnooze="() => OnUnsnooze.InvokeAsync(Task)"
+                                     OnMoveToDate="d => OnMoveToDate.InvokeAsync((Task, d))"
+                                     OnMarkIrrelevant="() => OnMakeIrrelevant.InvokeAsync(Task)" />
+                }
             </div>
         </header>
 
@@ -239,13 +267,18 @@ else
     [Parameter] public EventCallback<TaskItem> OnToggleComplete { get; set; }
     [Parameter] public EventCallback<TaskItem> OnToggleFavorite { get; set; }
     [Parameter] public EventCallback<TaskItem> OnEdit { get; set; }
+    [Parameter] public EventCallback<(TaskItem Task, DateTime UntilDate)> OnSnooze { get; set; }
+    [Parameter] public EventCallback<TaskItem> OnUnsnooze { get; set; }
+    [Parameter] public EventCallback<(TaskItem Task, DateTime TargetDate)> OnMoveToDate { get; set; }
     [Parameter] public EventCallback<TaskItem> OnMakeIrrelevant { get; set; }
     [Parameter] public EventCallback<TaskItem> OnRestore { get; set; }
-    [Parameter] public EventCallback<TaskItem> OnDelete { get; set; }
     [Parameter] public EventCallback<SubtaskItem> OnToggleSubtaskComplete { get; set; }
 
     private bool _revealSpoiler;
     private int _lastTaskId;
+    private double _touchStartX;
+    private double _touchStartY;
+    private bool _hasTouchStart;
 
     protected override void OnParametersSet()
     {
@@ -253,6 +286,39 @@ else
         {
             _lastTaskId = Task.Id;
             _revealSpoiler = false;
+        }
+    }
+
+    private void HandleTouchStart(TouchEventArgs e)
+    {
+        if (e.Touches.Length > 0)
+        {
+            _touchStartX = e.Touches[0].ClientX;
+            _touchStartY = e.Touches[0].ClientY;
+            _hasTouchStart = true;
+        }
+    }
+
+    private async Task HandleTouchEnd(TouchEventArgs e, TaskCardViewState viewState)
+    {
+        if (!_hasTouchStart || e.ChangedTouches.Length == 0)
+        {
+            _hasTouchStart = false;
+            return;
+        }
+
+        _hasTouchStart = false;
+        var targetDate = TaskCardDisplayHelper.ResolveSwipeSnoozeDate(
+            Task,
+            viewState.IsCompleted,
+            viewState.IsIrrelevant,
+            viewState.IsNotConfigured,
+            e.ChangedTouches[0].ClientX - _touchStartX,
+            e.ChangedTouches[0].ClientY - _touchStartY);
+
+        if (targetDate.HasValue)
+        {
+            await OnSnooze.InvokeAsync((Task, targetDate.Value));
         }
     }
 }

@@ -51,14 +51,26 @@ public sealed class SettingsUseCase(
 
     public List<ExternalCondition> GetConditions() => conditionRepo.GetAll();
 
-    public void ToggleConditionActive(int conditionId, bool isActive)
+    public IReadOnlyList<TaskItem> ToggleConditionActive(int conditionId, bool isActive)
     {
+        var unblocked = conditionRepo.GetTasksUnblockedByConditionToggle(conditionId, isActive);
         conditionRepo.ToggleConditionActive(conditionId, isActive);
+        foreach (var task in unblocked)
+        {
+            task.Status = Core.Enums.TaskStatus.Planned;
+        }
+        return unblocked;
     }
 
-    public void DeleteCondition(int conditionId)
+    public IReadOnlyList<TaskItem> DeleteCondition(int conditionId)
     {
+        var unblocked = conditionRepo.GetTasksUnblockedByConditionDelete(conditionId);
         conditionRepo.DeleteCondition(conditionId);
+        foreach (var task in unblocked)
+        {
+            task.Status = Core.Enums.TaskStatus.Planned;
+        }
+        return unblocked;
     }
 
     public void ReorderPriorities(List<PriorityDraft> items, PriorityDraft movedItem, int newIndex)

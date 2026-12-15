@@ -111,6 +111,12 @@ public class TaskRepository(
 
         TaskActiveStatusHelper.RecalculateActiveStatusAndRecurringDate(Context, trackedEntity);
 
+        if (trackedEntity.DateSource == DateSource.Manual && trackedEntity.ScheduledDate.HasValue)
+        {
+            trackedEntity.SnoozedUntilDate = null;
+            trackedEntity.IsSnoozeActive = false;
+        }
+
         trackedEntity.LastChangesOn = DateTime.UtcNow;
         Context.SaveChanges();
 
@@ -304,11 +310,14 @@ public class TaskRepository(
 
     public List<TaskItem> GetOverdueTasks()
     {
-        var todayStart = TodoDay.Today.Date;
+        var today = TodoDay.Today;
+        var todayStart = today.Date;
         return [.. GetBaseQuery()
             .WhereActive()
             .Where(t => t.ScheduledDate != null && t.ScheduledDate < todayStart)
-            .Where(t => !t.Conditions.Any(c => c.Condition != null && c.Condition.IsActive != c.RequireActive))];
+            .Where(t => !t.Conditions.Any(c => c.Condition != null && c.Condition.IsActive != c.RequireActive))
+            .ToList()
+            .Where(t => !t.IsCurrentlySnoozed(today))];
     }
 
     public List<TaskItem> GetTasksUnblockedBy(int taskId) =>
@@ -328,28 +337,16 @@ public class TaskRepository(
             .WhereActive()
             .OrderBy(t => t.Title)];
 
-    public TaskItem? GetProcrastinationTask(List<int> excludeIds) =>
-        GetBaseQuery()
+    public TaskItem? GetProcrastinationTask(List<int> excludeIds)
+    {
+        var today = TodoDay.Today;
+        return GetBaseQuery()
             .Where(t => t.Status == TaskStatus.Planned &&
                         t.Interest >= AppConfig.MinProcrastinationInterest &&
                         !excludeIds.Contains(t.Id))
             .ToList()
+            .Where(t => !t.IsCurrentlySnoozed(today))
             .OrderByDescending(t => t.Interest - Math.Sqrt(t.Priority?.Order ?? 99))
-            .FirstOrDefault();
-
-    public TaskItem? GetLeastPriorityTaskOfDay()
-    {
-        var today = TodoDay.Today;
-        var start = today.Date;
-        var end = today.Tomorrow.Date;
-        return GetBaseQuery()
-            .Where(t => t.Status == TaskStatus.Planned &&
-                        t.ScheduledDate != null &&
-                        t.ScheduledDate >= start &&
-                        t.ScheduledDate < end)
-            .ToList()
-            .OrderByDescending(t => t.Priority?.Order ?? 99)
-            .ThenBy(t => t.Interest ?? 0)
             .FirstOrDefault();
     }
 
@@ -369,18 +366,176 @@ public class TaskRepository(
             Context, GetById(taskId), TaskStatus.Irrelevant, null, _recurrenceService,
             (id, action) => UpdatePartial(id, action), Add, NotifyChanged);
 
-    public void RestoreFromIrrelevant(int taskId) =>
+    public RestoreIrrelevantResult RestoreFromIrrelevant(int taskId, bool forceDeleteModifiedNext = false)
+    {
+        var trackedTask = GetTrackedQuery()
+            .Include(t => t.Subtasks)
+            .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
+            .Include(t => t.InverseRelations).ThenInclude(r => r.SourceTask)
+            .FirstOrDefault(t => t.Id == taskId);
+
+        if (trackedTask == null)
+        {
+            return new RestoreIrrelevantResult(RestoreIrrelevantStatus.NotFound, "Задача не найдена.");
+        }
+
+        if (trackedTask.Status != TaskStatus.Irrelevant)
+        {
+            return new RestoreIrrelevantResult(RestoreIrrelevantStatus.Restored);
+        }
+
+        TaskItem? removedNextInstance = null;
+        if (trackedTask.IsRecurring && trackedTask.RecurrenceType != RecurrenceType.None)
+        {
+            var seriesId = trackedTask.RecurrenceSourceId ?? trackedTask.Id;
+            var subsequentInstances = Context.Tasks
+                .Include(t => t.Subtasks)
+                .Where(t => t.Id > trackedTask.Id && (t.RecurrenceSourceId == seriesId || t.Id == seriesId))
+                .OrderBy(t => t.Id)
+                .ToList();
+
+            if (subsequentInstances.Any(t => t.Status == TaskStatus.Completed))
+            {
+                return new RestoreIrrelevantResult(
+                    RestoreIrrelevantStatus.BlockedNextCompleted,
+                    "Нельзя вернуть задачу: следующий экземпляр серии уже выполнен.");
+            }
+
+            var nextInstance = subsequentInstances.FirstOrDefault();
+            if (nextInstance != null)
+            {
+
+                var isModified = IsNextRecurringInstanceModified(trackedTask, nextInstance);
+                if (isModified && !forceDeleteModifiedNext)
+                {
+                    return new RestoreIrrelevantResult(
+                        RestoreIrrelevantStatus.RequiresConfirmationNextModified,
+                        $"Следующий экземпляр «{nextInstance.Title}» был изменён. При возврате этой задачи его изменения будут потеряны.",
+                        nextInstance.Id,
+                        nextInstance.Title);
+                }
+
+                var nextRelations = Context.TaskRelations
+                    .Where(r => r.SourceTaskId == nextInstance.Id || r.TargetTaskId == nextInstance.Id)
+                    .ToList();
+                if (nextRelations.Count > 0)
+                {
+                    Context.TaskRelations.RemoveRange(nextRelations);
+                }
+
+                var affectedRules = Context.RecurringRelationRules
+                    .Where(rr => rr.LastLinkedSourceTaskId == nextInstance.Id || rr.LastLinkedTargetTaskId == nextInstance.Id)
+                    .ToList();
+                foreach (var rule in affectedRules)
+                {
+                    if (rule.LastLinkedSourceTaskId == nextInstance.Id) rule.LastLinkedSourceTaskId = null;
+                    if (rule.LastLinkedTargetTaskId == nextInstance.Id) rule.LastLinkedTargetTaskId = null;
+                }
+
+                removedNextInstance = nextInstance;
+                Context.Tasks.Remove(nextInstance);
+            }
+        }
+
+        trackedTask.Status = TaskStatus.Planned;
+        trackedTask.CompletedDate = null;
+        if (trackedTask.SnoozedUntilDate.HasValue && new TodoDay(trackedTask.SnoozedUntilDate.Value) > TodoDay.Today)
+        {
+            trackedTask.IsSnoozeActive = true;
+        }
+        trackedTask.LastChangesOn = DateTime.UtcNow;
+
+        Context.SaveChanges();
+
+        if (removedNextInstance != null)
+        {
+            RecurringSeriesHelper.TransferRecurringRelationsOnClone(Context, removedNextInstance, trackedTask);
+        }
+
+        NotifyChanged();
+        return new RestoreIrrelevantResult(RestoreIrrelevantStatus.Restored);
+    }
+
+    private static bool IsNextRecurringInstanceModified(TaskItem skippedTask, TaskItem nextInstance)
+    {
+        if (nextInstance.Title != skippedTask.Title
+            || nextInstance.Description != skippedTask.Description
+            || nextInstance.EstimatedMinutes != skippedTask.EstimatedMinutes
+            || nextInstance.Complexity != skippedTask.Complexity
+            || nextInstance.Interest != skippedTask.Interest
+            || nextInstance.DateSource == DateSource.Manual
+            || nextInstance.Subtasks.Count != skippedTask.Subtasks.Count
+            || nextInstance.Subtasks.Any(s => s.Status == TaskStatus.Completed))
+        {
+            return true;
+        }
+
+        return (nextInstance.LastChangesOn - nextInstance.CreatedDate).TotalSeconds > 1;
+    }
+
+    public void RestoreTaskState(
+        int taskId,
+        TaskStatus status,
+        DateTime? scheduledDate,
+        DateSource dateSource,
+        DateTime? snoozedUntilDate,
+        bool isSnoozeActive,
+        DateTime? completedDate)
+    {
         UpdatePartial(taskId, t =>
         {
-            t.Status = TaskStatus.Planned;
-            t.CompletedDate = null;
+            t.Status = status;
+            t.ScheduledDate = scheduledDate;
+            t.DateSource = dateSource;
+            t.SnoozedUntilDate = snoozedUntilDate;
+            t.IsSnoozeActive = isSnoozeActive;
+            t.CompletedDate = completedDate;
         });
+    }
+
+    public void RestoreTaskEscalations(
+        int taskId,
+        IReadOnlyList<(int EscalationId, DateTime EscalationDate, bool IsApplied)> escalations)
+    {
+        if (escalations.Count == 0) return;
+
+        var task = Context.Tasks
+            .Include(t => t.PriorityEscalations)
+            .FirstOrDefault(t => t.Id == taskId);
+        if (task == null) return;
+
+        var changed = false;
+        foreach (var (escalationId, escalationDate, isApplied) in escalations)
+        {
+            var esc = task.PriorityEscalations.FirstOrDefault(e => e.Id == escalationId);
+            if (esc == null) continue;
+
+            if (esc.EscalationDate != escalationDate || esc.IsApplied != isApplied)
+            {
+                esc.EscalationDate = escalationDate;
+                esc.IsApplied = isApplied;
+                esc.LastChangesOn = DateTime.UtcNow;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            task.LastChangesOn = DateTime.UtcNow;
+            Context.SaveChanges();
+            NotifyChanged();
+        }
+    }
 
     public void ReopenTask(int taskId) =>
         UpdatePartial(taskId, t =>
         {
             t.Status = TaskStatus.Planned;
             t.CompletedDate = null;
+            if (t.SnoozedUntilDate.HasValue && new TodoDay(t.SnoozedUntilDate.Value) > TodoDay.Today)
+            {
+                t.IsSnoozeActive = true;
+            }
         });
 
     public void ToggleSubtaskStatus(int subtaskId) =>
