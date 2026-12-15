@@ -59,6 +59,29 @@ export function shouldOpenUpward(el, requiredHeight) {
     }
 }
 
+const outsideClickCleanups = new WeakMap();
+
+export function registerOutsideClick(el, dotNetRef) {
+    unregisterOutsideClick(el);
+    if (!el || !dotNetRef) return;
+    const handler = (e) => {
+        if (!el.contains(e.target)) {
+            dotNetRef.invokeMethodAsync("CloseFromOutsideAsync").catch(() => {});
+        }
+    };
+    document.addEventListener("pointerdown", handler, true);
+    outsideClickCleanups.set(el, () => document.removeEventListener("pointerdown", handler, true));
+}
+
+export function unregisterOutsideClick(el) {
+    if (!el) return;
+    const cleanup = outsideClickCleanups.get(el);
+    if (cleanup) {
+        cleanup();
+        outsideClickCleanups.delete(el);
+    }
+}
+
 export function playToastSound(severity) {
     if (getMuted()) return;
     try {

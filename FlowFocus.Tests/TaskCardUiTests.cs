@@ -439,4 +439,31 @@ public class TaskCardUiTests : IntegrationTestBase
         movedTo.Should().NotBeNull();
         movedTo!.Value.Date.Should().Be(today.ToDateTime().Date);
     }
+
+    [Fact]
+    public async Task SnoozePopover_ComputesPlacementBeforeOpening_AndClosesFromOutside()
+    {
+        await using var ctx = new BunitContext();
+        var module = ctx.JSInterop.SetupModule("./_content/FlowFocus.UI/js/ff-sound.js");
+        module.Setup<bool>("shouldOpenUpward", _ => true).SetResult(true);
+        module.SetupVoid("registerOutsideClick", _ => true).SetVoidResult();
+        module.SetupVoid("unregisterOutsideClick", _ => true).SetVoidResult();
+
+        var task = new TaskItemBuilder()
+            .WithId(806)
+            .WithTitle("Нижняя карточка")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.Manual)
+            .Build();
+
+        var cut = ctx.Render<FfSnoozePopover>(p => p.Add(x => x.Task, task));
+        cut.FindAll(".ff-snooze-menu").Should().BeEmpty();
+
+        await cut.Find("button[aria-label='Отложить задачу']").ClickAsync();
+
+        var menu = cut.Find(".ff-snooze-menu");
+        menu.ClassList.Should().Contain("ff-snooze-menu--up");
+
+        await cut.Instance.CloseFromOutsideAsync();
+        cut.FindAll(".ff-snooze-menu").Should().BeEmpty();
+    }
 }

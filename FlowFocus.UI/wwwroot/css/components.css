@@ -3009,10 +3009,7 @@ html, body, .ff-root, .ff-root * {
 }
 
 .ff-snooze-backdrop {
-  position: fixed;
-  inset: -100vh -100vw;
-  z-index: calc(var(--ff-z-dropdown) - 1);
-  background: transparent;
+  display: none;
 }
 
 .ff-snooze-menu {
@@ -3149,7 +3146,10 @@ html, body, .ff-root, .ff-root * {
   }
 
   .ff-snooze-backdrop {
+    display: block;
+    position: fixed;
     inset: 0;
+    z-index: calc(var(--ff-z-dropdown) - 1);
     background: var(--ff-backdrop-scrim);
   }
 
