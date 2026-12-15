@@ -160,8 +160,14 @@ public partial class FfTaskListWorkspace : IDisposable
             onCommit: () =>
             {
                 _pendingCompleteToasts.Remove(taskId);
-                Coordinator.ClearPendingCompleted(taskId);
-                TaskActions.CompleteTask(taskId);
+                try
+                {
+                    TaskActions.CompleteTask(taskId);
+                }
+                finally
+                {
+                    Coordinator.ClearPendingCompleted(taskId);
+                }
             });
         _pendingCompleteToasts[taskId] = toastId;
     }
@@ -187,8 +193,14 @@ public partial class FfTaskListWorkspace : IDisposable
             onUndo: () => Coordinator.ClearPendingHidden(taskId),
             onCommit: () =>
             {
-                Coordinator.ClearPendingHidden(taskId);
-                TaskActions.MarkIrrelevant(taskId);
+                try
+                {
+                    TaskActions.MarkIrrelevant(taskId);
+                }
+                finally
+                {
+                    Coordinator.ClearPendingHidden(taskId);
+                }
             });
         return Task.CompletedTask;
     }
@@ -213,8 +225,14 @@ public partial class FfTaskListWorkspace : IDisposable
             onUndo: () => Coordinator.ClearPendingHidden(taskId),
             onCommit: () =>
             {
-                Coordinator.ClearPendingHidden(taskId);
-                TaskActions.DeleteTask(taskId);
+                try
+                {
+                    TaskActions.DeleteTask(taskId);
+                }
+                finally
+                {
+                    Coordinator.ClearPendingHidden(taskId);
+                }
             });
         return Task.CompletedTask;
     }

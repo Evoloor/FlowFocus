@@ -261,4 +261,80 @@ public class TaskCardUiTests : IntegrationTestBase
         cut.Find("button[aria-label='Удалить задачу']").Click();
         cut.FindAll(".ff-header-budget").Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task FfTaskListWorkspace_DeferredToastCommit_UpdatesTaskBeforeClearingPendingFlag()
+    {
+        var task = new TaskItemBuilder()
+            .WithId(553)
+            .WithTitle("Отложенное завершение")
+            .WithScheduledDate(TodoDay.Today.ToDateTime(), DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        TaskRepo.Add(task);
+
+        var settingsRepo = Substitute.For<ISettingsRepository>();
+        settingsRepo.GetUserSettings().Returns(new UserSettings());
+
+        await using BunitContext listCtx = new();
+        listCtx.Services.AddPresentationLayer();
+        listCtx.Services.AddFlowFocusUi();
+        listCtx.Services.AddSingleton<ITaskRepository>(TaskRepo);
+        listCtx.Services.AddSingleton<ITagRepository>(TagRepo);
+        listCtx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        listCtx.Services.AddSingleton<ISettingsRepository>(settingsRepo);
+        listCtx.Services.AddSingleton<INotificationService>(NotificationService);
+        listCtx.Services.AddSingleton<IPlannerService>(PlannerService);
+        listCtx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var toastService = listCtx.Services.GetRequiredService<FfToastService>();
+        var coordinator = listCtx.Services.GetRequiredService<FfWorkspaceCoordinator>();
+
+        var cut = listCtx.Render<FfTaskListWorkspace>(parameters => parameters
+            .Add(p => p.DefaultFilter, new TaskListFilter { Type = TaskListFilterType.Today })
+            .Add(p => p.ShowFilters, false)
+            .Add(p => p.ShowQuickAdd, false));
+
+        cut.FindAll(".ff-task-card").Should().ContainSingle();
+
+        cut.Find("button[aria-label='Отметить выполненной']").Click();
+        coordinator.IsPendingCompleted(task.Id).Should().BeTrue();
+        cut.FindAll(".ff-task-card").Should().BeEmpty();
+
+        TaskStatus? statusWhenPendingCleared = null;
+        coordinator.StateChanged += () =>
+        {
+            if (!coordinator.IsPendingCompleted(task.Id))
+            {
+                statusWhenPendingCleared = TaskRepo.GetById(task.Id)?.Status;
+            }
+        };
+
+        var toastId = toastService.Toasts.Single().Id;
+        toastService.Dismiss(toastId);
+
+        statusWhenPendingCleared.Should().Be(TaskStatus.Completed);
+        cut.FindAll(".ff-task-card").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void FfToastService_MutedChanged_FiresOnlyWhenMuteStateChanges()
+    {
+        using var toastService = new FfToastService();
+        var mutedChangedCount = 0;
+        toastService.MutedChanged += () => mutedChangedCount++;
+
+        var id = toastService.ShowUndoable("Тест", FfToastSeverity.Info, () => { });
+        toastService.Dismiss(id);
+        mutedChangedCount.Should().Be(0);
+
+        toastService.ToggleMute();
+        mutedChangedCount.Should().Be(1);
+
+        toastService.SetMuted(true);
+        mutedChangedCount.Should().Be(1);
+
+        toastService.ToggleMute();
+        mutedChangedCount.Should().Be(2);
+    }
 }

@@ -26,6 +26,7 @@ public sealed class FfToastService : IDisposable
     private readonly object _sync = new();
 
     public event Action? Changed;
+    public event Action? MutedChanged;
     public event Action<FfToastSeverity>? SoundRequested;
 
     public bool IsMuted { get; private set; }
@@ -34,6 +35,7 @@ public sealed class FfToastService : IDisposable
     {
         if (IsMuted == muted) return;
         IsMuted = muted;
+        MutedChanged?.Invoke();
         Changed?.Invoke();
     }
 

@@ -2,6 +2,10 @@
    FlowFocus.UI — Disciplined Glassmorphism Design System
    ========================================================================== */
 
+html {
+  scrollbar-gutter: stable;
+}
+
 html, body, #app {
   width: 100%;
   margin: 0;
@@ -1795,6 +1799,7 @@ html, body, .ff-root, .ff-root * {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 20px 22px;
   display: flex;
   flex-direction: column;
@@ -2854,7 +2859,9 @@ html, body, .ff-root, .ff-root * {
 /* Elevate containers holding open popovers above sibling backdrop-filter cards */
 .ff-glass-group:has(.ff-dropdown__menu),
 .ff-glass-card:has(.ff-dropdown__menu),
+.ff-glass-card:has(.ff-autocomplete__dropdown),
 .ff-editor-section:has(.ff-dropdown__menu),
+.ff-editor-section:has(.ff-autocomplete__dropdown),
 .ff-priority-row:has(.ff-dropdown__menu),
 .ff-command-deck:has(.ff-dropdown__menu),
 .ff-dash-filters:has(.ff-dropdown__menu),

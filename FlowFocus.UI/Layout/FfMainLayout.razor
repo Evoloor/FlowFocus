@@ -226,7 +226,7 @@
         ShellState.SettingsChanged += OnShellSettingsChanged;
         ShellState.NotConfiguredCountChanged += OnShellStateChanged;
         Coordinator.StateChanged += OnShellStateChanged;
-        ToastService.Changed += OnShellStateChanged;
+        ToastService.MutedChanged += OnShellStateChanged;
     }
 
     private void OnShellSettingsChanged()
@@ -312,6 +312,6 @@
         ShellState.SettingsChanged -= OnShellSettingsChanged;
         ShellState.NotConfiguredCountChanged -= OnShellStateChanged;
         Coordinator.StateChanged -= OnShellStateChanged;
-        ToastService.Changed -= OnShellStateChanged;
+        ToastService.MutedChanged -= OnShellStateChanged;
     }
 }
