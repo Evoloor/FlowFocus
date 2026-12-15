@@ -8,8 +8,12 @@
 }
 else if (IsNotConfigured)
 {
-    <button type="button" class="ff-status-btn ff-status-btn--not-configured" disabled title="Требует настройки">
-        <FfIcon Name="FfIconName.DashedCircle" Size="12" />
+    <button type="button"
+            class="ff-status-btn ff-status-btn--not-configured"
+            title="Настроить задачу"
+            aria-label="Настроить задачу"
+            @onclick="OnConfigure">
+        <FfIcon Name="FfIconName.DashedCircle" Size="17" />
     </button>
 }
 else if (IsIrrelevant)
@@ -40,4 +44,5 @@ else
     [Parameter] public bool IsIrrelevant { get; set; }
     [Parameter] public string? BlockingReason { get; set; }
     [Parameter] public EventCallback OnToggleComplete { get; set; }
+    [Parameter] public EventCallback OnConfigure { get; set; }
 }

@@ -849,12 +849,6 @@ html, body, .ff-root, .ff-root * {
   border-block-start-color: color-mix(in oklab, var(--ff-status-blocked) 42%, var(--ff-rim-top));
 }
 
-.ff-task-card--not-configured,
-.ff-task-row--not-configured {
-  border-style: dashed;
-  border-color: color-mix(in oklab, var(--ff-status-not-configured) 42%, var(--ff-rim-side));
-}
-
 .ff-task-card--completed,
 .ff-task-row--completed {
   opacity: 0.78;
@@ -1158,11 +1152,16 @@ html, body, .ff-root, .ff-root * {
 }
 
 .ff-status-btn--not-configured {
-  border-style: dashed;
-  border-color: color-mix(in oklab, var(--ff-status-not-configured) 60%, transparent);
-  background-color: var(--ff-status-not-configured-subtle);
-  color: var(--ff-status-not-configured);
-  cursor: not-allowed;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--ff-text-muted);
+  cursor: pointer;
+}
+
+.ff-status-btn--not-configured:hover {
+  border-color: transparent;
+  background-color: var(--ff-accent-subtle);
+  color: var(--ff-accent);
 }
 
 .ff-status-btn--irrelevant {
@@ -1418,9 +1417,9 @@ html, body, .ff-root, .ff-root * {
 }
 
 .ff-badge--status-not-configured {
-  color: var(--ff-status-not-configured);
-  border-color: color-mix(in oklab, var(--ff-status-not-configured) 35%, transparent);
-  background-color: var(--ff-status-not-configured-subtle);
+  color: var(--ff-text-secondary);
+  border-color: var(--ff-rim-side);
+  background-color: var(--ff-glass-chip-bg);
 }
 
 .ff-badge--status-completed {

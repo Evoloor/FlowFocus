@@ -170,6 +170,7 @@
                     IsOptimisticCompleted="Coordinator.IsPendingCompleted(task.Id)"
                     ReferenceDay="TodoDay.Today"
                     ContextDay="ContextDay"
+                    HideNotConfiguredBadge="IsNotConfiguredWorkspace"
                     OnToggleComplete="HandleToggleComplete"
                     OnToggleFavorite="HandleToggleFavorite"
                     OnEdit="t => Coordinator.OpenEditTask(t)"

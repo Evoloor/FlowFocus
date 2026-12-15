@@ -40,6 +40,7 @@ public partial class FfTaskListWorkspace : IDisposable
         bool IsManualMove = false);
 
     private bool IsTodayWorkspace => DefaultFilter?.Type == TaskListFilterType.Today;
+    private bool IsNotConfiguredWorkspace => DefaultFilter?.Type == TaskListFilterType.NotConfigured;
 
     protected override void OnInitialized()
     {

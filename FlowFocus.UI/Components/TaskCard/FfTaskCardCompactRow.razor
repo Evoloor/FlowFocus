@@ -11,7 +11,8 @@
                              IsNotConfigured="ViewState.IsNotConfigured"
                              IsIrrelevant="ViewState.IsIrrelevant"
                              BlockingReason="@ViewState.BlockingReason"
-                             OnToggleComplete="() => OnToggleComplete.InvokeAsync(Task)" />
+                             OnToggleComplete="() => OnToggleComplete.InvokeAsync(Task)"
+                             OnConfigure="() => OnEdit.InvokeAsync(Task)" />
 
         @if (HideTaskTitlesDefault && Task.HideUnderSpoiler)
         {
@@ -53,11 +54,10 @@
                     <span>Блок</span>
                 </span>
             }
-            else if (ViewState.IsNotConfigured)
+            else if (ViewState.IsNotConfigured && !HideNotConfiguredBadge)
             {
-                <span class="ff-micro-ind" title="Требует настройки">
-                    <FfIcon Name="FfIconName.DashedCircle" Size="11" />
-                    <span>Настроить</span>
+                <span class="ff-micro-ind" title="Ненастроенная задача">
+                    <span>Черновик</span>
                 </span>
             }
 
@@ -149,25 +149,32 @@
     </div>
 
     <div class="ff-row-actions">
-        <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Pencil" IconOnly="true"
-                  AriaLabel="Редактировать" Title="Редактировать" OnClick="() => OnEdit.InvokeAsync(Task)" />
-        @if (ViewState.IsIrrelevant)
+        @if (ViewState.IsNotConfigured)
         {
-            <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.RotateCcw" IconOnly="true"
-                      AriaLabel="Вернуть из неактуальных" Title="Вернуть из неактуальных" OnClick="() => OnRestore.InvokeAsync(Task)" />
-        }
-        else if (ViewState.IsNotConfigured)
-        {
+            <FfButton Variant="FfButtonVariant.Outline" Size="FfButtonSize.Sm"
+                      AriaLabel="Настроить задачу" Title="Настроить задачу" OnClick="() => OnEdit.InvokeAsync(Task)">
+                Настроить
+            </FfButton>
             <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Archive" IconOnly="true"
                       AriaLabel="Сделать неактуальной" Title="Неактуально" OnClick="() => OnMakeIrrelevant.InvokeAsync(Task)" />
         }
-        else if (!ViewState.IsCompleted)
+        else
         {
-            <FfSnoozePopover Task="Task"
-                             OnSnooze="d => OnSnooze.InvokeAsync((Task, d))"
-                             OnUnsnooze="() => OnUnsnooze.InvokeAsync(Task)"
-                             OnMoveToDate="d => OnMoveToDate.InvokeAsync((Task, d))"
-                             OnMarkIrrelevant="() => OnMakeIrrelevant.InvokeAsync(Task)" />
+            <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Pencil" IconOnly="true"
+                      AriaLabel="Редактировать" Title="Редактировать" OnClick="() => OnEdit.InvokeAsync(Task)" />
+            @if (ViewState.IsIrrelevant)
+            {
+                <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.RotateCcw" IconOnly="true"
+                          AriaLabel="Вернуть из неактуальных" Title="Вернуть из неактуальных" OnClick="() => OnRestore.InvokeAsync(Task)" />
+            }
+            else if (!ViewState.IsCompleted)
+            {
+                <FfSnoozePopover Task="Task"
+                                 OnSnooze="d => OnSnooze.InvokeAsync((Task, d))"
+                                 OnUnsnooze="() => OnUnsnooze.InvokeAsync(Task)"
+                                 OnMoveToDate="d => OnMoveToDate.InvokeAsync((Task, d))"
+                                 OnMarkIrrelevant="() => OnMakeIrrelevant.InvokeAsync(Task)" />
+            }
         }
     </div>
 </article>
@@ -176,6 +183,7 @@
     [Parameter, EditorRequired] public TaskItem Task { get; set; } = default!;
     [Parameter, EditorRequired] public TaskCardViewState ViewState { get; set; } = default!;
     [Parameter] public TodoDay? ContextDay { get; set; }
+    [Parameter] public bool HideNotConfiguredBadge { get; set; }
     [Parameter] public bool HideTaskTitlesDefault { get; set; }
     [Parameter] public bool IsOptimisticCompleted { get; set; }
     [Parameter] public bool RevealSpoiler { get; set; }

@@ -12,6 +12,7 @@
     <FfTaskCardCompactRow Task="Task"
                           ViewState="viewState"
                           ContextDay="ContextDay"
+                          HideNotConfiguredBadge="HideNotConfiguredBadge"
                           HideTaskTitlesDefault="HideTaskTitlesDefault"
                           IsOptimisticCompleted="IsOptimisticCompleted"
                           RevealSpoiler="_revealSpoiler"
@@ -41,7 +42,8 @@ else
                                      IsNotConfigured="viewState.IsNotConfigured"
                                      IsIrrelevant="viewState.IsIrrelevant"
                                      BlockingReason="@viewState.BlockingReason"
-                                     OnToggleComplete="() => OnToggleComplete.InvokeAsync(Task)" />
+                                     OnToggleComplete="() => OnToggleComplete.InvokeAsync(Task)"
+                                     OnConfigure="() => OnEdit.InvokeAsync(Task)" />
 
                 <div class="ff-card-title-group">
                     <div class="ff-card-title-line">
@@ -85,11 +87,10 @@ else
                                 <span class="ff-truncate">@(viewState.BlockingReason ?? "Заблокирована")</span>
                             </span>
                         }
-                        else if (viewState.IsNotConfigured)
+                        else if (viewState.IsNotConfigured && !HideNotConfiguredBadge)
                         {
                             <span class="ff-badge ff-badge--status-not-configured">
-                                <FfIcon Name="FfIconName.DashedCircle" Size="12" />
-                                <span>Требует настройки</span>
+                                <span>Черновик</span>
                             </span>
                         }
                         else if (viewState.IsIrrelevant)
@@ -132,25 +133,32 @@ else
             </div>
 
             <div class="ff-card-actions">
-                <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Pencil" IconOnly="true"
-                          AriaLabel="Редактировать задачу" Title="Редактировать" OnClick="() => OnEdit.InvokeAsync(Task)" />
-                @if (viewState.IsIrrelevant)
+                @if (viewState.IsNotConfigured)
                 {
-                    <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.RotateCcw" IconOnly="true"
-                              AriaLabel="Вернуть из неактуальных" Title="Вернуть из неактуальных" OnClick="() => OnRestore.InvokeAsync(Task)" />
-                }
-                else if (viewState.IsNotConfigured)
-                {
+                    <FfButton Variant="FfButtonVariant.Outline" Size="FfButtonSize.Sm" Icon="FfIconName.SlidersHorizontal"
+                              AriaLabel="Настроить задачу" Title="Настроить задачу" OnClick="() => OnEdit.InvokeAsync(Task)">
+                        Настроить
+                    </FfButton>
                     <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Archive" IconOnly="true"
                               AriaLabel="Сделать неактуальной" Title="Неактуально" OnClick="() => OnMakeIrrelevant.InvokeAsync(Task)" />
                 }
-                else if (!viewState.IsCompleted)
+                else
                 {
-                    <FfSnoozePopover Task="Task"
-                                     OnSnooze="d => OnSnooze.InvokeAsync((Task, d))"
-                                     OnUnsnooze="() => OnUnsnooze.InvokeAsync(Task)"
-                                     OnMoveToDate="d => OnMoveToDate.InvokeAsync((Task, d))"
-                                     OnMarkIrrelevant="() => OnMakeIrrelevant.InvokeAsync(Task)" />
+                    <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.Pencil" IconOnly="true"
+                              AriaLabel="Редактировать задачу" Title="Редактировать" OnClick="() => OnEdit.InvokeAsync(Task)" />
+                    @if (viewState.IsIrrelevant)
+                    {
+                        <FfButton Variant="FfButtonVariant.Ghost" Size="FfButtonSize.Sm" Icon="FfIconName.RotateCcw" IconOnly="true"
+                                  AriaLabel="Вернуть из неактуальных" Title="Вернуть из неактуальных" OnClick="() => OnRestore.InvokeAsync(Task)" />
+                    }
+                    else if (!viewState.IsCompleted)
+                    {
+                        <FfSnoozePopover Task="Task"
+                                         OnSnooze="d => OnSnooze.InvokeAsync((Task, d))"
+                                         OnUnsnooze="() => OnUnsnooze.InvokeAsync(Task)"
+                                         OnMoveToDate="d => OnMoveToDate.InvokeAsync((Task, d))"
+                                         OnMarkIrrelevant="() => OnMakeIrrelevant.InvokeAsync(Task)" />
+                    }
                 }
             </div>
         </header>
@@ -264,6 +272,7 @@ else
     [Parameter] public bool IsOptimisticCompleted { get; set; }
     [Parameter] public TodoDay? ReferenceDay { get; set; }
     [Parameter] public TodoDay? ContextDay { get; set; }
+    [Parameter] public bool HideNotConfiguredBadge { get; set; }
     [Parameter] public bool SubtasksExpandedDefault { get; set; }
 
     [Parameter] public EventCallback<TaskItem> OnToggleComplete { get; set; }
