@@ -27,6 +27,7 @@ public static class TaskFilterEvaluator
 
             TaskListFilterType.Overdue => tasks.Where(t =>
                 today.IsOverdue(t.ScheduledDate) &&
+                !t.IsCurrentlySnoozed(today) &&
                 (showInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
 
             _ => tasks
@@ -74,7 +75,8 @@ public static class TaskFilterEvaluator
         IEnumerable<int?> selectedTagIds,
         bool hideWithDates,
         IEnumerable<int?>? selectedConditionIds = null,
-        bool onlyFavorites = false)
+        bool onlyFavorites = false,
+        SnoozeFilter snoozeFilter = SnoozeFilter.All)
     {
         if (!string.IsNullOrWhiteSpace(searchQuery))
         {
@@ -137,6 +139,17 @@ public static class TaskFilterEvaluator
         if (onlyFavorites)
         {
             tasks = tasks.Where(t => t.IsFavorite);
+        }
+
+        if (snoozeFilter != SnoozeFilter.All)
+        {
+            var today = TodoDay.Today;
+            tasks = snoozeFilter switch
+            {
+                SnoozeFilter.OnlySnoozed => tasks.Where(t => t.IsCurrentlySnoozed(today)),
+                SnoozeFilter.HideSnoozed => tasks.Where(t => !t.IsCurrentlySnoozed(today)),
+                _ => tasks
+            };
         }
 
         return tasks;

@@ -23,6 +23,7 @@ internal static class TaskLifecycleHelper
         Action notifyChanged)
     {
         if (task == null) return;
+        if (targetStatus == TaskStatus.Irrelevant && task.Status == TaskStatus.Completed) return;
 
         var completedDate = targetStatus == TaskStatus.Completed
             ? (explicitCompletedDate?.Date ?? DetermineCompletionDate(task.ScheduledDate))
@@ -32,6 +33,10 @@ internal static class TaskLifecycleHelper
         {
             t.Status = targetStatus;
             t.CompletedDate = completedDate;
+            if (targetStatus is TaskStatus.Completed or TaskStatus.Irrelevant)
+            {
+                t.IsSnoozeActive = false;
+            }
         });
 
         if (targetStatus is TaskStatus.Completed or TaskStatus.Irrelevant)

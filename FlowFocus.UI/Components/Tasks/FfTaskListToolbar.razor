@@ -122,6 +122,16 @@
                            @onchange="HandleHideWithDatesChangedAsync" />
                     <span>Скрыть с ручной датой</span>
                 </label>
+
+                <div class="ff-field" style="margin-top: 8px;">
+                    <span class="ff-field__label">Отсрочка</span>
+                    <FfSelect TValue="SnoozeFilter"
+                              Options="SnoozeSelectOptions"
+                              Value="@State.SnoozeFilter"
+                              ValueChanged="HandleSnoozeFilterChangedAsync"
+                              AriaLabel="Фильтр отложенных задач"
+                              FullWidth="true" />
+                </div>
             </div>
 
             <div class="ff-field">
@@ -202,6 +212,13 @@
         new(DurationFilter.MultiDay, "Многодневные (> 12 ч)")
     ];
 
+    private static readonly IReadOnlyList<FfSelect<SnoozeFilter>.SelectOption> SnoozeSelectOptions =
+    [
+        new(SnoozeFilter.All, "Все задачи"),
+        new(SnoozeFilter.OnlySnoozed, "Только отложенные"),
+        new(SnoozeFilter.HideSnoozed, "Скрыть отложенные")
+    ];
+
     private static readonly (TaskStatus Value, string Label)[] StatusOptions =
     [
         (TaskStatus.Planned, "В плане"),
@@ -218,6 +235,7 @@
             var count = 0;
             if (State.DateRange != null) count++;
             if (State.DurationFilter != DurationFilter.All) count++;
+            if (State.SnoozeFilter != SnoozeFilter.All) count++;
             if (State.SelectedTagIds.Count > 0) count++;
             if (State.SelectedConditionIds.Count > 0) count++;
             if (State.HideWithDates) count++;
@@ -282,6 +300,12 @@
     private async Task HandleHideWithDatesChangedAsync(ChangeEventArgs e)
     {
         State.SetHideWithDates(e.Value is bool b && b);
+        await OnUiChanged.InvokeAsync();
+    }
+
+    private async Task HandleSnoozeFilterChangedAsync(SnoozeFilter filter)
+    {
+        State.SetSnoozeFilter(filter);
         await OnUiChanged.InvokeAsync();
     }
 

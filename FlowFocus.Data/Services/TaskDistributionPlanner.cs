@@ -5,7 +5,9 @@ using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Data.Services;
 
-public class TaskDistributionPlanner(ITaskRepository taskRepository)
+public class TaskDistributionPlanner(
+    ITaskRepository taskRepository,
+    IDayPlanRepository? dayPlanRepository = null)
 {
     public void DistributeTasks(UserSettings settings, bool saveChanges = true)
     {
@@ -13,6 +15,7 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
 
         var today = TodoDay.Today;
         var tomorrow = today.AddDays(1);
+        var isTodayFrozen = dayPlanRepository?.IsDayFrozen(today) ?? false;
 
         var distributionTasks = taskRepository.GetTasksForDistribution(today.Date, tomorrow.Date);
         var allTasksMap = distributionTasks.ToDictionary(t => t.Id);
@@ -36,11 +39,13 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
         }
 
         // Вычисляем верхнюю границу срока (deadline) для всей цепочки активных блокеров.
+        // Отложенные блокеры страховкой дедлайна не подтягиваются (RULE-SNOOZE-BLOCKER).
         var blockerCandidates = distributionTasks
             .Where(t => t.IsActive
                         && !t.IsRecurring
                         && t.RecurrenceSourceId == null
                         && t.DateSource != DateSource.Manual
+                        && !t.IsCurrentlySnoozed(today)
                         && !t.Conditions.Any(c => c.IsBlocking))
             .ToList();
 
@@ -135,7 +140,14 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
                 else if (t.IsActive)
                 {
                     var isFixed = t.DateSource is DateSource.Manual or DateSource.AutoFixed;
-                    if (isFixed && t.ScheduledDate.HasValue && day.IsSameDay(t.ScheduledDate))
+                    var isFrozenTodayFlexible = isTodayFrozen
+                        && day == today
+                        && t.DateSource == DateSource.AutoFlexible
+                        && !t.IsCurrentlySnoozed(today)
+                        && !t.IsRecurring
+                        && t.RecurrenceSourceId == null
+                        && !IsBlockedByTaskOrCondition(t);
+                    if ((isFixed || isFrozenTodayFlexible) && t.ScheduledDate.HasValue && day.IsSameDay(t.ScheduledDate))
                     {
                         stats.TotalComplexity += t.TotalComplexity;
                         stats.TotalMinutes += t.TotalEstimatedMinutes;
@@ -148,24 +160,48 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
             return stats;
         }
 
-        var currentDate = today;
+        var startDay = isTodayFrozen ? tomorrow : today;
+        var currentDate = startDay;
 
         foreach (var task in sortedTasks)
         {
+            if (isTodayFrozen && today.IsSameDay(task.ScheduledDate) && !task.IsCurrentlySnoozed(today))
+            {
+                continue;
+            }
+
+            var minDay = startDay;
+            if (task.IsCurrentlySnoozed(today))
+            {
+                var snoozeDay = new TodoDay(task.SnoozedUntilDate!.Value);
+                if (snoozeDay > tomorrow)
+                {
+                    task.ScheduledDate = null;
+                    taskRepository.UpdateTaskSchedule(task.Id, null, saveChanges: false);
+                    continue;
+                }
+                if (snoozeDay > minDay)
+                {
+                    minDay = snoozeDay;
+                }
+            }
+
+            var taskDate = minDay > currentDate ? minDay : currentDate;
+
             while (true)
             {
-                if (currentDate > tomorrow)
+                if (taskDate > tomorrow)
                 {
                     task.ScheduledDate = null;
                     taskRepository.UpdateTaskSchedule(task.Id, null, saveChanges: false);
                     break;
                 }
 
-                var dailyStats = GetStatsForDay(currentDate);
+                var dailyStats = GetStatsForDay(taskDate);
 
                 if (CanAddToDay(task, dailyStats, settings))
                 {
-                    var assignedDate = currentDate.ToDateTime();
+                    var assignedDate = taskDate.ToDateTime();
                     task.ScheduledDate = assignedDate;
                     taskRepository.UpdateTaskSchedule(task.Id, assignedDate, saveChanges: false);
 
@@ -175,7 +211,11 @@ public class TaskDistributionPlanner(ITaskRepository taskRepository)
                     break;
                 }
 
-                currentDate = currentDate.AddDays(1);
+                if (taskDate == currentDate)
+                {
+                    currentDate = currentDate.AddDays(1);
+                }
+                taskDate = taskDate.AddDays(1);
             }
         }
 

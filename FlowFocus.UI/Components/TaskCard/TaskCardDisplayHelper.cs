@@ -29,7 +29,10 @@ public sealed record TaskCardViewState(
     int RemainingSubtaskMinutes,
     bool HasFavoriteOpenSubtask,
     int SubtaskProgressPct,
-    string? BlockingReason);
+    string? BlockingReason,
+    bool IsSnoozed,
+    string? SnoozedUntilText,
+    string? AtRiskTooltip);
 
 internal static class TaskCardDisplayHelper
 {
@@ -44,7 +47,12 @@ internal static class TaskCardDisplayHelper
         var isCompleted = task.Status == TaskStatus.Completed || isOptimisticCompleted;
         var isNotConfigured = task.Status == TaskStatus.NotConfigured;
         var isIrrelevant = task.Status == TaskStatus.Irrelevant;
-        var isOverdue = !isCompleted && !isIrrelevant && today.IsOverdue(task.ScheduledDate);
+        var isSnoozed = !isCompleted && !isIrrelevant && task.IsCurrentlySnoozed(today);
+        var snoozedUntilText = isSnoozed
+            ? $"Отложено до {task.SnoozedUntilDate!.Value.ToString("dd.MM", CultureInfo.InvariantCulture)}"
+            : null;
+        var atRiskTooltip = TaskCardPresenter.GetSnoozedBlockerAtRiskTooltip(task);
+        var isOverdue = !isCompleted && !isIrrelevant && !isSnoozed && today.IsOverdue(task.ScheduledDate);
         var dateInfo = TaskCardPresenter.ResolveDateDisplayInfo(task);
         var relations = TaskCardPresenter.BuildRelationsSummary(task);
         var recurrenceText = RecurrenceFormatHelper.GetRecurrenceText(task);
@@ -83,7 +91,10 @@ internal static class TaskCardDisplayHelper
             remainingSubtaskMinutes,
             hasFavoriteOpenSubtask,
             subtaskProgressPct,
-            blockingReason);
+            blockingReason,
+            isSnoozed,
+            snoozedUntilText,
+            atRiskTooltip);
     }
 
     public static string? ResolveBlockingReason(
@@ -178,5 +189,27 @@ internal static class TaskCardDisplayHelper
         if (isCompleted) return "ff-task-row ff-task-row--completed";
         if (isIrrelevant) return "ff-task-row ff-task-row--irrelevant";
         return "ff-task-row";
+    }
+
+    public static DateTime? ResolveSwipeSnoozeDate(
+        TaskItem task,
+        bool isCompleted,
+        bool isIrrelevant,
+        bool isNotConfigured,
+        double dx,
+        double dy)
+    {
+        if (isCompleted || isIrrelevant || isNotConfigured || task.IsSnoozedToday) return null;
+        if (dx >= -60 || Math.Abs(dx) <= Math.Abs(dy) * 1.5 || !task.ScheduledDate.HasValue) return null;
+
+        var today = TodoDay.Today;
+        if (new TodoDay(task.ScheduledDate.Value) <= today)
+        {
+            return today.Tomorrow.ToDateTime();
+        }
+
+        return today.IsTomorrow(task.ScheduledDate)
+            ? today.AddDays(2).ToDateTime()
+            : null;
     }
 }

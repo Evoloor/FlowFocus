@@ -293,11 +293,24 @@
 
     private void ToggleConditionActive(ExternalCondition cond, bool isActive)
     {
-        SettingsUseCase.ToggleConditionActive(cond.Id, isActive);
+        var unblocked = SettingsUseCase.ToggleConditionActive(cond.Id, isActive);
         _conditions = SettingsUseCase.GetConditions();
-        ToastService.ShowInfo(isActive
-            ? $"Условие «{cond.Name}» включено — зависимые задачи обновлены"
-            : $"Условие «{cond.Name}» выключено — зависимые задачи обновлены");
+        if (unblocked.Count > 0)
+        {
+            ToastService.ShowActionable(
+                $"Условие «{cond.Name}» обновлено — разблокировано задач: {unblocked.Count}",
+                FfToastSeverity.Success,
+                "Настроить",
+                () => Coordinator.OpenUnblockedPanel(unblocked),
+                "Пропустить",
+                () => { });
+        }
+        else
+        {
+            ToastService.ShowInfo(isActive
+                ? $"Условие «{cond.Name}» включено — зависимые задачи обновлены"
+                : $"Условие «{cond.Name}» выключено — зависимые задачи обновлены");
+        }
     }
 
     private async Task DeleteConditionAsync(ExternalCondition cond)
@@ -310,9 +323,22 @@
 
         if (!confirmed) return;
 
-        SettingsUseCase.DeleteCondition(cond.Id);
+        var unblocked = SettingsUseCase.DeleteCondition(cond.Id);
         _conditions = SettingsUseCase.GetConditions();
-        ToastService.ShowInfo($"Условие «{cond.Name}» удалено");
+        if (unblocked.Count > 0)
+        {
+            ToastService.ShowActionable(
+                $"Условие «{cond.Name}» удалено — разблокировано задач: {unblocked.Count}",
+                FfToastSeverity.Success,
+                "Настроить",
+                () => Coordinator.OpenUnblockedPanel(unblocked),
+                "Пропустить",
+                () => { });
+        }
+        else
+        {
+            ToastService.ShowInfo($"Условие «{cond.Name}» удалено");
+        }
     }
 
     private void AddPriority()

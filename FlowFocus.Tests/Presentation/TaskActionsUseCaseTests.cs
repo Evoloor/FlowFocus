@@ -1,3 +1,4 @@
+using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Presentation.UseCases;
@@ -138,6 +139,89 @@ public class TaskActionsUseCaseTests : IntegrationTestBase
         TaskRepo.GetById(blocker.Id).Should().BeNull();
         TaskRepo.GetById(dependent.Id)!.Status.Should().Be(TaskStatus.Planned);
         notified.Should().BeTrue();
+    }
+
+    [Fact]
+    public void MarkIrrelevant_AndDeleteTask_ReturnUnblockedTasks()
+    {
+        var b1 = new TaskItemBuilder().WithId(42).WithStatus(TaskStatus.Planned).Build();
+        var t1 = new TaskItemBuilder().WithId(43).WithStatus(TaskStatus.Blocked).Build();
+        var b2 = new TaskItemBuilder().WithId(44).WithStatus(TaskStatus.Planned).Build();
+        var t2 = new TaskItemBuilder().WithId(45).WithStatus(TaskStatus.Blocked).Build();
+        TaskRepo.Add(b1);
+        TaskRepo.Add(t1);
+        TaskRepo.Add(b2);
+        TaskRepo.Add(t2);
+        Context.TaskRelations.AddRange(
+            new TaskRelation { SourceTaskId = b1.Id, TargetTaskId = t1.Id, Type = RelationType.Blocks },
+            new TaskRelation { SourceTaskId = b2.Id, TargetTaskId = t2.Id, Type = RelationType.Blocks });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var irrelevantRes = _sut.MarkIrrelevant(b1.Id);
+        irrelevantRes.UnblockedTasks.Should().ContainSingle(t => t.Id == t1.Id);
+
+        var deleteRes = _sut.DeleteTask(b2.Id);
+        deleteRes.UnblockedTasks.Should().ContainSingle(t => t.Id == t2.Id);
+    }
+
+    [Fact]
+    public void SnoozeTask_AndUndoTaskChange_RestoresOriginalState()
+    {
+        var sutWithSettings = new TaskActionsUseCase(TaskRepo, PlannerService, NotificationService, SettingsRepo);
+        var today = TodoDay.Today;
+        var task = new TaskItemBuilder()
+            .WithId(46)
+            .WithScheduledDate(today.ToDateTime(), DateSource.Manual)
+            .Build();
+        TaskRepo.Add(task);
+
+        var snapshot = sutWithSettings.SnoozeTask(task.Id, today.AddDays(3).ToDateTime());
+        snapshot.Should().NotBeNull();
+        TaskRepo.GetById(task.Id)!.IsSnoozeActive.Should().BeTrue();
+
+        sutWithSettings.UndoTaskChange(snapshot!);
+        var restored = TaskRepo.GetById(task.Id)!;
+        restored.IsSnoozeActive.Should().BeFalse();
+        restored.DateSource.Should().Be(DateSource.Manual);
+        restored.ScheduledDate.Should().Be(today.ToDateTime());
+    }
+
+    [Fact]
+    public void SnoozeTask_ThenFreezeTodayAndRevertAutoFill_RemovesBacklogReplacementAndLocksToday()
+    {
+        var sutWithSettings = new TaskActionsUseCase(TaskRepo, PlannerService, NotificationService, SettingsRepo);
+        var today = TodoDay.Today;
+        var settings = SettingsRepo.GetUserSettings();
+        settings.DailyTimeLimit = 60;
+        settings.AutoDistributeEnabled = true;
+        SettingsRepo.UpdateSettings(settings);
+
+        var taskA = new TaskItemBuilder()
+            .WithId(47)
+            .WithTitle("Сегодняшняя А")
+            .WithEstimatedMinutes(60)
+            .WithScheduledDate(today.ToDateTime(), DateSource.AutoFlexible)
+            .Build();
+        var taskB = new TaskItemBuilder()
+            .WithId(48)
+            .WithTitle("Бэклог B")
+            .WithEstimatedMinutes(60)
+            .WithDateSource(DateSource.AutoFlexible)
+            .Build();
+        TaskRepo.Add(taskA);
+        TaskRepo.Add(taskB);
+
+        var snapshot = sutWithSettings.SnoozeTask(taskA.Id, today.Tomorrow.ToDateTime());
+        snapshot.Should().NotBeNull();
+        snapshot!.AutoFilledTodayTaskIds.Should().Contain(taskB.Id);
+        TaskRepo.GetById(taskB.Id)!.ScheduledDate.Should().Be(today.ToDateTime());
+
+        sutWithSettings.FreezeTodayAndRevertAutoFill(snapshot);
+
+        PlannerService.IsDayFrozen(today).Should().BeTrue();
+        TaskRepo.GetById(taskB.Id)!.ScheduledDate.Should().NotBe(today.ToDateTime());
+        TaskRepo.GetTodayTasks().Should().BeEmpty();
     }
 
     [Fact]

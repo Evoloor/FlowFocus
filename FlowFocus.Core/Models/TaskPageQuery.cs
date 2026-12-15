@@ -33,6 +33,7 @@ public sealed class TaskPageQuery
     public bool IncludeUnconditioned { get; init; }
     public bool HideWithDates { get; init; }
     public bool OnlyFavorites { get; init; }
+    public SnoozeFilter SnoozeFilter { get; init; } = SnoozeFilter.All;
     public SortType SortType { get; init; } = SortType.Relevance;
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = 25;

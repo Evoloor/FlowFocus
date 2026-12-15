@@ -1,4 +1,5 @@
 using FlowFocus.Core;
+using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Core.Services;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
@@ -7,13 +8,33 @@ namespace FlowFocus.Presentation.UseCases;
 
 public sealed record TaskCompletionResult(IReadOnlyList<TaskItem> UnblockedTasks);
 
+public sealed record EscalationUndoItem(
+    int EscalationId,
+    DateTime EscalationDate,
+    bool IsApplied);
+
+public sealed record TaskUndoItem(
+    int TaskId,
+    TaskStatus Status,
+    DateTime? ScheduledDate,
+    DateSource DateSource,
+    DateTime? SnoozedUntilDate,
+    bool IsSnoozeActive,
+    DateTime? CompletedDate,
+    IReadOnlyList<EscalationUndoItem>? Escalations = null);
+
+public sealed record TaskUndoSnapshot(
+    IReadOnlyList<TaskUndoItem> Items,
+    IReadOnlyList<int>? AutoFilledTodayTaskIds = null);
+
 /// <summary>
 /// Сценарии жизненных операций над карточкой задачи и подзадачи.
 /// </summary>
 public sealed class TaskActionsUseCase(
     ITaskRepository taskRepo,
     IPlannerService plannerService,
-    INotificationService notificationService)
+    INotificationService notificationService,
+    ISettingsRepository? settingsRepo = null)
 {
     public int GetUnblockedCount(int taskId) => taskRepo.GetTasksUnblockedBy(taskId).Count;
 
@@ -24,6 +45,7 @@ public sealed class TaskActionsUseCase(
 
         task.Status = TaskStatus.Irrelevant;
         task.CompletedDate = null;
+        task.IsSnoozeActive = false;
         taskRepo.Update(task);
         plannerService.UpdateBlockedStatuses();
         notificationService.NotifyTasksChanged();
@@ -36,10 +58,7 @@ public sealed class TaskActionsUseCase(
         taskRepo.CompleteTask(taskId);
         plannerService.UpdateBlockedStatuses();
 
-        var unblockedTasks = unblockedTaskIds
-            .Select(id => taskRepo.GetById(id))
-            .OfType<TaskItem>()
-            .ToList();
+        var unblockedTasks = LoadTasksByIds(unblockedTaskIds);
 
         notificationService.NotifyTasksChanged();
         return new TaskCompletionResult(unblockedTasks);
@@ -59,23 +78,183 @@ public sealed class TaskActionsUseCase(
         notificationService.NotifyTasksChanged();
     }
 
-    public void MarkIrrelevant(int taskId)
+    public TaskCompletionResult MarkIrrelevant(int taskId)
     {
+        var unblockedTaskIds = taskRepo.GetTasksUnblockedBy(taskId).Select(t => t.Id).ToList();
+
         taskRepo.MarkIrrelevant(taskId);
         plannerService.UpdateBlockedStatuses();
+
+        var unblockedTasks = LoadTasksByIds(unblockedTaskIds);
+
         notificationService.NotifyTasksChanged();
+        return new TaskCompletionResult(unblockedTasks);
     }
 
-    public void RestoreFromIrrelevant(int taskId)
+    public RestoreIrrelevantResult RestoreFromIrrelevant(int taskId, bool forceDeleteModifiedNext = false)
     {
-        taskRepo.RestoreFromIrrelevant(taskId);
-        plannerService.UpdateBlockedStatuses();
-        notificationService.NotifyTasksChanged();
+        var result = taskRepo.RestoreFromIrrelevant(taskId, forceDeleteModifiedNext);
+        if (result.Status == RestoreIrrelevantStatus.Restored)
+        {
+            plannerService.UpdateBlockedStatuses();
+            notificationService.NotifyTasksChanged();
+        }
+        return result;
     }
 
-    public void DeleteTask(int taskId)
+    public TaskCompletionResult DeleteTask(int taskId)
     {
+        var unblockedTaskIds = taskRepo.GetTasksUnblockedBy(taskId).Select(t => t.Id).ToList();
+
         taskRepo.Delete(taskId);
+        plannerService.UpdateBlockedStatuses();
+
+        var unblockedTasks = LoadTasksByIds(unblockedTaskIds);
+
+        notificationService.NotifyTasksChanged();
+        return new TaskCompletionResult(unblockedTasks);
+    }
+
+    public IReadOnlyList<TaskItem> GetBlockerSnoozeConflicts(int taskId, DateTime snoozeUntilDate) =>
+        plannerService.GetBlockerSnoozeConflicts(taskId, snoozeUntilDate);
+
+    public TaskUndoSnapshot? CaptureUndoSnapshot(int taskId)
+    {
+        var task = taskRepo.GetById(taskId);
+        return task is null ? null : new TaskUndoSnapshot([ToUndoItem(task)]);
+    }
+
+    public TaskUndoSnapshot? SnoozeTask(int taskId, DateTime snoozeUntilDate, bool cascadeBlockedTargets = false)
+    {
+        var task = taskRepo.GetById(taskId);
+        if (task is null) return null;
+
+        List<TaskUndoItem> undoItems = [ToUndoItem(task)];
+        if (cascadeBlockedTargets)
+        {
+            var conflicts = plannerService.GetBlockerSnoozeConflicts(taskId, snoozeUntilDate);
+            foreach (var conflict in conflicts)
+            {
+                undoItems.Add(ToUndoItem(conflict));
+            }
+        }
+
+        var todayIdsBefore = taskRepo.GetTodayTasks().Select(t => t.Id).ToHashSet();
+
+        plannerService.SnoozeTask(taskId, snoozeUntilDate, cascadeBlockedTargets, settingsRepo?.GetUserSettings());
+
+        var autoFilledTodayIds = taskRepo.GetTodayTasks()
+            .Where(t => t.DateSource == DateSource.AutoFlexible && !todayIdsBefore.Contains(t.Id))
+            .Select(t => t.Id)
+            .ToList();
+
+        notificationService.NotifyTasksChanged();
+        return new TaskUndoSnapshot(undoItems, autoFilledTodayIds);
+    }
+
+    public TaskUndoSnapshot? UnsnoozeTask(int taskId)
+    {
+        var task = taskRepo.GetById(taskId);
+        if (task is null) return null;
+
+        var item = ToUndoItem(task);
+        plannerService.UnsnoozeTask(taskId, settingsRepo?.GetUserSettings());
+        notificationService.NotifyTasksChanged();
+        return new TaskUndoSnapshot([item]);
+    }
+
+    public DateTime? GetActiveSnoozeUntilDate(int taskId)
+    {
+        var task = taskRepo.GetById(taskId);
+        return task is { IsSnoozedToday: true } ? task.SnoozedUntilDate : null;
+    }
+
+    public TaskUndoSnapshot? MoveTaskToDate(int taskId, DateTime targetDate, bool cascadeBlockedTargets = false)
+    {
+        var task = taskRepo.GetById(taskId);
+        if (task is null) return null;
+
+        List<TaskUndoItem> undoItems = [ToUndoItem(task)];
+        if (cascadeBlockedTargets)
+        {
+            var conflicts = plannerService.GetBlockerSnoozeConflicts(taskId, targetDate);
+            foreach (var conflict in conflicts)
+            {
+                undoItems.Add(ToUndoItem(conflict));
+            }
+        }
+
+        var todayIdsBefore = taskRepo.GetTodayTasks().Select(t => t.Id).ToHashSet();
+
+        plannerService.MoveTaskToDate(taskId, targetDate, cascadeBlockedTargets, settingsRepo?.GetUserSettings());
+
+        var autoFilledTodayIds = taskRepo.GetTodayTasks()
+            .Where(t => t.DateSource == DateSource.AutoFlexible && !todayIdsBefore.Contains(t.Id))
+            .Select(t => t.Id)
+            .ToList();
+
+        notificationService.NotifyTasksChanged();
+        return new TaskUndoSnapshot(undoItems, autoFilledTodayIds);
+    }
+
+    public void FreezeTodayAndRevertAutoFill(TaskUndoSnapshot snapshot)
+    {
+        var settings = settingsRepo?.GetUserSettings();
+        plannerService.SetDayFrozen(TodoDay.Today, true, settings);
+
+        if (snapshot.AutoFilledTodayTaskIds is { Count: > 0 })
+        {
+            var revertedAny = false;
+            foreach (var id in snapshot.AutoFilledTodayTaskIds)
+            {
+                var filledTask = taskRepo.GetById(id);
+                if (filledTask is { IsActive: true, DateSource: DateSource.AutoFlexible })
+                {
+                    taskRepo.UpdateTaskSchedule(id, null, DateSource.AutoFlexible, saveChanges: false);
+                    revertedAny = true;
+                }
+            }
+
+            if (revertedAny)
+            {
+                taskRepo.SaveChangesSilently();
+                if (settings is not null)
+                {
+                    plannerService.DistributeTasks(settings);
+                }
+            }
+        }
+
+        notificationService.NotifyTasksChanged();
+    }
+
+    public void UndoTaskChange(TaskUndoSnapshot snapshot)
+    {
+        foreach (var item in snapshot.Items)
+        {
+            taskRepo.RestoreTaskState(
+                item.TaskId,
+                item.Status,
+                item.ScheduledDate,
+                item.DateSource,
+                item.SnoozedUntilDate,
+                item.IsSnoozeActive,
+                item.CompletedDate);
+
+            if (item.Escalations is { Count: > 0 })
+            {
+                taskRepo.RestoreTaskEscalations(
+                    item.TaskId,
+                    [.. item.Escalations.Select(e => (e.EscalationId, e.EscalationDate, e.IsApplied))]);
+            }
+        }
+
+        var settings = settingsRepo?.GetUserSettings();
+        if (settings?.AutoDistributeEnabled == true)
+        {
+            plannerService.DistributeTasks(settings);
+        }
+
         plannerService.UpdateBlockedStatuses();
         notificationService.NotifyTasksChanged();
     }
@@ -95,4 +274,20 @@ public sealed class TaskActionsUseCase(
         subtask.IsFavorite = targetFavorite;
         notificationService.NotifyTasksChanged();
     }
+
+    private List<TaskItem> LoadTasksByIds(IEnumerable<int> ids) =>
+        [.. ids.Select(id => taskRepo.GetById(id)).OfType<TaskItem>()];
+
+    private static TaskUndoItem ToUndoItem(TaskItem task) =>
+        new(
+            task.Id,
+            task.Status,
+            task.ScheduledDate,
+            task.DateSource,
+            task.SnoozedUntilDate,
+            task.IsSnoozeActive,
+            task.CompletedDate,
+            task.PriorityEscalations.Count > 0
+                ? [.. task.PriorityEscalations.Select(e => new EscalationUndoItem(e.Id, e.EscalationDate, e.IsApplied))]
+                : null);
 }

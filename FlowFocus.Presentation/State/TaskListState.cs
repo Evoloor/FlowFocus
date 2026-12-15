@@ -56,6 +56,7 @@ public sealed class TaskListState : IDisposable
     public bool HideWithDates { get; private set; }
     public bool OnlyFavorites { get; private set; }
     public bool ShowInactive { get; private set; }
+    public SnoozeFilter SnoozeFilter { get; private set; } = SnoozeFilter.All;
 
     public int CurrentPage { get; private set; } = 1;
     public int PageSize { get; private set; } = 25;
@@ -71,7 +72,8 @@ public sealed class TaskListState : IDisposable
         SelectedConditionIds.Count > 0 ||
         HideWithDates ||
         OnlyFavorites ||
-        ShowInactive;
+        ShowInactive ||
+        SnoozeFilter != SnoozeFilter.All;
 
     public bool AreAllTagsSelected => SelectedTagIds.Count >= AvailableTags.Count + 1;
     public bool AreAllConditionsSelected => SelectedConditionIds.Count >= AvailableConditions.Count + 1;
@@ -138,7 +140,8 @@ public sealed class TaskListState : IDisposable
                 SelectedTagIds,
                 HideWithDates,
                 SelectedConditionIds,
-                OnlyFavorites);
+                OnlyFavorites,
+                SnoozeFilter);
             var allFiltered = TaskFilterEvaluator.ApplySort(tasks, SortType).ToList();
 
             lock (_syncRoot)
@@ -303,6 +306,14 @@ public sealed class TaskListState : IDisposable
         Refresh();
     }
 
+    public void SetSnoozeFilter(SnoozeFilter value)
+    {
+        if (SnoozeFilter == value) return;
+        SnoozeFilter = value;
+        CurrentPage = 1;
+        Refresh();
+    }
+
     public void SetPage(int page)
     {
         CurrentPage = Math.Max(1, page);
@@ -386,6 +397,7 @@ public sealed class TaskListState : IDisposable
             IncludeUnconditioned = includeUnconditioned,
             HideWithDates = HideWithDates,
             OnlyFavorites = OnlyFavorites,
+            SnoozeFilter = SnoozeFilter,
             SortType = SortType,
             Page = page,
             PageSize = _showPagination ? PageSize : int.MaxValue

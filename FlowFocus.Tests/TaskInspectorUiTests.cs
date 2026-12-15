@@ -366,31 +366,40 @@ public class TaskInspectorUiTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task TaskListWorkspace_DeferredDelete_UndoKeepsTask_AndDismissDeletesIt()
+    public async Task TaskListWorkspace_SnoozePopover_MarksIrrelevantWithUndo_AndInspectorDeletesWithConfirmation()
     {
         await using var ctx = CreateContext();
         var task = new TaskItemBuilder()
             .WithId(360)
-            .WithTitle("На удаление")
+            .WithTitle("На обработку")
             .WithStatus(TaskStatus.Planned)
             .Build();
         TaskRepo.Add(task);
 
         var workspace = ctx.Render<FfTaskListWorkspace>(p => p.Add(x => x.ShowFilters, true));
         var toasts = ctx.Render<FfToastHost>();
-        var toastService = ctx.Services.GetRequiredService<FfToastService>();
+        var coordinator = ctx.Services.GetRequiredService<FfWorkspaceCoordinator>();
 
-        workspace.Find("button[aria-label='Удалить задачу']").Click();
+        // Карточка больше не содержит кнопку удаления; неактуальность доступна из попапа «Отложить» без подтверждения
+        workspace.FindAll("button[aria-label='Удалить задачу']").Should().BeEmpty();
+        workspace.Find("button[aria-label='Отложить задачу']").Click();
+        workspace.FindAll(".ff-snooze-item").First(b => b.TextContent.Contains("Неактуально")).Click();
+
+        TaskRepo.GetById(360)!.Status.Should().Be(TaskStatus.Irrelevant);
         workspace.FindAll(".ff-task-card").Should().BeEmpty();
-        TaskRepo.GetById(360).Should().NotBeNull();
 
+        // Отмена возвращает задачу
         toasts.FindAll("button").First(b => b.TextContent.Contains("Отменить")).Click();
+        TaskRepo.GetById(360)!.Status.Should().Be(TaskStatus.Planned);
         workspace.FindAll(".ff-task-card").Should().HaveCount(1);
-        TaskRepo.GetById(360).Should().NotBeNull();
 
-        workspace.Find("button[aria-label='Удалить задачу']").Click();
-        var pendingId = toastService.Toasts.Single().Id;
-        toastService.Dismiss(pendingId);
+        // Удаление находится внутри инспектора и требует подтверждения
+        workspace.Find("button[aria-label='Редактировать задачу']").Click();
+        coordinator.EditingTask!.Id.Should().Be(360);
+        var inspector = ctx.Render<FfTaskInspector>();
+        inspector.Find("button[aria-label='Удалить задачу']").Click();
+        inspector.Find("[data-testid='inspector-delete-confirm']").Should().NotBeNull();
+        inspector.FindAll("[data-testid='inspector-delete-confirm'] button").First(b => b.TextContent.Contains("Удалить")).Click();
 
         TaskRepo.GetById(360).Should().BeNull();
     }

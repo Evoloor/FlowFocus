@@ -1,0 +1,269 @@
+@namespace FlowFocus.UI.Components.TaskCard
+@inject IJSRuntime JS
+
+<div class="ff-snooze-wrap" @ref="_wrapRef" @onkeydown="HandleKeyDown">
+    <FfButton Variant="FfButtonVariant.Ghost"
+              Size="FfButtonSize.Sm"
+              Icon="FfIconName.Clock"
+              IconOnly="true"
+              AriaLabel="Отложить задачу"
+              Title="Отложить"
+              OnClick="ToggleOpenAsync" />
+
+    @if (_open)
+    {
+        <div class="ff-snooze-backdrop" @onclick="Close"></div>
+
+        <div class="ff-snooze-menu @(AlignLeft ? "ff-snooze-menu--left" : null) @(_showDatePicker ? "ff-snooze-menu--wide" : null) @(_openUpward ? "ff-snooze-menu--up" : null)"
+             role="dialog"
+             aria-label="Отложить задачу"
+             tabindex="-1"
+             @onclick:stopPropagation="true"
+             @onkeydown="HandleKeyDown">
+            @if (Task.Status != FlowFocus.Core.Enums.TaskStatus.NotConfigured)
+            {
+                var today = TodoDay.Today;
+                var todayDate = today.ToDateTime().Date;
+                var tomorrow = today.Tomorrow.ToDateTime().Date;
+                var afterTomorrow = today.AddDays(2).ToDateTime().Date;
+                var isTodayOrOverdue = !Task.IsSnoozedToday && Task.ScheduledDate.HasValue && new TodoDay(Task.ScheduledDate.Value) <= today;
+                var isTomorrow = !Task.IsSnoozedToday && Task.ScheduledDate.HasValue && today.IsTomorrow(Task.ScheduledDate);
+                var snoozeMinDate = isTomorrow ? afterTomorrow : tomorrow;
+                var minSelectableDate = _exactManualDate ? todayDate : snoozeMinDate;
+                var isSameManualDate = _exactManualDate
+                    && Task.DateSource == DateSource.Manual
+                    && Task.ScheduledDate?.Date == _customDate.Date;
+
+                @if (Task.IsSnoozedToday)
+                {
+                    <button type="button" class="ff-snooze-item" @onclick="SelectUnsnoozeAsync">
+                        <FfIcon Name="FfIconName.RotateCcw" Size="14" />
+                        <span class="ff-snooze-item__label">Снять отсрочку</span>
+                        @if (Task.SnoozedUntilDate.HasValue)
+                        {
+                            <span class="ff-snooze-item__hint">до @Task.SnoozedUntilDate.Value.ToString("dd.MM")</span>
+                        }
+                    </button>
+                }
+                else if (isTodayOrOverdue)
+                {
+                    <button type="button" class="ff-snooze-item" @onclick="() => SelectSnoozeAsync(tomorrow)">
+                        <FfIcon Name="FfIconName.Clock" Size="14" />
+                        <span class="ff-snooze-item__label">Не сегодня</span>
+                        <span class="ff-snooze-item__hint">@tomorrow.ToString("dd.MM")</span>
+                    </button>
+                }
+                else if (isTomorrow)
+                {
+                    <button type="button" class="ff-snooze-item" @onclick="() => SelectSnoozeAsync(afterTomorrow)">
+                        <FfIcon Name="FfIconName.Clock" Size="14" />
+                        <span class="ff-snooze-item__label">Не завтра</span>
+                        <span class="ff-snooze-item__hint">@afterTomorrow.ToString("dd.MM")</span>
+                    </button>
+                }
+
+                <button type="button"
+                        class="ff-snooze-item @(_showDatePicker ? "is-active" : null)"
+                        @onclick="ToggleDatePickerAsync">
+                    <FfIcon Name="FfIconName.CalendarSync" Size="14" />
+                    <span class="ff-snooze-item__label">Выбрать дату…</span>
+                    <span class="ff-snooze-item__hint">@(_showDatePicker ? _customDate.ToString("dd.MM") : null)</span>
+                </button>
+
+                @if (_showDatePicker)
+                {
+                    var monthStart = new DateTime(_viewMonth.Year, _viewMonth.Month, 1);
+                    var offset = ((int)monthStart.DayOfWeek + 6) % 7;
+                    var gridStart = monthStart.AddDays(-offset);
+
+                    <div class="ff-snooze-custom">
+                        <div class="ff-cal-header">
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.ChevronLeft"
+                                      IconOnly="true"
+                                      AriaLabel="Предыдущий месяц"
+                                      OnClick="PrevMonth" />
+                            <span>@_viewMonth.ToString("MMMM yyyy", RuCulture)</span>
+                            <FfButton Variant="FfButtonVariant.Ghost"
+                                      Size="FfButtonSize.Sm"
+                                      Icon="FfIconName.ChevronRight"
+                                      IconOnly="true"
+                                      AriaLabel="Следующий месяц"
+                                      OnClick="NextMonth" />
+                        </div>
+
+                        <div class="ff-cal-grid">
+                            @foreach (var wd in WeekDays)
+                            {
+                                <div class="ff-cal-weekday">@wd</div>
+                            }
+
+                            @for (var i = 0; i < 42; i++)
+                            {
+                                var day = gridStart.AddDays(i);
+                                var isOutside = day.Month != _viewMonth.Month;
+                                var isToday = day == todayDate;
+                                var isSelected = day == _customDate.Date;
+                                var isDisabled = day < minSelectableDate;
+
+                                <button type="button"
+                                        class="ff-cal-day @(isOutside ? "is-outside" : null) @(isToday ? "is-today" : null) @(isSelected ? "is-selected" : null)"
+                                        disabled="@isDisabled"
+                                        @onclick="() => SelectCustomDay(day)">
+                                    @day.Day
+                                </button>
+                            }
+                        </div>
+
+                        <label class="ff-switch" style="font-size: var(--ff-text-xs);">
+                            <input type="checkbox"
+                                   checked="@_exactManualDate"
+                                   @onchange="e => HandleExactModeChanged(e.Value is bool b && b, snoozeMinDate)" />
+                            <span>Ровно в этот день</span>
+                        </label>
+
+                        <FfButton Variant="FfButtonVariant.Primary"
+                                  Size="FfButtonSize.Sm"
+                                  Disabled="@(_customDate < minSelectableDate || isSameManualDate)"
+                                  OnClick="ApplyCustomDateAsync">
+                            @(_exactManualDate ? $"Перенести на {_customDate:dd.MM}" : $"Отложить до {_customDate:dd.MM}")
+                        </FfButton>
+                    </div>
+                }
+
+                <div class="ff-snooze-divider"></div>
+            }
+
+            <button type="button" class="ff-snooze-item ff-snooze-item--muted" @onclick="SelectIrrelevantAsync">
+                <FfIcon Name="FfIconName.Archive" Size="14" />
+                <span class="ff-snooze-item__label">@(Task.IsRecurring ? "Пропустить этот раз" : "Неактуально")</span>
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly CultureInfo RuCulture = new("ru-RU");
+    private static readonly string[] WeekDays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+    [Parameter, EditorRequired] public TaskItem Task { get; set; } = default!;
+    [Parameter] public bool AlignLeft { get; set; }
+    [Parameter] public EventCallback<DateTime> OnSnooze { get; set; }
+    [Parameter] public EventCallback OnUnsnooze { get; set; }
+    [Parameter] public EventCallback<DateTime> OnMoveToDate { get; set; }
+    [Parameter] public EventCallback OnMarkIrrelevant { get; set; }
+
+    private ElementReference _wrapRef;
+    private bool _open;
+    private bool _showDatePicker;
+    private bool _openUpward;
+    private bool _exactManualDate;
+    private DateTime _customDate = TodoDay.Today.Tomorrow.ToDateTime().Date;
+    private DateTime _viewMonth = TodoDay.Today.Tomorrow.ToDateTime().Date;
+
+    private async Task ToggleOpenAsync()
+    {
+        _open = !_open;
+        if (_open)
+        {
+            var today = TodoDay.Today;
+            var tomorrow = today.Tomorrow.ToDateTime().Date;
+            var afterTomorrow = today.AddDays(2).ToDateTime().Date;
+            var isTomorrow = !Task.IsSnoozedToday && Task.ScheduledDate.HasValue && today.IsTomorrow(Task.ScheduledDate);
+            var snoozeMinDate = isTomorrow ? afterTomorrow : tomorrow;
+
+            _showDatePicker = false;
+            _exactManualDate = false;
+            _customDate = Task.IsSnoozedToday && Task.SnoozedUntilDate.HasValue && Task.SnoozedUntilDate.Value.Date >= snoozeMinDate
+                ? Task.SnoozedUntilDate.Value.Date
+                : snoozeMinDate;
+            _viewMonth = new DateTime(_customDate.Year, _customDate.Month, 1);
+            await UpdatePlacementAsync(190);
+        }
+    }
+
+    private void Close() => _open = false;
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape" && _open)
+        {
+            _open = false;
+        }
+    }
+
+    private async Task ToggleDatePickerAsync()
+    {
+        _showDatePicker = !_showDatePicker;
+        if (_showDatePicker)
+        {
+            _viewMonth = new DateTime(_customDate.Year, _customDate.Month, 1);
+        }
+        await UpdatePlacementAsync(_showDatePicker ? 430 : 190);
+    }
+
+    private async Task UpdatePlacementAsync(int requiredHeight)
+    {
+        try
+        {
+            await using var mod = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/FlowFocus.UI/js/ff-sound.js");
+            _openUpward = await mod.InvokeAsync<bool>("shouldOpenUpward", _wrapRef, requiredHeight);
+        }
+        catch
+        {
+            _openUpward = false;
+        }
+    }
+
+    private void PrevMonth() => _viewMonth = _viewMonth.AddMonths(-1);
+    private void NextMonth() => _viewMonth = _viewMonth.AddMonths(1);
+
+    private void SelectCustomDay(DateTime day)
+    {
+        _customDate = day.Date;
+    }
+
+    private void HandleExactModeChanged(bool exactManual, DateTime snoozeMinDate)
+    {
+        _exactManualDate = exactManual;
+        if (!exactManual && _customDate < snoozeMinDate)
+        {
+            _customDate = snoozeMinDate;
+            _viewMonth = new DateTime(_customDate.Year, _customDate.Month, 1);
+        }
+    }
+
+    private async Task SelectSnoozeAsync(DateTime date)
+    {
+        _open = false;
+        await OnSnooze.InvokeAsync(date);
+    }
+
+    private async Task SelectUnsnoozeAsync()
+    {
+        _open = false;
+        await OnUnsnooze.InvokeAsync();
+    }
+
+    private async Task ApplyCustomDateAsync()
+    {
+        var chosen = _customDate;
+        var exact = _exactManualDate;
+        _open = false;
+        if (exact)
+        {
+            await OnMoveToDate.InvokeAsync(chosen);
+        }
+        else
+        {
+            await OnSnooze.InvokeAsync(chosen);
+        }
+    }
+
+    private async Task SelectIrrelevantAsync()
+    {
+        _open = false;
+        await OnMarkIrrelevant.InvokeAsync();
+    }
+}

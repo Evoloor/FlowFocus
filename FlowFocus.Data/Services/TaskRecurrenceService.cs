@@ -150,6 +150,8 @@ public class TaskRecurrenceService : ITaskRecurrenceService
             HideUnderSpoiler = source.HideUnderSpoiler,
             ScheduledDate = scheduledDate ?? source.ScheduledDate,
             DateSource = dateSource ?? source.DateSource,
+            SnoozedUntilDate = null,
+            IsSnoozeActive = false,
             IsRecurring = source.IsRecurring,
             RecurrenceType = source.RecurrenceType,
             RecurrenceUnit = source.RecurrenceUnit,
@@ -197,6 +199,27 @@ public class TaskRecurrenceService : ITaskRecurrenceService
         }
 
         return newTask;
+    }
+
+    internal static DateTime ShiftRecurringEscalationDate(DateTime originalEscalationDate, DateTime targetTaskDate, TaskItem task)
+    {
+        var (anchorMonth, anchorDay) = ResolveDayOfYear(task, targetTaskDate);
+        var escMonth = originalEscalationDate.Month;
+        var escDay = originalEscalationDate.Day;
+
+        var anchorInOriginalYear = CalculateDayOfYearDate(originalEscalationDate.Year, anchorMonth, anchorDay);
+        var isAfterAnchor = originalEscalationDate.Date > anchorInOriginalYear
+                            && (originalEscalationDate.Date - anchorInOriginalYear).TotalDays <= 180;
+
+        if (isAfterAnchor)
+        {
+            return CalculateDayOfYearDate(targetTaskDate.Year, escMonth, escDay);
+        }
+
+        var candidateSameYear = CalculateDayOfYearDate(targetTaskDate.Year, escMonth, escDay);
+        return candidateSameYear <= targetTaskDate.Date
+            ? candidateSameYear
+            : CalculateDayOfYearDate(targetTaskDate.Year - 1, escMonth, escDay);
     }
 
     private static DateTime CalculateNextEscalationDate(DateTime originalDate, DateTime? targetTaskDate, int anchorMonth, int anchorDay)

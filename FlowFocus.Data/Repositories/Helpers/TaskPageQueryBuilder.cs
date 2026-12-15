@@ -46,6 +46,7 @@ internal static class TaskPageQueryBuilder
 
                 TaskListPreset.Overdue => q.Where(t =>
                     t.ScheduledDate != null && t.ScheduledDate < todayStart &&
+                    !(t.IsSnoozeActive && t.SnoozedUntilDate != null && t.SnoozedUntilDate >= todayEnd) &&
                     (query.ShowInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
 
                 _ => q
@@ -105,6 +106,19 @@ internal static class TaskPageQueryBuilder
         if (query.OnlyFavorites)
         {
             q = q.Where(t => t.IsFavorite);
+        }
+
+        if (query.SnoozeFilter != SnoozeFilter.All)
+        {
+            var tomorrowStart = TodoDay.Today.Tomorrow.Date;
+            q = query.SnoozeFilter switch
+            {
+                SnoozeFilter.OnlySnoozed => q.Where(t =>
+                    t.IsSnoozeActive && t.SnoozedUntilDate != null && t.SnoozedUntilDate >= tomorrowStart),
+                SnoozeFilter.HideSnoozed => q.Where(t =>
+                    !(t.IsSnoozeActive && t.SnoozedUntilDate != null && t.SnoozedUntilDate >= tomorrowStart)),
+                _ => q
+            };
         }
 
         return q;

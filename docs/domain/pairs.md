@@ -11,9 +11,9 @@
 | A | B | Status | Rules | Note |
 |---|---|---|---|---|
 | status | date_source | interacts | | Неактивные задачи не нормализуются и не распределяются; завершение с датой питает расчёт повторов |
-| status | recurrence | interacts | RULE-REC-IRRELEVANT-SKIP | Завершение или пометка неактуальной для повтора порождает следующий экземпляр; неактивные не обрабатываются нормализатором |
-| status | external_conditions | interacts | | Невыполненное внешнее условие переводит активную задачу в блокировку, а снятие — возвращает в план |
-| status | relations | interacts | | Незавершённые блокеры переводят цель в блокировку; неактивные задачи исключены из каскадных проверок |
+| status | recurrence | interacts | RULE-REC-IRRELEVANT-SKIP, RULE-IRRELEVANT-RESTORE | Завершение или пометка неактуальной для повтора порождает следующий экземпляр серии; неактивные не обрабатываются нормализатором; возврат неактуального повтора отменяет пропуск |
+| status | external_conditions | interacts | RULE-DEACTIVATION-UNBLOCK | Невыполненное внешнее условие переводит активную задачу в блокировку, а снятие — возвращает в план с уведомлением |
+| status | relations | interacts | RULE-DEACTIVATION-UNBLOCK | Незавершённые блокеры переводят цель в блокировку; неактивные задачи исключены из каскадных проверок; выключение блокера уведомляет о разблокировке |
 | status | priority | interacts | | Повышения и каскад приоритета блокеров работают только для активных задач |
 | status | escalation | interacts | | Отложенные повышения срабатывают только на активных задачах |
 | status | subtasks | interacts | | Новые и клонируемые при повторе подзадачи создаются в плановом статусе |
@@ -55,3 +55,24 @@
 | subtasks | daily_limits | interacts | | Дневные лимиты и сортировка считают суммарное время и сложность задачи вместе с подзадачами |
 | subtasks | todo_day | independent | | Подзадачи не привязаны к туду-дню |
 | daily_limits | todo_day | interacts | | Лимиты и занятость считаются отдельно для каждого туду-дня |
+| status | snooze | interacts | RULE-SNOOZE-LIFECYCLE, RULE-SNOOZE-CORE | Действует на активных, включая заблокированные; закрытие снимает с сохранением для отмены; ненастроенную не откладывают |
+| date_source | snooze | interacts | RULE-SNOOZE-CORE | Взаимоисключающа с ручной датой; авто-даты не назначаются раньше конца отсрочки |
+| recurrence | snooze | interacts | RULE-SNOOZE-RECURRENCE | Пауза серии: экземпляры не создаются, после паузы — первый допустимый день по расписанию |
+| external_conditions | snooze | independent | | Независимы, отсрочка сохраняется |
+| relations | snooze | interacts | RULE-SNOOZE-BLOCKER | Отсрочка блокера позже срока целей предупреждает и предлагает каскад; страховка дедлайна её не нарушает |
+| priority | snooze | interacts | RULE-SNOOZE-CORE | Отсрочка важнее любого приоритета |
+| escalation | snooze | interacts | RULE-SNOOZE-RECURRENCE | Повышения не отменяют отсрочку; календарные сдвигаются на пропавшие циклы |
+| subtasks | snooze | independent | | Подзадачи не откладываются отдельно |
+| daily_limits | snooze | interacts | RULE-SNOOZE-CORE, RULE-DAY-FREEZE | Отложенная задача не занимает лимит; освобождённое место добирается, если день не зафиксирован |
+| todo_day | snooze | interacts | RULE-SNOOZE-CORE | Считается по туду-дням и истекает с туду-днём окончания |
+| status | day_freeze | independent | | Независимы |
+| date_source | day_freeze | interacts | RULE-DAY-FREEZE | Гибкие на сегодня закреплены, новые не добираются; ручные даты ставятся как обычно |
+| recurrence | day_freeze | interacts | RULE-DAY-FREEZE | Подтянутые на сегодня повторы попадают и в зафиксированный день |
+| external_conditions | day_freeze | independent | | Независимы |
+| relations | day_freeze | interacts | RULE-DAY-FREEZE | Страховка дедлайна блокера ставит его и в зафиксированный день |
+| priority | day_freeze | interacts | RULE-DAY-FREEZE | Высший приоритет не обходит фиксацию |
+| escalation | day_freeze | independent | | Не меняют состав дня |
+| subtasks | day_freeze | independent | | Независимы |
+| daily_limits | day_freeze | interacts | RULE-DAY-FREEZE | Освободившееся место не добирается |
+| todo_day | day_freeze | interacts | RULE-DAY-FREEZE | Привязана к туду-дню и истекает с его сменой |
+| snooze | day_freeze | interacts | RULE-DAY-FREEZE | Истёкшая отсрочка и отсрочка из зафиксированного дня не вызывают добора |

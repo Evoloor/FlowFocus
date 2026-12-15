@@ -23,6 +23,7 @@ public static class TaskDateNormalizer
             .WhereActive()
             .Include(t => t.Conditions).ThenInclude(tc => tc.Condition)
             .Include(t => t.InverseRelations)
+            .Include(t => t.PriorityEscalations)
             .ToList();
 
         var activeTaskIds = activeTasks.Select(t => t.Id).ToHashSet();
@@ -46,6 +47,21 @@ public static class TaskDateNormalizer
         bool ShouldClearOrSkipAutoDate(TaskItem t) =>
             HasUnsatisfiedCondition(t)
             || (!t.RecurrenceType.IsCalendarAnchored() && HasActiveBlockerTask(t));
+
+        // 0a. Снятие истёкших отсрочек при наступлении туду-дня окончания (дата сохраняется для отмены).
+        var expiredSnoozes = activeTasks
+            .Where(t => t.IsSnoozeActive && t.SnoozedUntilDate.HasValue && new TodoDay(t.SnoozedUntilDate.Value) <= today)
+            .ToList();
+
+        if (expiredSnoozes.Count > 0)
+        {
+            foreach (var task in expiredSnoozes)
+            {
+                task.IsSnoozeActive = false;
+                task.LastChangesOn = DateTime.UtcNow;
+            }
+            hasChanges = true;
+        }
 
         // 0. Нормализация задач, у которых было отключено повторение:
         // Если у активной задачи отключено повторение (!IsRecurring), но сохранились признаки серии повторений (RecurrenceSourceId != null или RecurrenceType != None):
@@ -162,7 +178,42 @@ public static class TaskDateNormalizer
             var sourceId = task.RecurrenceSourceId ?? task.Id;
             DateTime targetDate;
 
-            if (task.RecurrenceType.IsCalendarAnchored())
+            if (task.IsCurrentlySnoozed(today))
+            {
+                var snoozeDt = new TodoDay(task.SnoozedUntilDate!.Value).ToDateTime();
+                if (task.RecurrenceType == RecurrenceType.WeekDays && (task.RecurrenceWeekDays ?? 0) > 0)
+                {
+                    var minDate = task.ScheduledDate.HasValue && task.ScheduledDate.Value.Date > snoozeDt
+                        ? task.ScheduledDate.Value.Date
+                        : snoozeDt;
+                    var dayOfWeek = (int)minDate.DayOfWeek;
+                    var dayMask = dayOfWeek == 0 ? 64 : 1 << (dayOfWeek - 1);
+                    targetDate = (task.RecurrenceWeekDays!.Value & dayMask) != 0
+                        ? minDate
+                        : recurrenceService.CalculateNextRecurrenceDateFromBase(task, minDate)!.Value.Date;
+                }
+                else if (task.RecurrenceType == RecurrenceType.DayOfYear)
+                {
+                    targetDate = recurrenceService.CalculateNextRecurrenceDateFromBase(task, snoozeDt.AddDays(-1))!.Value.Date;
+                    foreach (var esc in task.PriorityEscalations.Where(e => e.IsRecurring && !e.IsApplied))
+                    {
+                        var shifted = TaskRecurrenceService.ShiftRecurringEscalationDate(esc.EscalationDate, targetDate, task);
+                        if (shifted > esc.EscalationDate.Date)
+                        {
+                            esc.EscalationDate = shifted;
+                            esc.LastChangesOn = DateTime.UtcNow;
+                            hasChanges = true;
+                        }
+                    }
+                }
+                else
+                {
+                    targetDate = task.ScheduledDate.HasValue && task.ScheduledDate.Value.Date > snoozeDt
+                        ? task.ScheduledDate.Value.Date
+                        : snoozeDt;
+                }
+            }
+            else if (task.RecurrenceType.IsCalendarAnchored())
             {
                 if (task.ScheduledDate.HasValue)
                 {
@@ -226,7 +277,9 @@ public static class TaskDateNormalizer
         {
             foreach (var task in unassignedAutoFixed)
             {
-                task.ScheduledDate = todayDt;
+                task.ScheduledDate = task.IsCurrentlySnoozed(today)
+                    ? new TodoDay(task.SnoozedUntilDate!.Value).ToDateTime()
+                    : todayDt;
                 task.LastChangesOn = DateTime.UtcNow;
             }
             hasChanges = true;

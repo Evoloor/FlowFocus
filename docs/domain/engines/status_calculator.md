@@ -22,6 +22,8 @@
 | subtasks | ignores | | Подзадачи не учитывает |
 | daily_limits | ignores | | Лимиты не учитывает |
 | todo_day | ignores | | От туду-дня не зависит |
+| snooze | ignores | | Отсрочка статус не меняет |
+| day_freeze | ignores | | Не зависит от фиксации |
 
 ## Приоритет факторов (Precedence)
 

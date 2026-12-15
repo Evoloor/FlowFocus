@@ -21,7 +21,7 @@ public class PriorityEscalation : IAuditEntity
     public PriorityLevel? TargetPriority { get; init; }
 
     /// <summary>Дата, когда применяется повышение</summary>
-    public DateTime EscalationDate { get; init; }
+    public DateTime EscalationDate { get; set; }
 
     /// <summary>Применено ли уже повышение</summary>
     public bool IsApplied { get; set; }

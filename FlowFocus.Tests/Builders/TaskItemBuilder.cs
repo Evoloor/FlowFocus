@@ -20,6 +20,8 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
     private int? _estimatedMinutes = 30;
     private DateTime? _scheduledDate;
     private DateSource _dateSource = DateSource.AutoFlexible;
+    private DateTime? _snoozedUntilDate;
+    private bool _isSnoozeActive;
     private DateTime? _completedDate;
     private DateTime _createdDate = DateTime.UtcNow;
     private bool _isRecurring;
@@ -126,6 +128,13 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
         return this;
     }
 
+    public TaskItemBuilder WithSnooze(DateTime? untilDate, bool isActive = true)
+    {
+        _snoozedUntilDate = untilDate;
+        _isSnoozeActive = isActive;
+        return this;
+    }
+
     public TaskItemBuilder WithCompletedDate(DateTime? date)
     {
         _completedDate = date;
@@ -224,6 +233,8 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
             EstimatedMinutes = _estimatedMinutes,
             ScheduledDate = _scheduledDate,
             DateSource = _dateSource,
+            SnoozedUntilDate = _snoozedUntilDate,
+            IsSnoozeActive = _isSnoozeActive,
             CompletedDate = _completedDate,
             CreatedDate = _createdDate,
             IsRecurring = _isRecurring,
