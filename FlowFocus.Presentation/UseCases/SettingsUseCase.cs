@@ -23,7 +23,8 @@ public sealed class SettingsUseCase(
     ISettingsRepository settingsRepo,
     IPriorityRepository priorityRepo,
     IExternalConditionRepository conditionRepo,
-    INotificationService notificationService)
+    INotificationService notificationService,
+    IPlannerService plannerService)
 {
     public SettingsSnapshot Load()
     {
@@ -216,8 +217,19 @@ public sealed class SettingsUseCase(
                 }
             }
 
-            settings.DailyTimeLimit = dailyTimeHours * 60;
+            var previousSettings = settingsRepo.GetUserSettings();
+            var newDailyTimeLimit = dailyTimeHours * 60;
+            var dailyLimitsChanged = previousSettings.DailyTaskLimit != settings.DailyTaskLimit
+                || previousSettings.DailyComplexityLimit != settings.DailyComplexityLimit
+                || previousSettings.DailyTimeLimit != newDailyTimeLimit;
+
+            settings.DailyTimeLimit = newDailyTimeLimit;
             settingsRepo.UpdateSettings(settings);
+
+            if (settings.AutoDistributeEnabled && dailyLimitsChanged)
+            {
+                plannerService.DistributeTasks(settings);
+            }
 
             notificationService.NotifySettingsChanged();
             return new SettingsOperationResult(true);

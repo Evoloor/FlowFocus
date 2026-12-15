@@ -1,6 +1,10 @@
+using FlowFocus.Core;
+using FlowFocus.Core.Enums;
 using FlowFocus.Presentation.Models;
 using FlowFocus.Presentation.UseCases;
+using FlowFocus.Tests.Builders;
 using FluentAssertions;
+using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Tests.Presentation;
 
@@ -11,7 +15,7 @@ public class SettingsUseCaseTests : IntegrationTestBase
 
     public SettingsUseCaseTests()
     {
-        _sut = new SettingsUseCase(SettingsRepo, PriorityRepo, ConditionRepo, NotificationService);
+        _sut = new SettingsUseCase(SettingsRepo, PriorityRepo, ConditionRepo, NotificationService, PlannerService);
     }
 
     [Fact]
@@ -175,5 +179,90 @@ public class SettingsUseCaseTests : IntegrationTestBase
         var fallback = _sut.AddPriority(items, TestPalette);
         fallback.Color.Should().Be("#808080");
         fallback.Id.Should().Be(-1);
+    }
+
+    [Fact]
+    public void Save_WhenDailyLimitChangesAndAutoDistributeEnabled_DistributesTasks()
+    {
+        var lowPriority = PriorityRepo.GetAllOrdered().Last();
+        var settings = SettingsRepo.GetUserSettings();
+        settings.AutoDistributeEnabled = true;
+        settings.DailyTaskLimit = 1;
+        settings.DailyTimeLimit = 480;
+        settings.DailyComplexityLimit = 100;
+        SettingsRepo.UpdateSettings(settings);
+
+        var first = new TaskItemBuilder().WithId(101).WithPriorityId(lowPriority.Id)
+            .WithEstimatedMinutes(15).WithComplexity(2).WithStatus(TaskStatus.Planned)
+            .WithDateSource(DateSource.AutoFlexible).Build();
+        var second = new TaskItemBuilder().WithId(102).WithPriorityId(lowPriority.Id)
+            .WithEstimatedMinutes(20).WithComplexity(2).WithStatus(TaskStatus.Planned)
+            .WithDateSource(DateSource.AutoFlexible).Build();
+        TaskRepo.Add(first);
+        TaskRepo.Add(second);
+
+        var snapshot = _sut.Load();
+        snapshot.Settings.DailyTaskLimit = 2;
+
+        var result = _sut.Save(snapshot.Settings, snapshot.DailyTimeHours, snapshot.Priorities);
+
+        result.Success.Should().BeTrue();
+        TaskRepo.GetById(101)!.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime());
+        TaskRepo.GetById(102)!.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime());
+
+        snapshot = _sut.Load();
+        snapshot.Settings.DailyTaskLimit = 1;
+        _sut.Save(snapshot.Settings, snapshot.DailyTimeHours, snapshot.Priorities).Success.Should().BeTrue();
+
+        TaskRepo.GetById(101)!.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime());
+        TaskRepo.GetById(102)!.ScheduledDate.Should().Be(TodoDay.Today.AddDays(1).ToDateTime());
+    }
+
+    [Fact]
+    public void Save_WhenDailyLimitChangesAndAutoDistributeDisabled_DoesNotDistributeTasks()
+    {
+        var lowPriority = PriorityRepo.GetAllOrdered().Last();
+        var settings = SettingsRepo.GetUserSettings();
+        settings.AutoDistributeEnabled = false;
+        settings.DailyTaskLimit = 1;
+        SettingsRepo.UpdateSettings(settings);
+
+        var task = new TaskItemBuilder().WithId(201).WithPriorityId(lowPriority.Id)
+            .WithEstimatedMinutes(15).WithComplexity(2).WithStatus(TaskStatus.Planned)
+            .WithDateSource(DateSource.AutoFlexible).Build();
+        TaskRepo.Add(task);
+
+        var snapshot = _sut.Load();
+        snapshot.Settings.DailyTaskLimit = 3;
+
+        var result = _sut.Save(snapshot.Settings, snapshot.DailyTimeHours, snapshot.Priorities);
+
+        result.Success.Should().BeTrue();
+        TaskRepo.GetById(201)!.ScheduledDate.Should().BeNull();
+    }
+
+    [Fact]
+    public void Save_WhenDailyLimitsUnchangedAndAutoDistributeEnabled_DoesNotRedistribute()
+    {
+        var lowPriority = PriorityRepo.GetAllOrdered().Last();
+        var settings = SettingsRepo.GetUserSettings();
+        settings.AutoDistributeEnabled = true;
+        settings.DailyTaskLimit = 2;
+        settings.DailyTimeLimit = 480;
+        settings.DailyComplexityLimit = 100;
+        SettingsRepo.UpdateSettings(settings);
+
+        var task = new TaskItemBuilder().WithId(301).WithPriorityId(lowPriority.Id)
+            .WithEstimatedMinutes(15).WithComplexity(2).WithStatus(TaskStatus.Planned)
+            .WithDateSource(DateSource.AutoFlexible).Build();
+        TaskRepo.Add(task);
+
+        var snapshot = _sut.Load();
+        snapshot.Priorities[0].Name = "Обновлённый приоритет";
+
+        var result = _sut.Save(snapshot.Settings, snapshot.DailyTimeHours, snapshot.Priorities);
+
+        result.Success.Should().BeTrue();
+        TaskRepo.GetById(301)!.ScheduledDate.Should().BeNull();
     }
 }

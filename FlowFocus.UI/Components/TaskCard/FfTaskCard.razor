@@ -45,36 +45,38 @@ else
 
                 <div class="ff-card-title-group">
                     <div class="ff-card-title-line">
-                        @if (HideTaskTitlesDefault && Task.HideUnderSpoiler)
-                        {
-                            <button type="button"
-                                    class="ff-card-title-btn ff-card-title-btn--spoiler"
-                                    title="@(maskMain ? "Нажмите, чтобы показать название" : "Нажмите, чтобы скрыть название")"
-                                    @onclick="() => _revealSpoiler = !_revealSpoiler">
-                                <span class="ff-card-title">@displayTitle</span>
-                            </button>
+                        <div class="ff-card-title-wrap">
+                            @if (HideTaskTitlesDefault && Task.HideUnderSpoiler)
+                            {
+                                <button type="button"
+                                        class="ff-card-title-btn ff-card-title-btn--spoiler"
+                                        title="@(maskMain ? "Нажмите, чтобы показать название" : "Нажмите, чтобы скрыть название")"
+                                        @onclick="() => _revealSpoiler = !_revealSpoiler">
+                                    <span class="ff-card-title">@displayTitle</span>
+                                </button>
+
+                                <button type="button"
+                                        class="ff-icon-toggle"
+                                        title="@(_revealSpoiler ? "Скрыть название" : "Показать название")"
+                                        aria-label="@(_revealSpoiler ? "Скрыть название" : "Показать название")"
+                                        @onclick="() => _revealSpoiler = !_revealSpoiler">
+                                    <FfIcon Name="@(_revealSpoiler ? FfIconName.EyeOff : FfIconName.Eye)" Size="14" />
+                                </button>
+                            }
+                            else
+                            {
+                                <span class="ff-card-title" title="@Task.Title">@displayTitle</span>
+                            }
 
                             <button type="button"
-                                    class="ff-icon-toggle"
-                                    title="@(_revealSpoiler ? "Скрыть название" : "Показать название")"
-                                    aria-label="@(_revealSpoiler ? "Скрыть название" : "Показать название")"
-                                    @onclick="() => _revealSpoiler = !_revealSpoiler">
-                                <FfIcon Name="@(_revealSpoiler ? FfIconName.EyeOff : FfIconName.Eye)" Size="14" />
+                                    class="ff-icon-toggle ff-fav-toggle @(Task.IsFavorite ? "is-favorite" : null)"
+                                    title="@(Task.IsFavorite ? "Убрать из избранного" : "В избранное")"
+                                    aria-label="@(Task.IsFavorite ? "Убрать из избранного" : "В избранное")"
+                                    aria-pressed="@(Task.IsFavorite ? "true" : "false")"
+                                    @onclick="() => OnToggleFavorite.InvokeAsync(Task)">
+                                <FfIcon Name="FfIconName.Star" Size="14" Fill="@Task.IsFavorite" />
                             </button>
-                        }
-                        else
-                        {
-                            <span class="ff-card-title" title="@Task.Title">@displayTitle</span>
-                        }
-
-                        <button type="button"
-                                class="ff-icon-toggle ff-fav-toggle @(Task.IsFavorite ? "is-favorite" : null)"
-                                title="@(Task.IsFavorite ? "Убрать из избранного" : "В избранное")"
-                                aria-label="@(Task.IsFavorite ? "Убрать из избранного" : "В избранное")"
-                                aria-pressed="@(Task.IsFavorite ? "true" : "false")"
-                                @onclick="() => OnToggleFavorite.InvokeAsync(Task)">
-                            <FfIcon Name="FfIconName.Star" Size="14" Fill="@Task.IsFavorite" />
-                        </button>
+                        </div>
 
                         @if (viewState.IsBlocked)
                         {
