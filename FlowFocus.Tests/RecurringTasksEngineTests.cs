@@ -437,4 +437,84 @@ public class RecurringTasksEngineTests : IntegrationTestBase
         normalized!.DateSource.Should().Be(DateSource.AutoFixed);
         normalized.ScheduledDate.Should().Be(TodoDay.Today.ToDateTime());
     }
+
+    [Fact]
+    public void MarkIrrelevant_OverdueEveryNDaysTask_CalculatesNextDateFromOverdueDate()
+    {
+        // Arrange
+        var today = TodoDay.Today.ToDateTime();
+        var overdueDate = today.AddDays(-2);
+        var task = new TaskItemBuilder()
+            .WithId(702)
+            .WithTitle("Overdue Weekly Task")
+            .WithScheduledDate(overdueDate, DateSource.AutoFixed)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 7, unit: RecurrenceUnit.Days)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        TaskRepo.Add(task);
+
+        // Act
+        TaskRepo.MarkIrrelevant(task.Id);
+
+        // Assert
+        var skipped = TaskRepo.GetById(task.Id);
+        skipped.Should().NotBeNull();
+        skipped!.Status.Should().Be(TaskStatus.Irrelevant);
+        skipped.CompletedDate.Should().BeNull();
+
+        var newCopy = TaskRepo.GetAll().FirstOrDefault(t => t.RecurrenceSourceId == task.Id);
+        newCopy.Should().NotBeNull();
+        newCopy!.ScheduledDate.Should().Be(overdueDate.AddDays(7));
+    }
+
+    [Fact]
+    public void MarkIrrelevant_OverdueEveryNDaysTaskMoreThanOneCycle_KeepsOriginalScheduleGrid()
+    {
+        // Arrange
+        var today = TodoDay.Today.ToDateTime();
+        var overdueDate = today.AddDays(-10);
+        var task = new TaskItemBuilder()
+            .WithId(703)
+            .WithTitle("Long Overdue Weekly Task")
+            .WithScheduledDate(overdueDate, DateSource.AutoFixed)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 7, unit: RecurrenceUnit.Days)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        TaskRepo.Add(task);
+
+        // Act
+        TaskRepo.MarkIrrelevant(task.Id);
+
+        // Assert
+        var newCopy = TaskRepo.GetAll().FirstOrDefault(t => t.RecurrenceSourceId == task.Id);
+        newCopy.Should().NotBeNull();
+        newCopy!.ScheduledDate.Should().Be(overdueDate.AddDays(14));
+    }
+
+    [Fact]
+    public void MarkIrrelevant_FutureEveryNDaysTask_CalculatesNextDateFromToday()
+    {
+        // Arrange
+        var today = TodoDay.Today.ToDateTime();
+        var futureDate = today.AddDays(5);
+        var task = new TaskItemBuilder()
+            .WithId(704)
+            .WithTitle("Future Every 3 Days Task")
+            .WithScheduledDate(futureDate, DateSource.AutoFixed)
+            .WithRecurrence(RecurrenceType.EveryN, interval: 3, unit: RecurrenceUnit.Days)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        TaskRepo.Add(task);
+
+        // Act
+        TaskRepo.MarkIrrelevant(task.Id);
+
+        // Assert
+        var newCopy = TaskRepo.GetAll().FirstOrDefault(t => t.RecurrenceSourceId == task.Id);
+        newCopy.Should().NotBeNull();
+        newCopy!.ScheduledDate.Should().Be(today.AddDays(3));
+    }
 }

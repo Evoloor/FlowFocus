@@ -13,9 +13,13 @@ public class TaskRecurrenceService : ITaskRecurrenceService
 {
     public DateTime? CalculateNextRecurrenceDate(TaskItem task)
     {
-        // Расчёт следующей даты повторения выполняется от фактической даты завершения (или от сегодня).
+        // Расчёт следующей даты повторения выполняется от фактической даты завершения (при пропуске просрочки — от её даты, иначе от сегодня).
         // Для DayOfYear опираемся на календарный якорь (RecurrenceMonth/RecurrenceDay) и текущий цикл задачи.
-        var completedDate = (task.CompletedDate ?? TodoDay.Today.ToDateTime()).Date;
+        var today = TodoDay.Today;
+        var completedDate = (task.CompletedDate
+            ?? (task.ScheduledDate.HasValue && today.IsOverdue(task.ScheduledDate)
+                ? task.ScheduledDate.Value
+                : today.ToDateTime())).Date;
         if (task.RecurrenceType == RecurrenceType.DayOfYear)
         {
             var (month, day) = ResolveDayOfYear(task, task.ScheduledDate ?? completedDate);
