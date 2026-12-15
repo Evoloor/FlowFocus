@@ -201,4 +201,54 @@ public class DashboardUiTests : IntegrationTestBase
         cutMulti.FindAll("[data-testid='tags-donut']").Should().HaveCount(1);
         cutMulti.Markup.Should().Contain("Без тегов (2 задач)");
     }
+
+    [Fact]
+    public void ProgressTimelineCard_StackedBars_RenderOneOffAtBottomAndRecurringOnTop_AndShowSplitInTooltip()
+    {
+        var filter = new DashboardFilter { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.All };
+        var metrics = new DashboardMetricsDto
+        {
+            AggregationMode = DashboardAggregationMode.TaskCount,
+            ProgressTimeline = new ProgressTimelineDto
+            {
+                ShowProgressLine = true,
+                MaxFlowValue = 5,
+                Points =
+                [
+                    new ProgressTimelinePointDto
+                    {
+                        Label = "12.08",
+                        TooltipRangeLabel = "12 авг",
+                        CreatedValue = 5,
+                        CreatedOneOffValue = 2,
+                        CreatedRecurringValue = 3,
+                        CompletedValue = 3,
+                        CompletedOneOffValue = 1,
+                        CompletedRecurringValue = 2,
+                        CompletionRatePercentage = 50.0,
+                        TotalOneOffWeight = 2
+                    }
+                ]
+            }
+        };
+
+        var cut = _ctx.Render<FfProgressTimelineCard>(p => p
+            .Add(x => x.Metrics, metrics)
+            .Add(x => x.Filter, filter));
+
+        cut.Find("[data-bar='created'][data-segment='oneoff']").Should().NotBeNull();
+        cut.Find("[data-bar='created'][data-segment='recurring']").Should().NotBeNull();
+        cut.Find("[data-bar='completed'][data-segment='oneoff']").Should().NotBeNull();
+        cut.Find("[data-bar='completed'][data-segment='recurring']").Should().NotBeNull();
+
+        cut.Markup.Should().Contain("Создано (разовые)");
+        cut.Markup.Should().Contain("Создано (повторки)");
+        cut.Markup.Should().Contain("Выполнено (разовые)");
+        cut.Markup.Should().Contain("Выполнено (повторки)");
+
+        cut.Find("rect[fill='transparent']").MouseEnter();
+        var tooltip = cut.Find(".ff-chart-tooltip");
+        tooltip.TextContent.Should().Contain("2 задач / 3 задач");
+        tooltip.TextContent.Should().Contain("1 задач / 2 задач");
+    }
 }

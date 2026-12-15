@@ -13,6 +13,8 @@ public enum ProgressLineMode
 
 internal sealed record ProgressSegmentNode(int Index, ChartPoint Point);
 
+internal sealed record StackedBarLayout(double OneOffHeight, double RecurringHeight, double Gap);
+
 /// <summary>
 /// Чистая математика построения сегментов линии прогресса, шкал осей и форматирования значений графика.
 /// </summary>
@@ -144,6 +146,58 @@ internal static class ProgressTimelineChartModel
         if (delta > 0) return $"+{delta} задач";
         if (delta < 0) return $"{delta} задач";
         return "0 задач";
+    }
+
+    public static StackedBarLayout ComputeStackedBarLayout(
+        int totalValue,
+        int oneOffValue,
+        int recurringValue,
+        int niceMaxFlow,
+        double plotHeight)
+    {
+        if (oneOffValue == 0 && recurringValue == 0 && totalValue > 0)
+            oneOffValue = totalValue;
+
+        var sum = oneOffValue + recurringValue;
+        if (sum <= 0 || niceMaxFlow <= 0 || plotHeight <= 0)
+            return new StackedBarLayout(0.0, 0.0, 0.0);
+
+        var totalH = Math.Max(2.0, (double)sum / niceMaxFlow * plotHeight);
+        if (oneOffValue > 0 && recurringValue > 0)
+        {
+            var gap = totalH >= 6.0 ? 1.0 : 0.0;
+            var usable = Math.Max(2.0, totalH - gap);
+            var oneOffH = usable * oneOffValue / sum;
+            var recurringH = usable - oneOffH;
+
+            if (usable >= 3.0)
+            {
+                if (oneOffH < 1.5)
+                {
+                    oneOffH = 1.5;
+                    recurringH = usable - oneOffH;
+                }
+                else if (recurringH < 1.5)
+                {
+                    recurringH = 1.5;
+                    oneOffH = usable - recurringH;
+                }
+            }
+
+            return new StackedBarLayout(oneOffH, recurringH, gap);
+        }
+
+        return oneOffValue > 0
+            ? new StackedBarLayout(totalH, 0.0, 0.0)
+            : new StackedBarLayout(0.0, totalH, 0.0);
+    }
+
+    public static string BuildTopRoundedRectPath(double x, double y, double width, double height, double radius = 3.0)
+    {
+        var r = Math.Min(radius, Math.Min(width / 2.0, height));
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"M {x:F2},{y + height:F2} L {x:F2},{y + r:F2} Q {x:F2},{y:F2} {x + r:F2},{y:F2} L {x + width - r:F2},{y:F2} Q {x + width:F2},{y:F2} {x + width:F2},{y + r:F2} L {x + width:F2},{y + height:F2} Z");
     }
 
     public static string Fmt(double value) => value.ToString("F2", CultureInfo.InvariantCulture);
