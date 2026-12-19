@@ -39,6 +39,9 @@ public class ProgressTimelinePointDto
     /// <summary>Выполнено повторяющихся задач за интервал</summary>
     public int CompletedRecurringValue { get; set; }
 
+    /// <summary>Переведено в «Неактуально» за интервал (все задачи в Scope с датой неактуальности)</summary>
+    public int IrrelevantValue { get; set; }
+
     /// <summary>Накопительный % выполненных разовых задач на конец интервала</summary>
     public double? CompletionRatePercentage { get; set; }
 

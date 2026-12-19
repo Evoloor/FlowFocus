@@ -4,7 +4,7 @@
     var tooltipStyle = AnchorPercent > 62.0
         ? $"right: {(100.0 - AnchorPercent).ToString("F1", CultureInfo.InvariantCulture)}%;"
         : $"left: {AnchorPercent.ToString("F1", CultureInfo.InvariantCulture)}%;";
-    var netDelta = Point.CompletedValue - Point.CreatedValue;
+    var netDelta = (Point.CompletedValue + Point.IrrelevantValue) - Point.CreatedValue;
     var hasCreatedSplit = Point.CreatedValue > 0 && (Point.CreatedOneOffValue > 0 || Point.CreatedRecurringValue > 0);
     var hasCompletedSplit = Point.CompletedValue > 0 && (Point.CompletedOneOffValue > 0 || Point.CompletedRecurringValue > 0);
 }
@@ -31,6 +31,13 @@
         <div class="ff-chart-tooltip__row" style="font-size: 0.85em; color: var(--ff-text-secondary); padding-left: 8px;">
             <span>разовые / повторки:</span>
             <span>@ProgressTimelineChartModel.FormatTooltipValue(Point.CompletedOneOffValue, AggregationMode) / @ProgressTimelineChartModel.FormatTooltipValue(Point.CompletedRecurringValue, AggregationMode)</span>
+        </div>
+    }
+    @if (Point.IrrelevantValue > 0)
+    {
+        <div class="ff-chart-tooltip__row">
+            <span>Неактуально:</span>
+            <strong>@ProgressTimelineChartModel.FormatTooltipValue(Point.IrrelevantValue, AggregationMode)</strong>
         </div>
     }
     <div class="ff-chart-tooltip__row">

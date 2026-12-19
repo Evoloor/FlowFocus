@@ -208,6 +208,73 @@ public class AppStartupAndMigrationSmokeTests
         }
     }
 
+    [Fact]
+    public async Task ApplicationStartup_BackfillIrrelevantDateMigration_PopulatesLegacyNullIrrelevantDatesOnly()
+    {
+        var tempDbPath = Path.Combine(Path.GetTempPath(), $"flowfocus_irrel_backfill_{Guid.NewGuid():N}.db");
+
+        try
+        {
+            var options = new DbContextOptionsBuilder<StorageContext>()
+                .UseSqlite($"Data Source={tempDbPath}")
+                .Options;
+
+            using (var preCtx = new StorageContext(options))
+            {
+                var migrator = preCtx.Database.GetService<IMigrator>();
+                migrator.Migrate("20261219184500_AddIrrelevantDate");
+
+                preCtx.Database.ExecuteSqlRaw(
+                    """
+                    INSERT INTO Tasks (Id, Title, Status, CreatedDate, LastChangesOn, IrrelevantDate, DateSource, HideUnderSpoiler, IsFavorite, IsRecurring, RecurrenceType, RecurrenceUnit, IsSnoozeActive)
+                    VALUES
+                        (901, 'Legacy Irrelevant', 3, '2026-12-01 09:00:00', '2026-12-10 14:35:22.1234567', NULL, 0, 0, 0, 0, 0, 0, 0),
+                        (902, 'Existing IrrelevantDate', 3, '2026-12-01 09:00:00', '2026-12-18 10:00:00', '2026-12-15 00:00:00', 0, 0, 0, 0, 0, 0, 0),
+                        (903, 'Planned Task', 1, '2026-12-01 09:00:00', '2026-12-10 14:35:22', NULL, 0, 0, 0, 0, 0, 0, 0),
+                        (904, 'Legacy Default LastChangesOn', 3, '2026-12-05 11:00:00', '0001-01-01 00:00:00', NULL, 0, 0, 0, 0, 0, 0, 0);
+                    """);
+            }
+
+            var services = new ServiceCollection();
+            services.AddDataLayer(tempDbPath);
+            services.AddPresentationLayer();
+            services.AddFlowFocusUi();
+
+            using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions
+            {
+                ValidateScopes = true,
+                ValidateOnBuild = true
+            });
+
+            var firstRun = () => serviceProvider.InitializeDatabase();
+            firstRun.Should().NotThrow();
+
+            var secondRun = () => serviceProvider.InitializeDatabase();
+            secondRun.Should().NotThrow("повторная инициализация должна быть идемпотентной");
+
+            using var scope = serviceProvider.CreateScope();
+            var taskRepo = scope.ServiceProvider.GetRequiredService<ITaskRepository>();
+
+            taskRepo.GetById(901)!.IrrelevantDate.Should().Be(new DateTime(2026, 12, 10));
+            taskRepo.GetById(902)!.IrrelevantDate.Should().Be(new DateTime(2026, 12, 15));
+            taskRepo.GetById(903)!.IrrelevantDate.Should().BeNull();
+            taskRepo.GetById(904)!.IrrelevantDate.Should().Be(new DateTime(2026, 12, 5));
+
+            var dashboardTasks = await taskRepo.GetAllForDashboardAsync();
+            var timeline = new DashboardAnalyticsService().CalculateProgressTimeline(
+                dashboardTasks,
+                new DashboardFilter { DateRange = DateRangeMode.Recent },
+                new DateTime(2026, 12, 19));
+
+            timeline.Points.Single(p => p.StartDate == new DateTime(2026, 12, 10)).IrrelevantValue.Should().Be(1);
+            timeline.Points.Single(p => p.StartDate == new DateTime(2026, 12, 15)).IrrelevantValue.Should().Be(1);
+        }
+        finally
+        {
+            CleanupSqliteFiles(tempDbPath);
+        }
+    }
+
     private static void CleanupSqliteFiles(string dbPath)
     {
         SqliteConnection.ClearAllPools();

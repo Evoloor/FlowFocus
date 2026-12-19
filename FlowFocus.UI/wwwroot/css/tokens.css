@@ -153,9 +153,10 @@
 
   /* Chart Palette */
   --ff-chart-created: #818CF8;
-  --ff-chart-created-recurring: #9CA3C8;
+  --ff-chart-created-recurring: #B8C4FE;
   --ff-chart-completed: #34D399;
-  --ff-chart-completed-recurring: #72A896;
+  --ff-chart-completed-recurring: #84EDCA;
+  --ff-chart-irrelevant: #8896AB;
   --ff-chart-rate: #FBBF24;
   --ff-chart-backlog: #38BDF8;
   --ff-chart-grid: rgba(255, 255, 255, 0.08);
@@ -255,9 +256,10 @@
   --ff-favorite: #D97706;
 
   --ff-chart-created: #6366F1;
-  --ff-chart-created-recurring: #A5A8CE;
+  --ff-chart-created-recurring: #A5B4FC;
   --ff-chart-completed: #10B981;
-  --ff-chart-completed-recurring: #7AB8A2;
+  --ff-chart-completed-recurring: #6EE7B7;
+  --ff-chart-irrelevant: #64748B;
   --ff-chart-rate: #D97706;
   --ff-chart-backlog: #0284C7;
   --ff-chart-grid: rgba(15, 23, 42, 0.07);

@@ -22,7 +22,7 @@ public class MetricPeriodComparison
 }
 
 /// <summary>
-/// Сводка сравнения выполненных задач и времени за выбранный период против предыдущего аналогичного периода
+/// Сводка сравнения выполненных и созданных задач и времени за выбранный период против предыдущего аналогичного периода
 /// </summary>
 public class PeriodComparisonDto
 {
@@ -34,5 +34,8 @@ public class PeriodComparisonDto
     public MetricPeriodComparison CreatedTimeMinutes { get; set; } = new();
 
     public bool HasAnyData =>
-        (CompletedTasksCount.CurrentValue ?? 0) > 0 || (CompletedTasksCount.PreviousValue ?? 0) > 0;
+        (CompletedTasksCount.CurrentValue ?? 0) > 0 ||
+        (CompletedTasksCount.PreviousValue ?? 0) > 0 ||
+        (CreatedTasksCount.CurrentValue ?? 0) > 0 ||
+        (CreatedTasksCount.PreviousValue ?? 0) > 0;
 }

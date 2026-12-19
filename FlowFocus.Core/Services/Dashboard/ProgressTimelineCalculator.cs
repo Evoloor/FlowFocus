@@ -33,8 +33,10 @@ internal static class ProgressTimelineCalculator
         Dictionary<DateTime, int> createdRecurringFlowByDate = [];
         Dictionary<DateTime, int> completedOneOffFlowByDate = [];
         Dictionary<DateTime, int> completedRecurringFlowByDate = [];
+        Dictionary<DateTime, int> irrelevantFlowByDate = [];
         Dictionary<DateTime, int> oneOffCreatedByDate = [];
         Dictionary<DateTime, int> oneOffCompletedByDate = [];
+        Dictionary<DateTime, int> oneOffIrrelevantByDate = [];
 
         foreach (var t in scopedTasks)
         {
@@ -50,6 +52,11 @@ internal static class ProgressTimelineCalculator
                 var completedDate = t.CompletedDate.Value.Date;
                 var completedDict = t.IsRecurring ? completedRecurringFlowByDate : completedOneOffFlowByDate;
                 completedDict[completedDate] = completedDict.GetValueOrDefault(completedDate) + weight;
+            }
+            else if (t.Status == TaskStatus.Irrelevant && t.IrrelevantDate.HasValue)
+            {
+                var irrelevantDate = t.IrrelevantDate.Value.Date;
+                irrelevantFlowByDate[irrelevantDate] = irrelevantFlowByDate.GetValueOrDefault(irrelevantDate) + weight;
             }
 
             if (!t.IsRecurring && (t.Status == TaskStatus.Completed || t.Status.IsActive()))
@@ -68,21 +75,34 @@ internal static class ProgressTimelineCalculator
                         oneOffCompletedByDate.GetValueOrDefault(effectiveCompletedDate.Value) + weight;
                 }
             }
+            else if (!t.IsRecurring && t.Status == TaskStatus.Irrelevant && t.IrrelevantDate.HasValue)
+            {
+                var effectiveIrrelevantDate = t.IrrelevantDate.Value.Date > today ? today : t.IrrelevantDate.Value.Date;
+                var effectiveCreatedDate = effectiveIrrelevantDate < createdDate ? effectiveIrrelevantDate : createdDate;
+
+                oneOffCreatedByDate[effectiveCreatedDate] = oneOffCreatedByDate.GetValueOrDefault(effectiveCreatedDate) + weight;
+                oneOffIrrelevantByDate[effectiveIrrelevantDate] =
+                    oneOffIrrelevantByDate.GetValueOrDefault(effectiveIrrelevantDate) + weight;
+            }
         }
 
         var createdOneOffArr = ToSortedDateWeights(createdOneOffFlowByDate);
         var createdRecurringArr = ToSortedDateWeights(createdRecurringFlowByDate);
         var completedOneOffArr = ToSortedDateWeights(completedOneOffFlowByDate);
         var completedRecurringArr = ToSortedDateWeights(completedRecurringFlowByDate);
+        var irrelevantFlowArr = ToSortedDateWeights(irrelevantFlowByDate);
         var oneOffCreatedArr = ToSortedDateWeights(oneOffCreatedByDate);
         var oneOffCompletedArr = ToSortedDateWeights(oneOffCompletedByDate);
+        var oneOffIrrelevantArr = ToSortedDateWeights(oneOffIrrelevantByDate);
 
         var createdOneOffIdx = 0;
         var createdRecurringIdx = 0;
         var completedOneOffIdx = 0;
         var completedRecurringIdx = 0;
+        var irrelevantFlowIdx = 0;
         var oneOffCreatedIdx = 0;
         var oneOffCompletedIdx = 0;
+        var oneOffIrrelevantIdx = 0;
         var runningOneOffTotal = 0;
         var runningOneOffCompleted = 0;
 
@@ -93,6 +113,7 @@ internal static class ProgressTimelineCalculator
             SkipBefore(createdRecurringArr, ref createdRecurringIdx, windowStart);
             SkipBefore(completedOneOffArr, ref completedOneOffIdx, windowStart);
             SkipBefore(completedRecurringArr, ref completedRecurringIdx, windowStart);
+            SkipBefore(irrelevantFlowArr, ref irrelevantFlowIdx, windowStart);
 
             var baselineDate = windowStart.AddDays(-1);
             while (oneOffCreatedIdx < oneOffCreatedArr.Length && oneOffCreatedArr[oneOffCreatedIdx].Date <= baselineDate)
@@ -105,9 +126,14 @@ internal static class ProgressTimelineCalculator
                 runningOneOffCompleted += oneOffCompletedArr[oneOffCompletedIdx].Weight;
                 oneOffCompletedIdx++;
             }
+            while (oneOffIrrelevantIdx < oneOffIrrelevantArr.Length && oneOffIrrelevantArr[oneOffIrrelevantIdx].Date <= baselineDate)
+            {
+                runningOneOffTotal -= oneOffIrrelevantArr[oneOffIrrelevantIdx].Weight;
+                oneOffIrrelevantIdx++;
+            }
         }
 
-        var baselineTotal = runningOneOffTotal;
+        var baselineTotal = Math.Max(0, runningOneOffTotal);
         var baselineCompleted = runningOneOffCompleted;
 
         List<ProgressTimelinePointDto> points = new(buckets.Count);
@@ -123,6 +149,7 @@ internal static class ProgressTimelineCalculator
             var completedOneOffValue = SumBucketRange(completedOneOffArr, ref completedOneOffIdx, start, end);
             var completedRecurringValue = SumBucketRange(completedRecurringArr, ref completedRecurringIdx, start, end);
             var completedValue = completedOneOffValue + completedRecurringValue;
+            var irrelevantValue = SumBucketRange(irrelevantFlowArr, ref irrelevantFlowIdx, start, end);
 
             while (oneOffCreatedIdx < oneOffCreatedArr.Length && oneOffCreatedArr[oneOffCreatedIdx].Date <= end)
             {
@@ -136,14 +163,20 @@ internal static class ProgressTimelineCalculator
                 oneOffCompletedIdx++;
             }
 
-            var totalOneOffWeight = runningOneOffTotal;
+            while (oneOffIrrelevantIdx < oneOffIrrelevantArr.Length && oneOffIrrelevantArr[oneOffIrrelevantIdx].Date <= end)
+            {
+                runningOneOffTotal -= oneOffIrrelevantArr[oneOffIrrelevantIdx].Weight;
+                oneOffIrrelevantIdx++;
+            }
+
+            var totalOneOffWeight = Math.Max(0, runningOneOffTotal);
             var completedOneOffWeight = runningOneOffCompleted;
             var activeBacklog = Math.Max(0, totalOneOffWeight - completedOneOffWeight);
             double? completionRate = totalOneOffWeight > 0
                 ? Math.Round((double)completedOneOffWeight / totalOneOffWeight * 100.0, 1)
                 : null;
 
-            maxFlow = Math.Max(maxFlow, Math.Max(createdValue, completedValue));
+            maxFlow = Math.Max(maxFlow, Math.Max(createdValue, completedValue + irrelevantValue));
             maxBacklog = Math.Max(maxBacklog, activeBacklog);
 
             points.Add(new ProgressTimelinePointDto
@@ -158,6 +191,7 @@ internal static class ProgressTimelineCalculator
                 CompletedValue = completedValue,
                 CompletedOneOffValue = completedOneOffValue,
                 CompletedRecurringValue = completedRecurringValue,
+                IrrelevantValue = irrelevantValue,
                 CompletionRatePercentage = completionRate,
                 CompletedOneOffWeight = completedOneOffWeight,
                 TotalOneOffWeight = totalOneOffWeight,
@@ -263,9 +297,11 @@ internal static class ProgressTimelineCalculator
             .Select(t =>
             {
                 var created = t.CreatedDate.Date;
-                return t.Status == TaskStatus.Completed && t.CompletedDate.HasValue && t.CompletedDate.Value.Date < created
-                    ? t.CompletedDate.Value.Date
-                    : created;
+                if (t.Status == TaskStatus.Completed && t.CompletedDate.HasValue && t.CompletedDate.Value.Date < created)
+                    return t.CompletedDate.Value.Date;
+                if (t.Status == TaskStatus.Irrelevant && t.IrrelevantDate.HasValue && t.IrrelevantDate.Value.Date < created)
+                    return t.IrrelevantDate.Value.Date;
+                return created;
             })
             .DefaultIfEmpty(today)
             .Min();

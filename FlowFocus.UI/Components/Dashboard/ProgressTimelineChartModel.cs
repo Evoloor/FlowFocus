@@ -13,7 +13,11 @@ public enum ProgressLineMode
 
 internal sealed record ProgressSegmentNode(int Index, ChartPoint Point);
 
-internal sealed record StackedBarLayout(double OneOffHeight, double RecurringHeight, double Gap);
+internal sealed record StackedBarLayout(
+    double OneOffHeight,
+    double RecurringHeight,
+    double IrrelevantHeight,
+    double Gap);
 
 /// <summary>
 /// Чистая математика построения сегментов линии прогресса, шкал осей и форматирования значений графика.
@@ -152,44 +156,75 @@ internal static class ProgressTimelineChartModel
         int totalValue,
         int oneOffValue,
         int recurringValue,
+        int irrelevantValue,
         int niceMaxFlow,
         double plotHeight)
     {
         if (oneOffValue == 0 && recurringValue == 0 && totalValue > 0)
             oneOffValue = totalValue;
 
-        var sum = oneOffValue + recurringValue;
+        var sum = oneOffValue + recurringValue + irrelevantValue;
         if (sum <= 0 || niceMaxFlow <= 0 || plotHeight <= 0)
-            return new StackedBarLayout(0.0, 0.0, 0.0);
+            return new StackedBarLayout(0.0, 0.0, 0.0, 0.0);
 
         var totalH = Math.Max(2.0, (double)sum / niceMaxFlow * plotHeight);
-        if (oneOffValue > 0 && recurringValue > 0)
-        {
-            var gap = totalH >= 6.0 ? 1.0 : 0.0;
-            var usable = Math.Max(2.0, totalH - gap);
-            var oneOffH = usable * oneOffValue / sum;
-            var recurringH = usable - oneOffH;
+        var activeCount = (oneOffValue > 0 ? 1 : 0) + (recurringValue > 0 ? 1 : 0) + (irrelevantValue > 0 ? 1 : 0);
 
-            if (usable >= 3.0)
+        if (activeCount == 1)
+        {
+            return new StackedBarLayout(
+                oneOffValue > 0 ? totalH : 0.0,
+                recurringValue > 0 ? totalH : 0.0,
+                irrelevantValue > 0 ? totalH : 0.0,
+                0.0);
+        }
+
+        var gap = totalH >= activeCount * 3.0 ? 1.0 : 0.0;
+        var usable = Math.Max(2.0, totalH - gap * (activeCount - 1));
+
+        var oneOffH = oneOffValue > 0 ? usable * oneOffValue / sum : 0.0;
+        var recurringH = recurringValue > 0 ? usable * recurringValue / sum : 0.0;
+        var irrelevantH = irrelevantValue > 0 ? usable * irrelevantValue / sum : 0.0;
+
+        if (usable >= activeCount * 1.5)
+        {
+            var heights = new[] { oneOffH, recurringH, irrelevantH };
+            var active = new[] { oneOffValue > 0, recurringValue > 0, irrelevantValue > 0 };
+            var totalDeficit = 0.0;
+            var totalExcess = 0.0;
+
+            for (var i = 0; i < 3; i++)
             {
-                if (oneOffH < 1.5)
+                if (!active[i]) continue;
+                if (heights[i] < 1.5)
                 {
-                    oneOffH = 1.5;
-                    recurringH = usable - oneOffH;
+                    totalDeficit += 1.5 - heights[i];
+                    heights[i] = 1.5;
                 }
-                else if (recurringH < 1.5)
+                else
                 {
-                    recurringH = 1.5;
-                    oneOffH = usable - recurringH;
+                    totalExcess += heights[i] - 1.5;
                 }
             }
 
-            return new StackedBarLayout(oneOffH, recurringH, gap);
+            if (totalDeficit > 0 && totalExcess > 0)
+            {
+                var scale = totalDeficit / totalExcess;
+                for (var i = 0; i < 3; i++)
+                {
+                    if (active[i] && heights[i] > 1.5)
+                    {
+                        heights[i] -= (heights[i] - 1.5) * scale;
+                    }
+                }
+            }
+
+            oneOffH = heights[0];
+            recurringH = heights[1];
+            irrelevantH = heights[2];
         }
 
-        return oneOffValue > 0
-            ? new StackedBarLayout(totalH, 0.0, 0.0)
-            : new StackedBarLayout(0.0, totalH, 0.0);
+        return new StackedBarLayout(oneOffH, recurringH, irrelevantH, gap);
     }
 
     public static string BuildTopRoundedRectPath(double x, double y, double width, double height, double radius = 3.0)

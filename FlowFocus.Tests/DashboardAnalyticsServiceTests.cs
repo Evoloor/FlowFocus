@@ -1977,6 +1977,192 @@ public class DashboardProgressTimelineTests
         emptyMetrics.FilteredInterestFilledCount.Should().Be(0);
         emptyMetrics.FilteredInterestFilledPercentage.Should().Be(0.0);
     }
+
+    [Fact]
+    public void CalculateProgressTimeline_OneOffIrrelevantWithDate_ShowsInFlowBarAndReflectsProgressOnIrrelevantDate()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-20), CompletedDate = now.AddDays(-18), Status = TaskStatus.Completed },
+            new() { Id = 2, CreatedDate = now.AddDays(-20), Status = TaskStatus.Planned },
+            new() { Id = 3, CreatedDate = now.AddDays(-20), Status = TaskStatus.Irrelevant, IrrelevantDate = now }
+        ];
+
+        var metrics = _service.CalculateMetrics(tasks, new() { DateRange = DateRangeMode.Recent }, now);
+        var timeline = metrics.ProgressTimeline;
+
+        // Before today (yesterday): 1 completed out of 3 (including task 3 while still active) -> 33.3%, backlog = 2
+        var yesterday = timeline.Points[^2];
+        yesterday.IrrelevantValue.Should().Be(0);
+        yesterday.TotalOneOffWeight.Should().Be(3);
+        yesterday.ActiveBacklogValue.Should().Be(2);
+        yesterday.CompletionRatePercentage.Should().Be(33.3);
+
+        // Today: task 3 marked irrelevant -> IrrelevantValue = 1 (CompletedValue stays 0), rate jumps to 50.0%, backlog drops to 1
+        var lastPoint = timeline.Points[^1];
+        lastPoint.CompletedValue.Should().Be(0);
+        lastPoint.IrrelevantValue.Should().Be(1);
+        lastPoint.TotalOneOffWeight.Should().Be(2);
+        lastPoint.ActiveBacklogValue.Should().Be(1);
+        lastPoint.CompletionRatePercentage.Should().Be(50.0);
+
+        timeline.MaxFlowValue.Should().Be(1);
+        timeline.CompletionRateDeltaPp.Should().Be(Math.Round(50.0 - 33.3, 1));
+        timeline.ActiveBacklogDelta.Should().Be(-1);
+
+        var allTimeMetrics = _service.CalculateMetrics(tasks, new() { DateRange = DateRangeMode.AllTime }, now);
+        allTimeMetrics.ProgressTimeline.Points[^1].CompletionRatePercentage.Should().Be(allTimeMetrics.CompletionRatePercentage);
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_RecurringIrrelevantWithDate_ShowsInFlowBarOnly()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-5), CompletedDate = now.AddDays(-3), Status = TaskStatus.Completed },
+            new() { Id = 2, CreatedDate = now.AddDays(-5), Status = TaskStatus.Planned },
+            new() { Id = 3, CreatedDate = now.AddDays(-5), Status = TaskStatus.Irrelevant, IrrelevantDate = now, IsRecurring = true }
+        ];
+
+        var timeline = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.Recent }, now);
+        var lastPoint = timeline.Points[^1];
+
+        lastPoint.IrrelevantValue.Should().Be(1);
+        lastPoint.CompletedValue.Should().Be(0);
+        lastPoint.TotalOneOffWeight.Should().Be(2);
+        lastPoint.ActiveBacklogValue.Should().Be(1);
+        lastPoint.CompletionRatePercentage.Should().Be(50.0);
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_LegacyIrrelevantWithoutDate_IsExcludedFromBarsAndLine()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-5), CompletedDate = now.AddDays(-2), Status = TaskStatus.Completed },
+            new() { Id = 2, CreatedDate = now.AddDays(-5), Status = TaskStatus.Planned },
+            new() { Id = 3, CreatedDate = now.AddDays(-5), Status = TaskStatus.Irrelevant, IrrelevantDate = null }
+        ];
+
+        var timeline = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.Recent }, now);
+
+        timeline.Points.Should().OnlyContain(p => p.IrrelevantValue == 0);
+        timeline.Points[^1].TotalOneOffWeight.Should().Be(2);
+        timeline.Points[^1].ActiveBacklogValue.Should().Be(1);
+        timeline.Points[^1].CompletionRatePercentage.Should().Be(50.0);
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_IrrelevantInTimeMinutesMode_WeightsBarAndLineByEstimatedMinutes()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-5), CompletedDate = now.AddDays(-2), Status = TaskStatus.Completed, EstimatedMinutes = 60 },
+            new() { Id = 2, CreatedDate = now.AddDays(-5), Status = TaskStatus.Planned, EstimatedMinutes = 60 },
+            new() { Id = 3, CreatedDate = now.AddDays(-5), Status = TaskStatus.Irrelevant, IrrelevantDate = now, EstimatedMinutes = 120 }
+        ];
+
+        var timeline = _service.CalculateProgressTimeline(
+            tasks,
+            new() { DateRange = DateRangeMode.Recent, AggregationMode = DashboardAggregationMode.TimeMinutes },
+            now);
+
+        var yesterday = timeline.Points[^2];
+        yesterday.TotalOneOffWeight.Should().Be(240);
+        yesterday.ActiveBacklogValue.Should().Be(180);
+        yesterday.CompletionRatePercentage.Should().Be(25.0);
+
+        var lastPoint = timeline.Points[^1];
+        lastPoint.IrrelevantValue.Should().Be(120);
+        lastPoint.TotalOneOffWeight.Should().Be(120);
+        lastPoint.ActiveBacklogValue.Should().Be(60);
+        lastPoint.CompletionRatePercentage.Should().Be(50.0);
+        timeline.MaxFlowValue.Should().Be(240); // all 3 tasks (60 + 60 + 120) created on now-5
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_ActiveAndCompletedScopes_ExcludeIrrelevantTasks()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-3), Status = TaskStatus.Planned },
+            new() { Id = 2, CreatedDate = now.AddDays(-3), CompletedDate = now, Status = TaskStatus.Completed },
+            new() { Id = 3, CreatedDate = now.AddDays(-3), Status = TaskStatus.Irrelevant, IrrelevantDate = now }
+        ];
+
+        var activeTimeline = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.Active }, now);
+        activeTimeline.Points.Should().OnlyContain(p => p.IrrelevantValue == 0);
+
+        var completedTimeline = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.Completed }, now);
+        completedTimeline.Points.Should().OnlyContain(p => p.IrrelevantValue == 0);
+    }
+
+    [Fact]
+    public void CalculateProgressTimeline_OneOffCreatedAndMarkedIrrelevantSameDay_NetZeroOnProgressLine()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-5), CompletedDate = now.AddDays(-2), Status = TaskStatus.Completed },
+            new() { Id = 2, CreatedDate = now.AddDays(-5), Status = TaskStatus.Planned },
+            new() { Id = 3, CreatedDate = now, Status = TaskStatus.Irrelevant, IrrelevantDate = now }
+        ];
+
+        var timeline = _service.CalculateProgressTimeline(tasks, new() { DateRange = DateRangeMode.Recent }, now);
+        var lastPoint = timeline.Points[^1];
+
+        lastPoint.CreatedOneOffValue.Should().Be(1);
+        lastPoint.IrrelevantValue.Should().Be(1);
+        lastPoint.CompletedValue.Should().Be(0);
+        lastPoint.TotalOneOffWeight.Should().Be(2);
+        lastPoint.ActiveBacklogValue.Should().Be(1);
+        lastPoint.CompletionRatePercentage.Should().Be(50.0);
+    }
+
+    [Fact]
+    public void CalculatePeriodComparison_HasAnyData_ReflectsBothCompletedAndCreatedCounts()
+    {
+        DateTime now = new(2026, 8, 12);
+
+        List<TaskItem> activeCreatedOnly =
+        [
+            new() { Id = 1, CreatedDate = now.AddDays(-2), Status = TaskStatus.Planned }
+        ];
+        var activeComp = _service.CalculatePeriodComparison(
+            activeCreatedOnly,
+            new() { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.Active },
+            now);
+        activeComp.CompletedTasksCount.CurrentValue.Should().Be(0);
+        activeComp.CreatedTasksCount.CurrentValue.Should().Be(1);
+        activeComp.HasAnyData.Should().BeTrue();
+
+        List<TaskItem> completedInPrevPeriod =
+        [
+            new() { Id = 2, CreatedDate = now.AddDays(-40), CompletedDate = now.AddDays(-20), Status = TaskStatus.Completed }
+        ];
+        var completedComp = _service.CalculatePeriodComparison(
+            completedInPrevPeriod,
+            new() { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.Completed },
+            now);
+        completedComp.CreatedTasksCount.CurrentValue.Should().Be(0);
+        completedComp.CreatedTasksCount.PreviousValue.Should().Be(0);
+        completedComp.HasAnyData.Should().BeTrue();
+
+        List<TaskItem> outsidePeriods =
+        [
+            new() { Id = 3, CreatedDate = now.AddDays(-60), Status = TaskStatus.Planned }
+        ];
+        var emptyComp = _service.CalculatePeriodComparison(
+            outsidePeriods,
+            new() { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.Active },
+            now);
+        emptyComp.HasAnyData.Should().BeFalse();
+    }
 }
 
 

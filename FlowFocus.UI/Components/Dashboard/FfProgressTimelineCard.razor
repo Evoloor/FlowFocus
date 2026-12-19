@@ -128,23 +128,23 @@
                     var isHovered = _hoveredIndex == i;
 
                     var createdLayout = ProgressTimelineChartModel.ComputeStackedBarLayout(
-                        pt.CreatedValue, pt.CreatedOneOffValue, pt.CreatedRecurringValue, niceMaxFlow, plotHeight);
+                        pt.CreatedValue, pt.CreatedOneOffValue, pt.CreatedRecurringValue, 0, niceMaxFlow, plotHeight);
                     var completedLayout = ProgressTimelineChartModel.ComputeStackedBarLayout(
-                        pt.CompletedValue, pt.CompletedOneOffValue, pt.CompletedRecurringValue, niceMaxFlow, plotHeight);
+                        pt.CompletedValue, pt.CompletedOneOffValue, pt.CompletedRecurringValue, pt.IrrelevantValue, niceMaxFlow, plotHeight);
 
                     var createdX = slotCenterX - barGap / 2.0 - barWidth;
                     var completedX = slotCenterX + barGap / 2.0;
 
                     @RenderStackedBar(
                         createdX, barWidth, baselineY, createdLayout,
-                        "var(--ff-chart-created)", "var(--ff-chart-created-recurring)",
-                        isHovered ? "0.92" : "0.56", isHovered ? "0.82" : "0.48",
+                        "var(--ff-chart-created)", "var(--ff-chart-created-recurring)", null,
+                        isHovered ? "0.92" : "0.64", isHovered ? "0.92" : "0.64", null,
                         "created")
 
                     @RenderStackedBar(
                         completedX, barWidth, baselineY, completedLayout,
-                        "var(--ff-chart-completed)", "var(--ff-chart-completed-recurring)",
-                        isHovered ? "0.95" : "0.66", isHovered ? "0.84" : "0.54",
+                        "var(--ff-chart-completed)", "var(--ff-chart-completed-recurring)", "var(--ff-chart-irrelevant)",
+                        isHovered ? "0.95" : "0.66", isHovered ? "0.92" : "0.66", isHovered ? "0.88" : "0.56",
                         "completed")
 
                     @if (ProgressTimelineChartModel.ShouldShowXAxisLabel(i, pointCount, labelStep))
@@ -223,6 +223,13 @@
                     <span style="width: 10px; height: 10px; border-radius: 3px; background: var(--ff-chart-completed-recurring);"></span>
                     <span>Выполнено (повторки)</span>
                 </span>
+                @if (!IsActiveOrCompleted || Data.Points.Any(p => p.IrrelevantValue > 0))
+                {
+                    <span style="display: inline-flex; align-items: center; gap: 6px;">
+                        <span style="width: 10px; height: 10px; border-radius: 3px; background: var(--ff-chart-irrelevant);"></span>
+                        <span>Неактуально</span>
+                    </span>
+                }
                 @if (Data.ShowProgressLine)
                 {
                     <span style="display: inline-flex; align-items: center; gap: 6px;">
@@ -282,7 +289,7 @@
         : "Прогресс и поток задач";
 
     private string InfoTooltipText =>
-        "Столбцы показывают поток всех созданных и выполненных дел: у основания — разовые задачи, сверху приглушённым оттенком — повторяющиеся. Линия отражает прогресс только по разовым задачам.";
+        "Столбцы показывают поток созданных и закрытых дел: у основания — разовые задачи, выше светлым оттенком — повторяющиеся, сверху серым — переведённые в неактуальные. Линия отражает прогресс только по разовым задачам (неактуальные выбывают из бэклога в день пометки).";
 
     private string EmptyStateMessage => AggregationMode == DashboardAggregationMode.TimeMinutes
         ? "Нет задач с оценкой времени для построения динамики"
@@ -316,60 +323,60 @@
         StackedBarLayout layout,
         string oneOffColor,
         string recurringColor,
+        string? irrelevantColor,
         string oneOffOpacity,
         string recurringOpacity,
+        string? irrelevantOpacity,
         string barKind) => builder =>
     {
-        var hasOneOff = layout.OneOffHeight > 0;
-        var hasRecurring = layout.RecurringHeight > 0;
-        if (!hasOneOff && !hasRecurring) return;
+        List<(string Kind, double Height, string Color, string Opacity)> segments = [];
+        if (layout.OneOffHeight > 0)
+            segments.Add(("oneoff", layout.OneOffHeight, oneOffColor, oneOffOpacity));
+        if (layout.RecurringHeight > 0)
+            segments.Add(("recurring", layout.RecurringHeight, recurringColor, recurringOpacity));
+        if (layout.IrrelevantHeight > 0 && irrelevantColor != null && irrelevantOpacity != null)
+            segments.Add(("irrelevant", layout.IrrelevantHeight, irrelevantColor, irrelevantOpacity));
 
-        if (hasOneOff)
-        {
-            var oneOffY = baselineY - layout.OneOffHeight;
-            builder.OpenElement(0, "rect");
-            builder.AddAttribute(1, "x", Fmt(x));
-            builder.AddAttribute(2, "y", Fmt(oneOffY));
-            builder.AddAttribute(3, "width", Fmt(width));
-            builder.AddAttribute(4, "height", Fmt(layout.OneOffHeight));
-            if (!hasRecurring)
-            {
-                builder.AddAttribute(5, "rx", "3");
-            }
-            builder.AddAttribute(6, "fill", oneOffColor);
-            builder.AddAttribute(7, "fill-opacity", oneOffOpacity);
-            builder.AddAttribute(8, "data-bar", barKind);
-            builder.AddAttribute(9, "data-segment", "oneoff");
-            builder.CloseElement();
-        }
+        if (segments.Count == 0) return;
 
-        if (hasRecurring)
+        var currentTopY = baselineY;
+        var seq = 0;
+
+        for (var i = 0; i < segments.Count; i++)
         {
-            var recurringY = baselineY - layout.OneOffHeight - layout.Gap - layout.RecurringHeight;
-            if (hasOneOff)
+            var seg = segments[i];
+            var isTop = i == segments.Count - 1;
+            var segY = currentTopY - seg.Height;
+
+            if (isTop && segments.Count > 1)
             {
-                builder.OpenElement(10, "path");
-                builder.AddAttribute(11, "d", ProgressTimelineChartModel.BuildTopRoundedRectPath(x, recurringY, width, layout.RecurringHeight));
-                builder.AddAttribute(12, "fill", recurringColor);
-                builder.AddAttribute(13, "fill-opacity", recurringOpacity);
-                builder.AddAttribute(14, "data-bar", barKind);
-                builder.AddAttribute(15, "data-segment", "recurring");
+                builder.OpenElement(seq++, "path");
+                builder.AddAttribute(seq++, "d", ProgressTimelineChartModel.BuildTopRoundedRectPath(x, segY, width, seg.Height));
+                builder.AddAttribute(seq++, "fill", seg.Color);
+                builder.AddAttribute(seq++, "fill-opacity", seg.Opacity);
+                builder.AddAttribute(seq++, "data-bar", barKind);
+                builder.AddAttribute(seq++, "data-segment", seg.Kind);
                 builder.CloseElement();
             }
             else
             {
-                builder.OpenElement(10, "rect");
-                builder.AddAttribute(11, "x", Fmt(x));
-                builder.AddAttribute(12, "y", Fmt(recurringY));
-                builder.AddAttribute(13, "width", Fmt(width));
-                builder.AddAttribute(14, "height", Fmt(layout.RecurringHeight));
-                builder.AddAttribute(15, "rx", "3");
-                builder.AddAttribute(16, "fill", recurringColor);
-                builder.AddAttribute(17, "fill-opacity", recurringOpacity);
-                builder.AddAttribute(18, "data-bar", barKind);
-                builder.AddAttribute(19, "data-segment", "recurring");
+                builder.OpenElement(seq++, "rect");
+                builder.AddAttribute(seq++, "x", Fmt(x));
+                builder.AddAttribute(seq++, "y", Fmt(segY));
+                builder.AddAttribute(seq++, "width", Fmt(width));
+                builder.AddAttribute(seq++, "height", Fmt(seg.Height));
+                if (segments.Count == 1)
+                {
+                    builder.AddAttribute(seq++, "rx", "3");
+                }
+                builder.AddAttribute(seq++, "fill", seg.Color);
+                builder.AddAttribute(seq++, "fill-opacity", seg.Opacity);
+                builder.AddAttribute(seq++, "data-bar", barKind);
+                builder.AddAttribute(seq++, "data-segment", seg.Kind);
                 builder.CloseElement();
             }
+
+            currentTopY = segY - layout.Gap;
         }
     };
 

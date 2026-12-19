@@ -257,6 +257,113 @@ public class DashboardUiTests : IntegrationTestBase
     }
 
     [Fact]
+    public void ProgressTimelineCard_ThreeSegmentCompletedBar_RendersIrrelevantSegmentLegendAndTooltipBalance()
+    {
+        var allFilter = new DashboardFilter { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.All };
+        var metrics = new DashboardMetricsDto
+        {
+            AggregationMode = DashboardAggregationMode.TaskCount,
+            ProgressTimeline = new ProgressTimelineDto
+            {
+                ShowProgressLine = true,
+                MaxFlowValue = 6,
+                Points =
+                [
+                    new ProgressTimelinePointDto
+                    {
+                        Label = "12.08",
+                        TooltipRangeLabel = "12.08.2026",
+                        CreatedValue = 3,
+                        CreatedOneOffValue = 2,
+                        CreatedRecurringValue = 1,
+                        CompletedValue = 3,
+                        CompletedOneOffValue = 1,
+                        CompletedRecurringValue = 2,
+                        IrrelevantValue = 2,
+                        CompletionRatePercentage = 50.0,
+                        TotalOneOffWeight = 2
+                    }
+                ]
+            }
+        };
+
+        var cut = _ctx.Render<FfProgressTimelineCard>(p => p
+            .Add(x => x.Metrics, metrics)
+            .Add(x => x.Filter, allFilter));
+
+        cut.Find("[data-bar='completed'][data-segment='oneoff']").Should().NotBeNull();
+        cut.Find("[data-bar='completed'][data-segment='recurring']").Should().NotBeNull();
+        var irrelevantSeg = cut.Find("[data-bar='completed'][data-segment='irrelevant']");
+        irrelevantSeg.GetAttribute("fill").Should().Be("var(--ff-chart-irrelevant)");
+        cut.Find(".ff-chart-legend").TextContent.Should().Contain("Неактуально");
+
+        cut.Find("rect[fill='transparent']").MouseEnter();
+        var tooltip = cut.Find(".ff-chart-tooltip");
+        tooltip.TextContent.Should().Contain("Неактуально:");
+        tooltip.TextContent.Should().Contain("2 задач");
+        // (3 completed + 2 irrelevant) - 3 created = +2
+        tooltip.TextContent.Should().Contain("+2 задач");
+
+        // Active and Completed scopes without irrelevant points hide the legend item
+        var emptyIrrelevantMetrics = new DashboardMetricsDto
+        {
+            AggregationMode = DashboardAggregationMode.TaskCount,
+            ProgressTimeline = new ProgressTimelineDto
+            {
+                ShowProgressLine = false,
+                MaxFlowValue = 2,
+                Points = [new ProgressTimelinePointDto { Label = "12.08", CreatedValue = 2 }]
+            }
+        };
+
+        var activeCut = _ctx.Render<FfProgressTimelineCard>(p => p
+            .Add(x => x.Metrics, emptyIrrelevantMetrics)
+            .Add(x => x.Filter, new DashboardFilter { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.Active }));
+        activeCut.Find(".ff-chart-legend").TextContent.Should().NotContain("Неактуально");
+
+        var completedCut = _ctx.Render<FfProgressTimelineCard>(p => p
+            .Add(x => x.Metrics, emptyIrrelevantMetrics)
+            .Add(x => x.Filter, new DashboardFilter { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.Completed }));
+        completedCut.Find(".ff-chart-legend").TextContent.Should().NotContain("Неактуально");
+    }
+
+    [Fact]
+    public void ProgressTimelineCard_IrrelevantOnlyDay_RendersNonEmptySingleRoundedRectBar()
+    {
+        var filter = new DashboardFilter { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.All };
+        var metrics = new DashboardMetricsDto
+        {
+            AggregationMode = DashboardAggregationMode.TaskCount,
+            ProgressTimeline = new ProgressTimelineDto
+            {
+                ShowProgressLine = true,
+                MaxFlowValue = 2,
+                Points =
+                [
+                    new ProgressTimelinePointDto
+                    {
+                        Label = "12.08",
+                        TooltipRangeLabel = "12.08.2026",
+                        CreatedValue = 0,
+                        CompletedValue = 0,
+                        IrrelevantValue = 2
+                    }
+                ]
+            }
+        };
+
+        var cut = _ctx.Render<FfProgressTimelineCard>(p => p
+            .Add(x => x.Metrics, metrics)
+            .Add(x => x.Filter, filter));
+
+        var seg = cut.Find("rect[data-bar='completed'][data-segment='irrelevant']");
+        seg.GetAttribute("rx").Should().Be("3");
+        seg.GetAttribute("fill").Should().Be("var(--ff-chart-irrelevant)");
+        cut.FindAll("[data-bar='completed'][data-segment='oneoff']").Should().BeEmpty();
+        cut.FindAll("[data-bar='completed'][data-segment='recurring']").Should().BeEmpty();
+    }
+
+    [Fact]
     public void DeepStatsAndRecordsCard_DisplaysEstimateCoverageAndMaxCreatedRecord()
     {
         var metrics = new DashboardMetricsDto
