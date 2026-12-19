@@ -1340,6 +1340,42 @@ html, body, .ff-root, .ff-root * {
   border-style: dashed;
 }
 
+.ff-rel-chip--interactive {
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.ff-rel-chip--interactive:hover {
+  background-color: var(--ff-glass-chip-hover);
+  color: var(--ff-text-primary);
+  border-color: var(--ff-accent);
+}
+
+.ff-rel-chip--interactive:focus-visible {
+  outline: 2px solid var(--ff-focus-ring);
+  outline-offset: 2px;
+}
+
+@keyframes ff-task-focus-flash {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--ff-accent) 65%, transparent);
+    border-color: var(--ff-accent);
+  }
+  25% {
+    box-shadow: 0 0 0 5px color-mix(in oklab, var(--ff-accent) 40%, transparent);
+    border-color: var(--ff-accent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.ff-task-card--focus-flash {
+  animation: ff-task-focus-flash 1.8s ease-out;
+}
+
 .ff-subtask-progress {
   inline-size: 56px;
   block-size: 5px;

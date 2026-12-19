@@ -5,6 +5,7 @@
 @inject PlannerActionsUseCase PlannerActions
 @inject FfWorkspaceCoordinator Coordinator
 @inject FfToastService ToastService
+@inject NavigationManager NavigationManager
 @inject IJSRuntime JS
 
 <div style="display: flex; flex-direction: column; gap: 14px;">
@@ -68,6 +69,7 @@
 
         <FfTaskListToolbar State="_state"
                            Embedded="ShowQuickAdd"
+                           ShowSearch="ShowSearch"
                            ShowFilters="ShowFilters"
                            ShowInactiveToggle="ShowInactiveToggle"
                            ShowSortDropdown="ShowSortDropdown"
@@ -179,6 +181,7 @@
                     OnMoveToDate="HandleMoveToDate"
                     OnMakeIrrelevant="HandleMakeIrrelevant"
                     OnRestore="HandleRestoreAsync"
-                    OnToggleSubtaskComplete="HandleToggleSubtaskComplete" />
+                    OnToggleSubtaskComplete="HandleToggleSubtaskComplete"
+                    OnNavigateToRelatedTask="HandleNavigateToRelatedTask" />
     };
 }

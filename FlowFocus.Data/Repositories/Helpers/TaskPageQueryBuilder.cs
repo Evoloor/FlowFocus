@@ -34,9 +34,14 @@ internal static class TaskPageQueryBuilder
             q = query.Preset switch
             {
                 TaskListPreset.Today => q.Where(t =>
-                    ((t.ScheduledDate != null && t.ScheduledDate >= todayStart && t.ScheduledDate < todayEnd) ||
-                     (t.CompletedDate != null && t.CompletedDate >= todayStart && t.CompletedDate < todayEnd)) &&
-                    (query.ShowInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
+                    t.Status == TaskStatus.Completed
+                        ? (query.ShowInactive && t.CompletedDate != null && t.CompletedDate >= todayStart && t.CompletedDate < todayEnd)
+                        : t.Status == TaskStatus.Irrelevant
+                            ? (query.ShowInactive &&
+                               (t.IrrelevantDate != null
+                                   ? (t.IrrelevantDate >= todayStart && t.IrrelevantDate < todayEnd)
+                                   : (t.ScheduledDate != null && t.ScheduledDate >= todayStart && t.ScheduledDate < todayEnd)))
+                            : (t.ScheduledDate != null && t.ScheduledDate >= todayStart && t.ScheduledDate < todayEnd)),
 
                 TaskListPreset.Tomorrow => q.Where(t =>
                     t.ScheduledDate != null && t.ScheduledDate >= todayEnd && t.ScheduledDate < tomorrowEnd &&
@@ -53,16 +58,16 @@ internal static class TaskPageQueryBuilder
             };
         }
 
-        if (query.DateStart.HasValue)
+        if (query.DateStart.HasValue || query.DateEnd.HasValue)
         {
-            var start = query.DateStart.Value;
-            q = q.Where(t => t.ScheduledDate != null && t.ScheduledDate >= start);
-        }
+            var start = query.DateStart?.Date;
+            var endExclusive = query.DateEnd?.Date.AddDays(1);
 
-        if (query.DateEnd.HasValue)
-        {
-            var end = query.DateEnd.Value;
-            q = q.Where(t => t.ScheduledDate != null && t.ScheduledDate <= end);
+            q = q.Where(t =>
+                (t.ScheduledDate != null && (!start.HasValue || t.ScheduledDate >= start.Value) && (!endExclusive.HasValue || t.ScheduledDate < endExclusive.Value)) ||
+                (t.CompletedDate != null && (!start.HasValue || t.CompletedDate >= start.Value) && (!endExclusive.HasValue || t.CompletedDate < endExclusive.Value)) ||
+                ((!start.HasValue || t.CreatedDate >= start.Value) && (!endExclusive.HasValue || t.CreatedDate < endExclusive.Value)) ||
+                (t.IrrelevantDate != null && (!start.HasValue || t.IrrelevantDate >= start.Value) && (!endExclusive.HasValue || t.IrrelevantDate < endExclusive.Value)));
         }
 
         if (query.Statuses is { Count: > 0 })
@@ -98,10 +103,14 @@ internal static class TaskPageQueryBuilder
                 (conditionIds.Count > 0 && t.Conditions.Any(tc => conditionIds.Contains(tc.ConditionId))));
         }
 
-        if (query.HideWithDates)
+        q = query.DateTypeFilter switch
         {
-            q = q.Where(t => t.DateSource == DateSource.AutoFlexible);
-        }
+            DateTypeFilter.Flexible => q.Where(t => t.DateSource == DateSource.AutoFlexible && !t.IsRecurring),
+            DateTypeFilter.AutoFixedNonRecurring => q.Where(t => t.DateSource == DateSource.AutoFixed && !t.IsRecurring),
+            DateTypeFilter.Recurring => q.Where(t => t.IsRecurring),
+            DateTypeFilter.Manual => q.Where(t => t.DateSource == DateSource.Manual && !t.IsRecurring),
+            _ => q
+        };
 
         if (query.OnlyFavorites)
         {

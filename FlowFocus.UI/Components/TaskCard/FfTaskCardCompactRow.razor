@@ -1,6 +1,7 @@
 @namespace FlowFocus.UI.Components.TaskCard
 
-<article class="@TaskCardDisplayHelper.BuildRowClass(ViewState.IsBlocked, ViewState.IsCompleted, ViewState.IsNotConfigured, ViewState.IsIrrelevant)"
+<article id="task-card-@Task.Id"
+         class="@TaskCardDisplayHelper.BuildRowClass(ViewState.IsBlocked, ViewState.IsCompleted, ViewState.IsNotConfigured, ViewState.IsIrrelevant)"
          style="--_priority-color: @ViewState.PriorityColor;"
          title="@(Task.Priority is not null ? $"Приоритет: {Task.Priority.Name}" : null)"
          @ontouchstart="HandleTouchStart"

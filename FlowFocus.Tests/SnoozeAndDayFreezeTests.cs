@@ -932,12 +932,12 @@ public class SnoozeAndDayFreezeTests : IntegrationTestBase
 
         var allTasks = TaskRepo.GetAll();
         FlowFocus.Presentation.State.TaskFilterEvaluator
-            .ApplySearchAndFilters(allTasks, "", null, null, DurationFilter.All, [], false, snoozeFilter: SnoozeFilter.OnlySnoozed)
+            .ApplySearchAndFilters(allTasks, "", null, null, DurationFilter.All, [], DateTypeFilter.All, snoozeFilter: SnoozeFilter.OnlySnoozed)
             .Select(t => t.Id)
             .Should().BeEquivalentTo([activeSnoozed.Id]);
 
         FlowFocus.Presentation.State.TaskFilterEvaluator
-            .ApplySearchAndFilters(allTasks, "", null, null, DurationFilter.All, [], false, snoozeFilter: SnoozeFilter.HideSnoozed)
+            .ApplySearchAndFilters(allTasks, "", null, null, DurationFilter.All, [], DateTypeFilter.All, snoozeFilter: SnoozeFilter.HideSnoozed)
             .Select(t => t.Id)
             .Should().BeEquivalentTo([normal.Id, expiredFlagOnly.Id]);
     }

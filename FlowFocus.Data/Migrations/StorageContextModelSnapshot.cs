@@ -374,6 +374,9 @@ namespace FlowFocus.Data.Migrations
                     b.Property<int?>("Interest")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("IrrelevantDate")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsFavorite")
                         .HasColumnType("INTEGER");
 
