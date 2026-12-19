@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using FlowFocus.Core;
+using FlowFocus.Core.Models;
 using FlowFocus.Core.Services;
 using FlowFocus.Data.Repositories;
 using FlowFocus.Data.Services;
@@ -62,7 +63,7 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    public static void InitializeDatabase(this IServiceProvider serviceProvider)
+    public static IReadOnlyList<AppliedPriorityEscalation> InitializeDatabase(this IServiceProvider serviceProvider)
     {
         using var scope = serviceProvider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<StorageContext>();
@@ -87,7 +88,9 @@ public static class ServiceCollectionExtensions
         TodoDay.Configure(settingsRepo.GetUserSettings().DayStartHour);
 
         // Актуализация отложенных повышений приоритета на текущий Todo-день
-        scope.ServiceProvider.GetRequiredService<IPlannerService>().ActualizePriorities();
+        var appliedEscalations = scope.ServiceProvider.GetRequiredService<IPlannerService>().ActualizePriorities();
+        serviceProvider.GetService<IAppInitializationService>()?.RecordStartupEscalations(appliedEscalations);
+        return appliedEscalations;
     }
 
     private static void ReconcileLegacySnoozeSchemaIfNeeded(StorageContext context)

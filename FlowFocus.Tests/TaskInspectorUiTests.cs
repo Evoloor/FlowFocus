@@ -134,6 +134,27 @@ public class TaskInspectorUiTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task MainLayout_ShowsStartupEscalationToastOnce_WhenStartupEscalationsRecorded()
+    {
+        await using var ctx = CreateContext();
+        var appInit = new FlowFocus.Data.Services.AppInitializationService(ctx.Services);
+        appInit.RecordStartupEscalations([new AppliedPriorityEscalation(10, "Сдать налоги", 1, "Критический")]);
+        ctx.Services.AddSingleton<IAppInitializationService>(appInit);
+
+        var toastService = ctx.Services.GetRequiredService<FfToastService>();
+
+        _ = ctx.Render<FfMainLayout>(p => p.Add(x => x.Body, (RenderFragment)(_ => { })));
+
+        toastService.Toasts.Should().ContainSingle(t =>
+            t.Message.Contains("Сдать налоги") && t.Message.Contains("Критический"));
+        appInit.StartupEscalations.Should().BeEmpty();
+
+        // Повторный рендер layout не дублирует стартовое уведомление
+        _ = ctx.Render<FfMainLayout>(p => p.Add(x => x.Body, (RenderFragment)(_ => { })));
+        toastService.Toasts.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task TaskCard_ContextDayToday_HidesRedundantTodayLabel_WhileKeepingTooltip()
     {
         await using var ctx = new BunitContext();

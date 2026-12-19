@@ -177,4 +177,71 @@ public class PriorityTests : IntegrationTestBase
         updatedTask!.PriorityId.Should().Be(criticalPriority.Id);
         updatedTask.PriorityEscalations.Should().ContainSingle(e => e.IsApplied);
     }
+
+    [Fact]
+    public void ActualizePriorities_ReturnsAppliedEscalations_OnlyWhenPriorityActuallyRaised()
+    {
+        // Arrange
+        var priorities = Context.Priorities.OrderBy(p => p.Order).ToList();
+        var criticalPriority = priorities[0];
+        var highPriority = priorities[1];
+        var lowPriority = priorities[3];
+        var today = TodoDay.Today.ToDateTime();
+
+        var raisedTask = new TaskItemBuilder()
+            .WithId(502)
+            .WithTitle("Подготовить отчёт")
+            .WithPriorityId(lowPriority.Id)
+            .Build();
+        raisedTask.PriorityEscalations.Add(new PriorityEscalation
+        {
+            TaskId = 502,
+            TargetPriorityId = highPriority.Id,
+            EscalationDate = today,
+            IsApplied = false
+        });
+
+        var alreadyHigherTask = new TaskItemBuilder()
+            .WithId(503)
+            .WithTitle("Уже критичная")
+            .WithPriorityId(criticalPriority.Id)
+            .Build();
+        alreadyHigherTask.PriorityEscalations.Add(new PriorityEscalation
+        {
+            TaskId = 503,
+            TargetPriorityId = highPriority.Id,
+            EscalationDate = today,
+            IsApplied = false
+        });
+
+        var futureTask = new TaskItemBuilder()
+            .WithId(504)
+            .WithTitle("Будущее повышение")
+            .WithPriorityId(lowPriority.Id)
+            .Build();
+        futureTask.PriorityEscalations.Add(new PriorityEscalation
+        {
+            TaskId = 504,
+            TargetPriorityId = criticalPriority.Id,
+            EscalationDate = today.AddDays(2),
+            IsApplied = false
+        });
+
+        TaskRepo.Add(raisedTask);
+        TaskRepo.Add(alreadyHigherTask);
+        TaskRepo.Add(futureTask);
+
+        // Act
+        var applied = PlannerService.ActualizePriorities();
+
+        // Assert
+        applied.Should().ContainSingle();
+        applied[0].TaskId.Should().Be(raisedTask.Id);
+        applied[0].TaskTitle.Should().Be("Подготовить отчёт");
+        applied[0].TargetPriorityId.Should().Be(highPriority.Id);
+        applied[0].TargetPriorityName.Should().Be(highPriority.Name);
+
+        // Повторный вызов не возвращает уже применённые повышения
+        PlannerService.ActualizePriorities().Should().BeEmpty();
+    }
 }
