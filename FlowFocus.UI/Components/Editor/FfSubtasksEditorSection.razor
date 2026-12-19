@@ -114,18 +114,26 @@
                                 </div>
                                 <div class="ff-field">
                                     <label class="ff-field__label">Время</label>
-                                    <div style="display: flex; gap: 4px;">
+                                    <div style="display: flex; gap: 4px; align-items: center;">
                                         <input class="ff-input ff-input--sm"
                                                type="number"
                                                min="1"
                                                value="@SubtaskEditor.EstimatedValue"
                                                @onchange="e => SubtaskEditor.EstimatedValue = ParseNullableInt(e.Value, 1, 10000)" />
-                                        <FfSelect TValue="TimeFormat"
-                                                  Options="TimeFormatOptions"
-                                                  Value="@SubtaskEditor.TimeFormat"
-                                                  ValueChanged="tf => SubtaskEditor.TimeFormat = tf"
-                                                  AriaLabel="Единица времени подзадачи"
-                                                  Style="width: 76px; flex-shrink: 0;" />
+                                        <div class="ff-segmented" role="group" aria-label="Единица времени подзадачи" style="flex-shrink: 0;">
+                                            <button type="button"
+                                                    class="ff-segmented__btn @(SubtaskEditor.TimeFormat == TimeFormat.Minutes ? "is-active" : null)"
+                                                    aria-pressed="@(SubtaskEditor.TimeFormat == TimeFormat.Minutes ? "true" : "false")"
+                                                    @onclick="() => SubtaskEditor.TimeFormat = TimeFormat.Minutes">
+                                                мин
+                                            </button>
+                                            <button type="button"
+                                                    class="ff-segmented__btn @(SubtaskEditor.TimeFormat == TimeFormat.Hours ? "is-active" : null)"
+                                                    aria-pressed="@(SubtaskEditor.TimeFormat == TimeFormat.Hours ? "true" : "false")"
+                                                    @onclick="() => SubtaskEditor.TimeFormat = TimeFormat.Hours">
+                                                ч
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -177,6 +185,15 @@
     private List<string> _subtaskErrors = [];
 
     private List<SubtaskDto> ActiveSubtasks => Subtasks.Where(s => !s.IsDeleted).ToList();
+
+    public bool HasPendingDraft => !string.IsNullOrWhiteSpace(_newTitle);
+
+    public bool CommitPendingDraft()
+    {
+        if (!SubtaskEditorState.TryAddDraft(Subtasks, _newTitle)) return false;
+        _newTitle = string.Empty;
+        return true;
+    }
 
     private async Task HandleNewKeyDown(KeyboardEventArgs e)
     {
@@ -237,12 +254,6 @@
         SubtaskEditorState.RemoveDraft(Subtasks, sub);
         await OnChanged.InvokeAsync();
     }
-
-    private static readonly IReadOnlyList<FfSelect<TimeFormat>.SelectOption> TimeFormatOptions =
-    [
-        new(TimeFormat.Minutes, "мин"),
-        new(TimeFormat.Hours, "ч")
-    ];
 
     private static int? ParseNullableInt(object? value, int min, int max)
     {

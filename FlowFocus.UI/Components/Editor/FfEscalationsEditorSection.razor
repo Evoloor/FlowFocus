@@ -23,13 +23,6 @@
             </FfButton>
         </div>
 
-        @if (Editor.Task.IsRecurring && Editor.Escalations.Any(e => !e.IsApplied))
-        {
-            <div class="ff-alert ff-alert--warning">
-                Для повторяющихся задач неприменённые правила повышения будут удалены при сохранении.
-            </div>
-        }
-
         @if (Editor.Escalations.Count == 0)
         {
             <p class="ff-field__hint" style="margin: 0;">
@@ -78,15 +71,17 @@
                                               FullWidth="false"
                                               Style="width: 150px;" />
 
-                                <label class="ff-switch"
-                                       style="font-size: var(--ff-text-xs);"
-                                       title="@(canUseRecurring ? "Переносить повышение на следующий год" : "Ежегодная эскалация доступна только при повторе «Ежегодно (дата)»")">
-                                    <input type="checkbox"
-                                           checked="@esc.IsRecurring"
-                                           disabled="@(!canUseRecurring)"
-                                           @onchange="e => UpdateRecurringAsync(esc, e)" />
-                                    <span>Ежегодно</span>
-                                </label>
+                                @if (canUseRecurring)
+                                {
+                                    <label class="ff-switch"
+                                           style="font-size: var(--ff-text-xs);"
+                                           title="Переносить повышение на следующий год">
+                                        <input type="checkbox"
+                                               checked="@esc.IsRecurring"
+                                               @onchange="e => UpdateRecurringAsync(esc, e)" />
+                                        <span>Ежегодно</span>
+                                    </label>
+                                }
                             </div>
 
                             <FfButton Variant="FfButtonVariant.Ghost"

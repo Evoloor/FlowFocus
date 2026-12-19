@@ -162,18 +162,31 @@ public static class RecurrenceEditorModule
     public static bool IsWeekDaySelected(TaskItem task, int dayValue) =>
         ((task.RecurrenceWeekDays ?? 0) & dayValue) != 0;
 
-    public static void ToggleWeekDay(TaskItem task, int dayValue, bool selected)
+    public static bool IsLastSelectedWeekDay(TaskItem task, int dayValue)
     {
-        task.RecurrenceWeekDays ??= 0;
-        if (selected)
-            task.RecurrenceWeekDays |= dayValue;
-        else
-            task.RecurrenceWeekDays &= ~dayValue;
+        var current = task.RecurrenceWeekDays ?? 0;
+        return (current & dayValue) != 0 && (current & ~dayValue) == 0;
+    }
 
-        if (selected || task.RecurrenceWeekDays != 0)
+    public static bool ToggleWeekDay(TaskItem task, int dayValue, bool selected)
+    {
+        var current = task.RecurrenceWeekDays ?? 0;
+        if (!selected)
         {
-            task.RecurrenceType = RecurrenceType.WeekDays;
+            var remaining = current & ~dayValue;
+            if (remaining == 0)
+            {
+                return false;
+            }
+            task.RecurrenceWeekDays = remaining;
         }
+        else
+        {
+            task.RecurrenceWeekDays = current | dayValue;
+        }
+
+        task.RecurrenceType = RecurrenceType.WeekDays;
+        return true;
     }
 
     public static string FormatSummary(

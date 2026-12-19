@@ -111,7 +111,7 @@ public static class RelationValidator
             var blockerPriority = priorities.FirstOrDefault(p => p.Id == blocker.PriorityId)?.Name ?? "Не задан";
             var blockedPriority = priorities.FirstOrDefault(p => p.Id == blocked.PriorityId)?.Name ?? "Не задан";
             errors.Add(
-                $"Приоритет задачи \"{blocker.Title}\" ({blockerPriority}) ниже приоритета связанной задачи ({blockedPriority})");
+                $"Приоритет блокирующей задачи «{blocker.Title}» ({blockerPriority}) ниже приоритета блокируемой задачи «{blocked.Title}» ({blockedPriority})");
         }
 
         return new(errors.Count == 0, errors);
