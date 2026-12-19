@@ -339,7 +339,7 @@ public class UiAndUxEngineTests : IntegrationTestBase
         // Arrange
         var today = TodoDay.Today.ToDateTime();
         var activeTask = new TaskItemBuilder().WithId(1).WithScheduledDate(today).WithStatus(TaskStatus.Planned).Build();
-        var completedTask = new TaskItemBuilder().WithId(2).WithScheduledDate(today).WithStatus(TaskStatus.Completed).Build();
+        var completedTask = new TaskItemBuilder().WithId(2).WithScheduledDate(today).WithCompletedDate(today).Build();
         var irrelevantTask = new TaskItemBuilder().WithId(3).WithScheduledDate(today).WithStatus(TaskStatus.Irrelevant).Build();
 
         List<TaskItem> tasks = [activeTask, completedTask, irrelevantTask];
@@ -362,7 +362,7 @@ public class UiAndUxEngineTests : IntegrationTestBase
         // Arrange
         var today = TodoDay.Today.ToDateTime();
         var activeTask = new TaskItemBuilder().WithId(1).WithScheduledDate(today).WithStatus(TaskStatus.Planned).Build();
-        var completedTask = new TaskItemBuilder().WithId(2).WithScheduledDate(today).WithStatus(TaskStatus.Completed).Build();
+        var completedTask = new TaskItemBuilder().WithId(2).WithScheduledDate(today).WithCompletedDate(today).Build();
         var irrelevantTask = new TaskItemBuilder().WithId(3).WithScheduledDate(today).WithStatus(TaskStatus.Irrelevant).Build();
 
         List<TaskItem> tasks = [activeTask, completedTask, irrelevantTask];

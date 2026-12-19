@@ -351,7 +351,7 @@ public class TaskInspectorUiTests : IntegrationTestBase
             .Build();
         TaskRepo.Add(recurring);
 
-        var workspace = ctx.Render<FfTaskListWorkspace>(p => p.Add(x => x.ShowFilters, true));
+        var workspace = ctx.Render<FfTaskListWorkspace>(p => p.Add(x => x.ShowFilters, false));
         var toasts = ctx.Render<FfToastHost>();
 
         workspace.Find("button[aria-label='Отметить выполненной']").Click();

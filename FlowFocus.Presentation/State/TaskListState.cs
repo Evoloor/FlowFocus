@@ -17,6 +17,9 @@ public sealed class TaskListState : IDisposable
     private static readonly HashSet<TaskStatus?> DefaultSelectedStatuses =
         [TaskStatus.Planned, TaskStatus.NotConfigured, TaskStatus.Blocked];
 
+    private static readonly TaskStatus?[] AllStatuses =
+        [TaskStatus.Planned, TaskStatus.Blocked, TaskStatus.NotConfigured, TaskStatus.Completed, TaskStatus.Irrelevant];
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly INotificationService _notificationService;
     private readonly object _syncRoot = new();
@@ -55,7 +58,7 @@ public sealed class TaskListState : IDisposable
     public DurationFilter DurationFilter { get; private set; } = DurationFilter.All;
     public IReadOnlyCollection<int?> SelectedTagIds { get; private set; } = [];
     public IReadOnlyCollection<int?> SelectedConditionIds { get; private set; } = [];
-    public bool HideWithDates { get; private set; }
+    public DateTypeFilter DateTypeFilter { get; private set; } = DateTypeFilter.Flexible;
     public bool OnlyFavorites { get; private set; }
     public bool ShowInactive { get; private set; }
     public SnoozeFilter SnoozeFilter { get; private set; } = SnoozeFilter.All;
@@ -72,7 +75,7 @@ public sealed class TaskListState : IDisposable
         DurationFilter != DurationFilter.All ||
         SelectedTagIds.Count > 0 ||
         SelectedConditionIds.Count > 0 ||
-        HideWithDates ||
+        (_showFilters && DateTypeFilter != DateTypeFilter.Flexible) ||
         OnlyFavorites ||
         ShowInactive ||
         SnoozeFilter != SnoozeFilter.All;
@@ -133,6 +136,7 @@ public sealed class TaskListState : IDisposable
 
             var tasks = TaskFilterEvaluator.ApplyDefaultFilter(sourceTasks, _defaultFilter, ShowInactive);
             var activeStatuses = _showFilters ? SelectedStatuses : null;
+            var activeDateType = _showFilters ? DateTypeFilter : DateTypeFilter.All;
             tasks = TaskFilterEvaluator.ApplySearchAndFilters(
                 tasks,
                 SearchQuery,
@@ -140,7 +144,7 @@ public sealed class TaskListState : IDisposable
                 activeStatuses,
                 DurationFilter,
                 SelectedTagIds,
-                HideWithDates,
+                activeDateType,
                 SelectedConditionIds,
                 OnlyFavorites,
                 SnoozeFilter);
@@ -300,10 +304,10 @@ public sealed class TaskListState : IDisposable
         Refresh();
     }
 
-    public void SetHideWithDates(bool value)
+    public void SetDateTypeFilter(DateTypeFilter value)
     {
-        if (HideWithDates == value) return;
-        HideWithDates = value;
+        if (DateTypeFilter == value) return;
+        DateTypeFilter = value;
         CurrentPage = 1;
         Refresh();
     }
@@ -335,6 +339,88 @@ public sealed class TaskListState : IDisposable
         PageSize = pageSize > 0 ? pageSize : 25;
         CurrentPage = 1;
         Refresh();
+    }
+
+    /// <summary>
+    /// Находит страницу с указанной задачей и переходит на неё.
+    /// При необходимости (если включены расширенные фильтры) сбрасывает несовместимые фильтры.
+    /// </summary>
+    public bool TryNavigateToTask(int taskId, bool allowBroadenFilters = true)
+    {
+        lock (_syncRoot)
+        {
+            if (_disposed) return false;
+            if (DisplayedTasks.Any(t => t.Id == taskId))
+            {
+                return true;
+            }
+        }
+
+        if (TryJumpToTaskInCurrentFilter(taskId))
+        {
+            return true;
+        }
+
+        if (!allowBroadenFilters || !_showFilters)
+        {
+            return false;
+        }
+
+        SearchQuery = string.Empty;
+        DateRange = null;
+        SelectedStatuses = [.. AllStatuses];
+        DurationFilter = DurationFilter.All;
+        SelectedTagIds = [];
+        SelectedConditionIds = [];
+        DateTypeFilter = DateTypeFilter.All;
+        OnlyFavorites = false;
+        SnoozeFilter = SnoozeFilter.All;
+        CurrentPage = 1;
+
+        return TryJumpToTaskInCurrentFilter(taskId);
+    }
+
+    private bool TryJumpToTaskInCurrentFilter(int taskId)
+    {
+        int index;
+        if (_customTaskSource != null)
+        {
+            var sourceTasks = _customTaskSource();
+            var tasks = TaskFilterEvaluator.ApplyDefaultFilter(sourceTasks, _defaultFilter, ShowInactive);
+            var activeStatuses = _showFilters ? SelectedStatuses : null;
+            var activeDateType = _showFilters ? DateTypeFilter : DateTypeFilter.All;
+            tasks = TaskFilterEvaluator.ApplySearchAndFilters(
+                tasks,
+                SearchQuery,
+                DateRange,
+                activeStatuses,
+                DurationFilter,
+                SelectedTagIds,
+                activeDateType,
+                SelectedConditionIds,
+                OnlyFavorites,
+                SnoozeFilter);
+            var allFiltered = TaskFilterEvaluator.ApplySort(tasks, SortType).ToList();
+            index = allFiltered.FindIndex(t => t.Id == taskId);
+        }
+        else
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var taskRepo = scope.ServiceProvider.GetRequiredService<ITaskRepository>();
+            var allQuery = BuildPageQuery(page: 1, pageSizeOverride: int.MaxValue);
+            var allResult = taskRepo.GetPagedTasks(allQuery);
+            index = allResult.Items.FindIndex(t => t.Id == taskId);
+        }
+
+        if (index < 0)
+        {
+            return false;
+        }
+
+        var targetPage = _showPagination && PageSize > 0 ? (index / PageSize) + 1 : 1;
+        CurrentPage = targetPage;
+        Refresh();
+        return DisplayedTasks.Any(t => t.Id == taskId);
     }
 
     public void Dispose()
@@ -380,7 +466,7 @@ public sealed class TaskListState : IDisposable
         StateChanged?.Invoke();
     }
 
-    private TaskPageQuery BuildPageQuery(int page)
+    private TaskPageQuery BuildPageQuery(int page, int? pageSizeOverride = null)
     {
         var selectedStatuses = _showFilters
             ? SelectedStatuses.Where(s => s.HasValue).Select(s => s!.Value).ToList()
@@ -405,12 +491,12 @@ public sealed class TaskListState : IDisposable
             IncludeUntagged = includeUntagged,
             ConditionIds = conditionIds,
             IncludeUnconditioned = includeUnconditioned,
-            HideWithDates = HideWithDates,
+            DateTypeFilter = _showFilters ? DateTypeFilter : DateTypeFilter.All,
             OnlyFavorites = OnlyFavorites,
             SnoozeFilter = SnoozeFilter,
             SortType = SortType,
             Page = page,
-            PageSize = _showPagination ? PageSize : int.MaxValue
+            PageSize = pageSizeOverride ?? (_showPagination ? PageSize : int.MaxValue)
         };
     }
 

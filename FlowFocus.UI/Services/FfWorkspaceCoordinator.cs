@@ -26,6 +26,7 @@ public sealed class FfWorkspaceCoordinator
     private TaskCompletionSource<bool>? _pendingConfirm;
     private readonly HashSet<int> _pendingHiddenTaskIds = [];
     private readonly HashSet<int> _pendingCompletedTaskIds = [];
+    private TaskItem? _pendingFocusTask;
 
     public event Action? StateChanged;
 
@@ -116,6 +117,18 @@ public sealed class FfWorkspaceCoordinator
         {
             StateChanged?.Invoke();
         }
+    }
+
+    public void RequestFocusTask(TaskItem task)
+    {
+        _pendingFocusTask = task;
+    }
+
+    public TaskItem? ConsumePendingFocusTask()
+    {
+        var task = _pendingFocusTask;
+        _pendingFocusTask = null;
+        return task;
     }
 
     public void OpenUnblockedPanel(IReadOnlyList<TaskItem> tasks)

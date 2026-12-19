@@ -123,26 +123,51 @@ public class TaskListStateTests : IntegrationTestBase
     }
 
     [Fact]
-    public void DateRangeAndHideWithDates_AndDisplayMode_UpdateStateCorrectly()
+    public void DateRangeAndDateTypeFilter_AndDisplayMode_UpdateStateCorrectly()
     {
-        var today = TodoDay.Today.ToDateTime();
-        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+        var today = TodoDay.Today.ToDateTime().Date;
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime().Date;
+        var lastMonth = today.AddDays(-30);
 
-        var manualToday = new TaskItemBuilder().WithId(301).WithTitle("Ручная").WithScheduledDate(today, DateSource.Manual).Build();
-        var flexTomorrow = new TaskItemBuilder().WithId(302).WithTitle("Гибкая").WithScheduledDate(tomorrow, DateSource.AutoFlexible).Build();
+        var manualToday = new TaskItemBuilder().WithId(301).WithTitle("Ручная").WithScheduledDate(today, DateSource.Manual).WithCreatedDate(lastMonth).Build();
+        var flexTomorrow = new TaskItemBuilder().WithId(302).WithTitle("Гибкая").WithScheduledDate(tomorrow, DateSource.AutoFlexible).WithCreatedDate(lastMonth).Build();
+        var autoFixed = new TaskItemBuilder().WithId(303).WithTitle("Автофикс").WithScheduledDate(tomorrow, DateSource.AutoFixed).WithCreatedDate(lastMonth).Build();
+        var recurring = new TaskItemBuilder().WithId(304).WithTitle("Повтор").WithRecurrence(RecurrenceType.EveryN, 1).WithScheduledDate(tomorrow, DateSource.AutoFixed).WithCreatedDate(lastMonth).Build();
         TaskRepo.Add(manualToday);
         TaskRepo.Add(flexTomorrow);
+        TaskRepo.Add(autoFixed);
+        TaskRepo.Add(recurring);
 
         using var provider = BuildProvider();
         using var sut = CreateState(provider);
         sut.Configure(null, null, showFilters: true, showPagination: true);
 
+        // По умолчанию выбран режим «Свободные» (Flexible) и не считается активным фильтром
+        sut.DateTypeFilter.Should().Be(DateTypeFilter.Flexible);
+        sut.HasActiveFilters.Should().BeFalse();
+        sut.DisplayedTasks.Select(t => t.Id).Should().Equal(302);
+
+        sut.SetDateTypeFilter(DateTypeFilter.All);
+        sut.HasActiveFilters.Should().BeTrue();
+        sut.DisplayedTasks.Select(t => t.Id).Should().BeEquivalentTo([301, 302, 303, 304]);
+
+        sut.SetDateTypeFilter(DateTypeFilter.AutoFixedNonRecurring);
+        sut.DisplayedTasks.Select(t => t.Id).Should().Equal(303);
+
+        sut.SetDateTypeFilter(DateTypeFilter.Recurring);
+        sut.DisplayedTasks.Select(t => t.Id).Should().Equal(304);
+
+        sut.SetDateTypeFilter(DateTypeFilter.Manual);
+        sut.DisplayedTasks.Select(t => t.Id).Should().Equal(301);
+
+        sut.SetDateTypeFilter(DateTypeFilter.All);
         sut.SetDateRange(new DateRangeFilter(today, today));
         sut.DisplayedTasks.Select(t => t.Id).Should().Equal(301);
 
         sut.SetDateRange(new DateRangeFilter(null, null));
         sut.DateRange.Should().BeNull();
-        sut.SetHideWithDates(true);
+        sut.SetDateTypeFilter(DateTypeFilter.Flexible);
+        sut.HasActiveFilters.Should().BeFalse();
         sut.DisplayedTasks.Select(t => t.Id).Should().Equal(302);
 
         sut.SetDisplayMode(DisplayMode.Compact);
@@ -260,8 +285,174 @@ public class TaskListStateTests : IntegrationTestBase
             null,
             DurationFilter.All,
             [],
-            hideWithDates: false);
+            dateTypeFilter: DateTypeFilter.All);
 
         filtered.Should().ContainSingle(t => t.Id == 701);
+    }
+
+    [Fact]
+    public void DateRangeFilter_MatchesAnyUserDateConsistently_AndRejectsCrossFieldBoundaryMatch()
+    {
+        var baseDay = new DateTime(2026, 9, 10);
+        var inRangeDay = new DateTime(2026, 9, 15);
+        var beforeRange = new DateTime(2026, 9, 1);
+        var afterRange = new DateTime(2026, 9, 25);
+
+        var byScheduled = new TaskItemBuilder().WithId(801).WithTitle("По Scheduled").WithScheduledDate(inRangeDay, DateSource.Manual).WithCreatedDate(beforeRange).Build();
+        var byCompleted = new TaskItemBuilder().WithId(802).WithTitle("По Completed").WithScheduledDate(beforeRange, DateSource.Manual).WithCompletedDate(inRangeDay).WithCreatedDate(beforeRange).Build();
+        var byCreated = new TaskItemBuilder().WithId(803).WithTitle("По Created").WithScheduledDate(afterRange, DateSource.Manual).WithCreatedDate(inRangeDay.AddHours(14)).Build();
+        var byIrrelevant = new TaskItemBuilder().WithId(804).WithTitle("По Irrelevant").WithScheduledDate(beforeRange, DateSource.Manual).WithIrrelevantDate(inRangeDay).WithCreatedDate(beforeRange).Build();
+        // Ложный кейс: CreatedDate < From, ScheduledDate > To -> ни одна дата целиком не попадает в [10.09..20.09]
+        var crossFieldOut = new TaskItemBuilder().WithId(805).WithTitle("Разброс дат").WithScheduledDate(afterRange, DateSource.Manual).WithCreatedDate(beforeRange).Build();
+
+        TaskRepo.Add(byScheduled);
+        TaskRepo.Add(byCompleted);
+        TaskRepo.Add(byCreated);
+        TaskRepo.Add(byIrrelevant);
+        TaskRepo.Add(crossFieldOut);
+
+        var range = new DateRangeFilter(baseDay, new DateTime(2026, 9, 20));
+
+        // Проверка SQL-фильтра (TaskPageQueryBuilder)
+        var sqlResult = TaskRepo.GetPagedTasks(new TaskPageQuery
+        {
+            DateStart = range.Start,
+            DateEnd = range.End,
+            DateTypeFilter = DateTypeFilter.All
+        });
+        sqlResult.Items.Select(t => t.Id).Should().BeEquivalentTo([801, 802, 803, 804]);
+
+        // Проверка in-memory фильтра (TaskFilterEvaluator)
+        var memResult = TaskFilterEvaluator.ApplySearchAndFilters(
+            [byScheduled, byCompleted, byCreated, byIrrelevant, crossFieldOut],
+            string.Empty,
+            range,
+            null,
+            DurationFilter.All,
+            [],
+            dateTypeFilter: DateTypeFilter.All).ToList();
+        memResult.Select(t => t.Id).Should().BeEquivalentTo([801, 802, 803, 804]);
+    }
+
+    [Fact]
+    public void IrrelevantDate_Lifecycle_SetsOnMarkIrrelevant_AndClearsOnRestoreOrStatusChange()
+    {
+        var task = new TaskItemBuilder().WithId(810).WithTitle("Неактуальная").WithStatus(TaskStatus.Planned).Build();
+        TaskRepo.Add(task);
+
+        TaskRepo.MarkIrrelevant(810);
+        var marked = TaskRepo.GetById(810);
+        marked.Should().NotBeNull();
+        marked!.Status.Should().Be(TaskStatus.Irrelevant);
+        marked.IrrelevantDate.Should().Be(TodoDay.Today.ToDateTime());
+
+        TaskRepo.RestoreFromIrrelevant(810);
+        var restored = TaskRepo.GetById(810);
+        restored.Should().NotBeNull();
+        restored!.Status.Should().NotBe(TaskStatus.Irrelevant);
+        restored.IrrelevantDate.Should().BeNull();
+    }
+
+    [Fact]
+    public void TodayPreset_WithShowInactive_UsesCompletedDateOnlyForCompleted_AndExcludesCompletedEarly()
+    {
+        var today = TodoDay.Today.ToDateTime();
+        var twoDaysAgo = TodoDay.Today.AddDays(-2).ToDateTime();
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+
+        // Завершена заранее (2 дня назад), но ScheduledDate = сегодня -> НЕ должна всплывать сегодня
+        var completedEarly = new TaskItemBuilder()
+            .WithId(821)
+            .WithTitle("Выполнена заранее")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithCompletedDate(twoDaysAgo)
+            .Build();
+
+        // Завершена сегодня (была запланирована на завтра) -> ДОЛЖНА показаться сегодня
+        var completedToday = new TaskItemBuilder()
+            .WithId(822)
+            .WithTitle("Выполнена сегодня")
+            .WithScheduledDate(tomorrow, DateSource.Manual)
+            .WithCompletedDate(today)
+            .Build();
+
+        // Активная на сегодня -> ДОЛЖНА показаться
+        var activeToday = new TaskItemBuilder()
+            .WithId(823)
+            .WithTitle("Активная на сегодня")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        // Переведена в неактуальные 2 дня назад, ScheduledDate = сегодня -> НЕ должна всплывать сегодня
+        var irrelevantEarlier = new TaskItemBuilder()
+            .WithId(824)
+            .WithTitle("Неактуальна ранее")
+            .WithScheduledDate(today, DateSource.Manual)
+            .WithIrrelevantDate(twoDaysAgo)
+            .Build();
+
+        // Переведена в неактуальные сегодня (без ScheduledDate) -> ДОЛЖНА показаться сегодня
+        var irrelevantToday = new TaskItemBuilder()
+            .WithId(825)
+            .WithTitle("Неактуальна сегодня")
+            .WithScheduledDate(null, DateSource.AutoFlexible)
+            .WithIrrelevantDate(today)
+            .Build();
+
+        TaskRepo.Add(completedEarly);
+        TaskRepo.Add(completedToday);
+        TaskRepo.Add(activeToday);
+        TaskRepo.Add(irrelevantEarlier);
+        TaskRepo.Add(irrelevantToday);
+
+        // SQL (TaskPageQueryBuilder)
+        var sqlInactiveOn = TaskRepo.GetPagedTasks(new TaskPageQuery
+        {
+            Preset = TaskListPreset.Today,
+            ShowInactive = true
+        });
+        sqlInactiveOn.Items.Select(t => t.Id).Should().BeEquivalentTo([822, 823, 825]);
+
+        var sqlInactiveOff = TaskRepo.GetPagedTasks(new TaskPageQuery
+        {
+            Preset = TaskListPreset.Today,
+            ShowInactive = false
+        });
+        sqlInactiveOff.Items.Select(t => t.Id).Should().Equal(823);
+
+        // In-memory (TaskFilterEvaluator)
+        List<TaskItem> all = [completedEarly, completedToday, activeToday, irrelevantEarlier, irrelevantToday];
+        var memInactiveOn = TaskFilterEvaluator.ApplyDefaultFilter(all, new TaskListFilter { Type = TaskListFilterType.Today }, showInactive: true);
+        memInactiveOn.Select(t => t.Id).Should().BeEquivalentTo([822, 823, 825]);
+
+        var memInactiveOff = TaskFilterEvaluator.ApplyDefaultFilter(all, new TaskListFilter { Type = TaskListFilterType.Today }, showInactive: false);
+        memInactiveOff.Select(t => t.Id).Should().Equal(823);
+    }
+
+    [Fact]
+    public void TryNavigateToTask_FindsTargetPage_AndBroadensIncompatibleFiltersOnAllTasks()
+    {
+        var t1 = new TaskItemBuilder().WithId(901).WithTitle("Задача 1").WithComplexity(10).WithScheduledDate(null, DateSource.AutoFlexible).Build();
+        var t2 = new TaskItemBuilder().WithId(902).WithTitle("Задача 2").WithComplexity(20).WithScheduledDate(null, DateSource.AutoFlexible).Build();
+        var t3 = new TaskItemBuilder().WithId(903).WithTitle("Задача 3 ручная").WithComplexity(30).WithScheduledDate(TodoDay.Today.AddDays(5).ToDateTime(), DateSource.Manual).Build();
+        TaskRepo.Add(t1);
+        TaskRepo.Add(t2);
+        TaskRepo.Add(t3);
+
+        using var provider = BuildProvider();
+        using var sut = CreateState(provider);
+        sut.Configure(new TaskListFilter { Type = TaskListFilterType.All }, null, showFilters: true, showPagination: true);
+        sut.SetSortType(SortType.ComplexityAsc);
+        sut.SetPageSize(2);
+
+        // Изначально t3 скрыта фильтром DateTypeFilter.Flexible
+        sut.DisplayedTasks.Select(t => t.Id).Should().Equal(901, 902);
+
+        var found = sut.TryNavigateToTask(903, allowBroadenFilters: true);
+        found.Should().BeTrue();
+        sut.DateTypeFilter.Should().Be(DateTypeFilter.All);
+        sut.CurrentPage.Should().Be(2);
+        sut.DisplayedTasks.Select(t => t.Id).Should().Equal(903);
     }
 }

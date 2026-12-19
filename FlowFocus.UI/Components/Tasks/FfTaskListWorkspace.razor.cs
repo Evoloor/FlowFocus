@@ -18,6 +18,7 @@ public partial class FfTaskListWorkspace : IDisposable
     [Parameter] public string? PageSubtitleText { get; set; }
     [Parameter] public RenderFragment? TopBanner { get; set; }
     [Parameter] public TodoDay? ContextDay { get; set; }
+    [Parameter] public bool ShowSearch { get; set; } = true;
     [Parameter] public bool ShowFilters { get; set; } = true;
     [Parameter] public bool ShowInactiveToggle { get; set; }
     [Parameter] public bool ShowSortDropdown { get; set; } = true;
@@ -32,6 +33,7 @@ public partial class FfTaskListWorkspace : IDisposable
     private volatile bool _disposed;
     private readonly Dictionary<int, Guid> _pendingCompleteToasts = [];
     private PendingBlockerSnooze? _pendingBlockerSnooze;
+    private int? _pendingScrollTaskId;
 
     private sealed record PendingBlockerSnooze(
         TaskItem Task,
@@ -56,6 +58,21 @@ public partial class FfTaskListWorkspace : IDisposable
         if (!_initialized) return;
         _state.Configure(DefaultFilter, customTaskSource: null, showFilters: ShowFilters, showPagination: ShowPagination);
         _state.FlushPendingRefresh();
+
+        var pendingFocus = Coordinator.ConsumePendingFocusTask();
+        if (pendingFocus is not null)
+        {
+            FocusTaskInCurrentWorkspace(pendingFocus, allowNavigateToAllTasks: false);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_pendingScrollTaskId is int taskId)
+        {
+            _pendingScrollTaskId = null;
+            await ScrollToTaskCardSafeAsync(taskId);
+        }
     }
 
     private List<TaskItem> GetVisibleTasks()
@@ -104,6 +121,42 @@ public partial class FfTaskListWorkspace : IDisposable
         catch
         {
         }
+    }
+
+    private async Task ScrollToTaskCardSafeAsync(int taskId)
+    {
+        try
+        {
+            await using var mod = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/FlowFocus.UI/js/ff-sound.js");
+            await mod.InvokeAsync<bool>("scrollToTaskCard", $"task-card-{taskId}");
+        }
+        catch
+        {
+        }
+    }
+
+    private void HandleNavigateToRelatedTask(TaskItem relatedTask)
+    {
+        FocusTaskInCurrentWorkspace(relatedTask, allowNavigateToAllTasks: true);
+    }
+
+    private void FocusTaskInCurrentWorkspace(TaskItem targetTask, bool allowNavigateToAllTasks)
+    {
+        if (_state.TryNavigateToTask(targetTask.Id, allowBroadenFilters: ShowFilters))
+        {
+            _pendingScrollTaskId = targetTask.Id;
+            StateHasChanged();
+            return;
+        }
+
+        if (allowNavigateToAllTasks && DefaultFilter?.Type != TaskListFilterType.All)
+        {
+            Coordinator.RequestFocusTask(targetTask);
+            NavigationManager.NavigateTo("/all-tasks");
+            return;
+        }
+
+        Coordinator.OpenEditTask(targetTask);
     }
 
     private void OnStateChanged()
@@ -411,7 +464,7 @@ public partial class FfTaskListWorkspace : IDisposable
         _state.SetDurationFilter(DurationFilter.All);
         _state.SetSelectedTagIds([]);
         _state.SetSelectedConditionIds([]);
-        _state.SetHideWithDates(false);
+        _state.SetDateTypeFilter(DateTypeFilter.Flexible);
         _state.SetOnlyFavorites(false);
         _state.SetShowInactive(false);
         _state.SetSnoozeFilter(SnoozeFilter.All);

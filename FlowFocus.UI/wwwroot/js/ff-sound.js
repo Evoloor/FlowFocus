@@ -33,6 +33,20 @@ export function scrollToTop() {
     }
 }
 
+export function scrollToTaskCard(elementId) {
+    try {
+        const el = document.getElementById(elementId);
+        if (!el) return false;
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.classList.remove("ff-task-card--focus-flash");
+        void el.offsetWidth;
+        el.classList.add("ff-task-card--focus-flash");
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 export function shouldOpenUpward(el, requiredHeight) {
     try {
         if (!el) return false;

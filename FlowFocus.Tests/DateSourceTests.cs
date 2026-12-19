@@ -164,7 +164,7 @@ public class DateSourceTests
         /// Verifies that candidate query methods exclude non-recurring manual date tasks.
         /// </summary>
         [Fact]
-        public void HideWithDatesFilter_ExcludesManualAndAutoFixedTasksFromPagedQuery()
+        public void DateTypeFilter_FiltersAllFiveModesCorrectlyInPagedQuery()
         {
             // Arrange
             using var context = TestDbContextFactory.CreateInMemoryContext();
@@ -184,22 +184,50 @@ public class DateSourceTests
                 .WithStatus(status: TaskStatus.Planned)
                 .Build();
 
-            var autoFixedTask = new TaskItemBuilder()
+            var autoFixedNonRecurringTask = new TaskItemBuilder()
                 .WithId(id: 103)
-                .WithTitle(title: "AutoFixed Recurring Task")
+                .WithTitle(title: "AutoFixed Pulled Blocker")
                 .WithScheduledDate(date: TodoDay.Today.ToDateTime(), dateSource: DateSource.AutoFixed)
+                .WithStatus(status: TaskStatus.Planned)
+                .Build();
+
+            var recurringAutoFixedTask = new TaskItemBuilder()
+                .WithId(id: 104)
+                .WithTitle(title: "Recurring AutoFixed")
+                .WithRecurrence(RecurrenceType.EveryN, interval: 1, unit: RecurrenceUnit.Days)
+                .WithScheduledDate(date: TodoDay.Today.ToDateTime(), dateSource: DateSource.AutoFixed)
+                .WithStatus(status: TaskStatus.Planned)
+                .Build();
+
+            var recurringManualTask = new TaskItemBuilder()
+                .WithId(id: 105)
+                .WithTitle(title: "Recurring Manual")
+                .WithRecurrence(RecurrenceType.EveryN, interval: 7, unit: RecurrenceUnit.Days)
+                .WithScheduledDate(date: TodoDay.Today.Tomorrow.ToDateTime(), dateSource: DateSource.Manual)
                 .WithStatus(status: TaskStatus.Planned)
                 .Build();
 
             taskRepo.Add(entity: manualTask);
             taskRepo.Add(entity: flexibleTask);
-            taskRepo.Add(entity: autoFixedTask);
+            taskRepo.Add(entity: autoFixedNonRecurringTask);
+            taskRepo.Add(entity: recurringAutoFixedTask);
+            taskRepo.Add(entity: recurringManualTask);
 
-            // Act
-            var page = taskRepo.GetPagedTasks(new TaskPageQuery { HideWithDates = true });
+            // Act & Assert
+            taskRepo.GetPagedTasks(new TaskPageQuery { DateTypeFilter = DateTypeFilter.Flexible })
+                .Items.Select(t => t.Id).Should().Equal(102);
 
-            // Assert
-            page.Items.Select(t => t.Id).Should().Equal(102);
+            taskRepo.GetPagedTasks(new TaskPageQuery { DateTypeFilter = DateTypeFilter.All })
+                .Items.Select(t => t.Id).Should().BeEquivalentTo([101, 102, 103, 104, 105]);
+
+            taskRepo.GetPagedTasks(new TaskPageQuery { DateTypeFilter = DateTypeFilter.AutoFixedNonRecurring })
+                .Items.Select(t => t.Id).Should().Equal(103);
+
+            taskRepo.GetPagedTasks(new TaskPageQuery { DateTypeFilter = DateTypeFilter.Recurring })
+                .Items.Select(t => t.Id).Should().BeEquivalentTo([104, 105]);
+
+            taskRepo.GetPagedTasks(new TaskPageQuery { DateTypeFilter = DateTypeFilter.Manual })
+                .Items.Select(t => t.Id).Should().Equal(101);
         }
     }
 
