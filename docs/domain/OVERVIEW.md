@@ -40,7 +40,7 @@
 | **date_normalizer** | R | M | [M²](engines/date_normalizer.md#матрица-осей) | R | [M¹](rules/invariants.md#rule-rec-rel-sync) | · | [M¹](rules/invariants.md#rule-rec-esc-modes) | · | · | R | [M³](engines/date_normalizer.md#матрица-осей) | · |
 | **distribution** | R | M | R | R | R | R | · | R | R | R | [R²](engines/distribution.md#матрица-осей) | [R¹](rules/invariants.md#rule-day-freeze) |
 | **priority_escalation** | M | · | [R¹](rules/invariants.md#rule-rec-esc-modes) | R | R | [M¹](rules/invariants.md#rule-rec-base-priority) | M | · | · | R | · | · |
-| **procrastination** | · | · | · | · | · | R | · | · | · | · | [R¹](rules/invariants.md#rule-snooze-core) | · |
+| **procrastination** | R | R | · | · | · | R | · | · | · | · | [R¹](rules/invariants.md#rule-snooze-core) | · |
 | **recurrence_service** | [M¹](rules/invariants.md#rule-rec-irrelevant-skip) | [M¹](rules/invariants.md#rule-rec-doy-anchor) | [R¹](rules/invariants.md#rule-rec-doy-anchor) | R | [M¹](rules/invariants.md#rule-rec-rel-sync) | [R¹](rules/invariants.md#rule-rec-base-priority) | [M¹](rules/invariants.md#rule-rec-esc-modes) | M | · | R | · | · |
 | **relation_normalizer** | M | · | [M¹](rules/invariants.md#rule-rec-rel-sync) | R | [M¹](rules/invariants.md#rule-rec-rel-sync) | · | M | M | · | · | · | · |
 | **status_calculator** | R | · | · | R | R | · | · | · | · | · | · | · |

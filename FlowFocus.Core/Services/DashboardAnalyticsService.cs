@@ -30,28 +30,24 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
 
         var currentDate = ResolveCurrentDate(now);
         var daysWindow = mode == DateRangeMode.Recent ? 14 : 90;
-        var minTargetCount = mode == DateRangeMode.Recent ? 100 : 300;
         var thresholdDate = currentDate.AddDays(-daysWindow);
 
-        var windowTasks = tasksList.Where(t =>
-            (t.CompletedDate.HasValue && t.CompletedDate.Value.Date >= thresholdDate) ||
-            (t.LastChangesOn.Date >= thresholdDate) ||
-            (t.ScheduledDate.HasValue && t.ScheduledDate.Value.Date >= thresholdDate) ||
-            (t.CreatedDate.Date >= thresholdDate)
-        ).ToList();
+        return [.. tasksList.Where(t => IsInDateWindow(t, thresholdDate))];
+    }
 
-        if (windowTasks.Count < minTargetCount)
+    private static bool IsInDateWindow(TaskItem task, DateTime thresholdDate)
+    {
+        if (task.Status == TaskStatus.Completed)
         {
-            var completedTasks = tasksList
-                .Where(t => t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
-                .OrderByDescending(t => t.CompletedDate!.Value)
-                .Take(minTargetCount)
-                .ToList();
-
-            return [.. windowTasks.UnionBy(completedTasks, t => t.Id)];
+            return task.CompletedDate.HasValue
+                ? task.CompletedDate.Value.Date >= thresholdDate
+                : task.CreatedDate.Date >= thresholdDate;
         }
 
-        return windowTasks;
+        return (task.CompletedDate.HasValue && task.CompletedDate.Value.Date >= thresholdDate) ||
+               (task.LastChangesOn.Date >= thresholdDate) ||
+               (task.ScheduledDate.HasValue && task.ScheduledDate.Value.Date >= thresholdDate) ||
+               (task.CreatedDate.Date >= thresholdDate);
     }
 
     /// <inheritdoc />
@@ -237,8 +233,21 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
     public DashboardDataSlices PrepareDataSlices(IEnumerable<TaskItem> allTasks, DashboardFilter filter, DateTime? now = null)
     {
         var allList = AsTaskList(allTasks);
-        var dateFiltered = GetTasksForDateRange(allList, filter.DateRange, now);
-        var fullyFiltered = ApplyEntityScope(dateFiltered, filter);
+        List<TaskItem> dateFiltered;
+        List<TaskItem> fullyFiltered;
+
+        if (filter.Scope == EntityScopeType.Completed)
+        {
+            var completedScope = ApplyEntityScope(allList, filter);
+            dateFiltered = [.. GetTasksForDateRange(completedScope, filter.DateRange, now)
+                .OrderByDescending(t => t.CompletedDate ?? DateTime.MinValue)];
+            fullyFiltered = dateFiltered;
+        }
+        else
+        {
+            dateFiltered = GetTasksForDateRange(allList, filter.DateRange, now);
+            fullyFiltered = ApplyEntityScope(dateFiltered, filter);
+        }
 
         List<TaskItem>? createdInScope = null;
         if (filter.DateRange != DateRangeMode.AllTime)
@@ -412,6 +421,21 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
         dto.FilteredCount = totalTasksCount;
         dto.FilteredTotalTimeMinutes = filteredTotalTimeMinutes;
 
+        dto.FilteredTimeFilledCount = timeCount;
+        dto.FilteredTimeFilledPercentage = totalTasksCount > 0
+            ? Math.Round((double)timeCount / totalTasksCount * 100.0, 1)
+            : 0.0;
+
+        dto.FilteredComplexityFilledCount = compCount;
+        dto.FilteredComplexityFilledPercentage = totalTasksCount > 0
+            ? Math.Round((double)compCount / totalTasksCount * 100.0, 1)
+            : 0.0;
+
+        dto.FilteredInterestFilledCount = intCount;
+        dto.FilteredInterestFilledPercentage = totalTasksCount > 0
+            ? Math.Round((double)intCount / totalTasksCount * 100.0, 1)
+            : 0.0;
+
         if (timeCount > 0)
         {
             dto.FilteredAvgTimeMinutes = Math.Round((double)timeSum / timeCount, 1);
@@ -444,6 +468,9 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
         }
 
         dto.WeekdayAverages = CalculateWeekdayDistribution(slices.FullyFiltered, mode);
+        var (maxCreatedCount, maxCreatedDate) = DashboardRecordsCalculator.CalculateMaxCreatedPerDay(slices.FullyFiltered);
+        dto.MaxCreatedTasksPerDay = maxCreatedCount;
+        dto.MaxCreatedTasksPerDayDate = maxCreatedDate;
         dto.Records = DashboardRecordsCalculator.CalculateRecords(slices.FullyFiltered);
         dto.InterestPriorityDistribution = DashboardHistogramCalculator.CalculateInterestPriorityDistribution(slices.FullyFiltered);
         dto.InterestHistogram = DashboardHistogramCalculator.CalculateInterestHistogram(slices.FullyFiltered, mode);

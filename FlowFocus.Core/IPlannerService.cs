@@ -7,8 +7,8 @@ namespace FlowFocus.Core;
 /// </summary>
 public interface IPlannerService
 {
-    /// <summary>Пересчитать приоритеты на основе таблиц повышения</summary>
-    void ActualizePriorities();
+    /// <summary>Пересчитать приоритеты на основе таблиц повышения и вернуть сработавшие повышения</summary>
+    IReadOnlyList<AppliedPriorityEscalation> ActualizePriorities();
 
     /// <summary>Нормализовать приоритеты блокеров</summary>
     void NormalizeBlockerPriorities();

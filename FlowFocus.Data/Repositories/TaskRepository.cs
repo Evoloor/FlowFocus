@@ -43,7 +43,7 @@ public class TaskRepository(
 
         TaskActiveStatusHelper.RecalculateActiveStatusAndRecurringDate(Context, entity);
 
-        Context.SaveChanges();
+        SaveChangesOrClearTracker();
 
         if (entity.Relations.Any(r => r.Scope != RelationScope.InstanceOnly)
             || entity.InverseRelations.Any(r => r.Scope != RelationScope.InstanceOnly))
@@ -118,7 +118,7 @@ public class TaskRepository(
         }
 
         trackedEntity.LastChangesOn = DateTime.UtcNow;
-        Context.SaveChanges();
+        SaveChangesOrClearTracker();
 
         RecurringSeriesHelper.SyncRulesForSavedTask(Context, trackedEntity);
         if (previousRuleIds.Count > 0)
@@ -130,7 +130,7 @@ public class TaskRepository(
             if (orphanedRules.Count > 0)
             {
                 Context.RecurringRelationRules.RemoveRange(orphanedRules);
-                Context.SaveChanges();
+                SaveChangesOrClearTracker();
             }
         }
 
@@ -169,7 +169,7 @@ public class TaskRepository(
         }
 
         GetDbSet().Remove(task);
-        Context.SaveChanges();
+        SaveChangesOrClearTracker();
 
         CleanupTagsIfAny(tagIds);
         NotifyChanged();
@@ -342,6 +342,7 @@ public class TaskRepository(
         var today = TodoDay.Today;
         return GetBaseQuery()
             .Where(t => t.Status == TaskStatus.Planned &&
+                        t.DateSource == DateSource.AutoFlexible &&
                         t.Interest >= AppConfig.MinProcrastinationInterest &&
                         !excludeIds.Contains(t.Id))
             .ToList()
@@ -445,7 +446,7 @@ public class TaskRepository(
         }
         trackedTask.LastChangesOn = DateTime.UtcNow;
 
-        Context.SaveChanges();
+        SaveChangesOrClearTracker();
 
         if (removedNextInstance != null)
         {
@@ -522,7 +523,7 @@ public class TaskRepository(
         if (changed)
         {
             task.LastChangesOn = DateTime.UtcNow;
-            Context.SaveChanges();
+            SaveChangesOrClearTracker();
             NotifyChanged();
         }
     }
@@ -561,7 +562,7 @@ public class TaskRepository(
         var hasChanges = TaskDateNormalizer.NormalizeDateSources(Context, _recurrenceService);
         if (saveChanges && (hasChanges || Context.ChangeTracker.HasChanges()))
         {
-            Context.SaveChanges();
+            SaveChangesOrClearTracker();
             NotifyChanged();
         }
     }
@@ -571,7 +572,7 @@ public class TaskRepository(
         var hasChanges = RelationNormalizer.NormalizeTaskRelations(Context, _tagRepository.Value);
         if (saveChanges && (hasChanges || Context.ChangeTracker.HasChanges()))
         {
-            Context.SaveChanges();
+            SaveChangesOrClearTracker();
             NotifyChanged();
         }
     }

@@ -4,9 +4,9 @@ namespace FlowFocus.Presentation.Editor;
 
 public enum TaskSaveConfirmationKind
 {
-    RemoveRecurringUnappliedEscalations,
     RemoveRedundantUnappliedEscalations,
-    CompleteRetroactively
+    CompleteRetroactively,
+    ElevateBlockerPriorities
 }
 
 public sealed record TaskSaveConfirmation(
@@ -16,7 +16,8 @@ public sealed record TaskSaveConfirmation(
     string ConfirmText,
     string CancelText,
     IReadOnlyList<string>? AffectedPriorityNames = null,
-    DateTime? PastScheduledDate = null);
+    DateTime? PastScheduledDate = null,
+    IReadOnlyList<string>? AffectedBlockerTitles = null);
 
 public sealed record TaskSaveAnalysis(
     IReadOnlyList<string> ValidationErrors,
@@ -27,9 +28,9 @@ public sealed record TaskSaveAnalysis(
 }
 
 public sealed record TaskSaveConfirmations(
-    bool RemoveRecurringUnappliedEscalations = false,
     bool RemoveRedundantUnappliedEscalations = false,
-    bool CompleteRetroactively = false)
+    bool CompleteRetroactively = false,
+    bool ElevateBlockerPriorities = false)
 {
     public static TaskSaveConfirmations None { get; } = new();
 }

@@ -1340,6 +1340,42 @@ html, body, .ff-root, .ff-root * {
   border-style: dashed;
 }
 
+.ff-rel-chip--interactive {
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.ff-rel-chip--interactive:hover {
+  background-color: var(--ff-glass-chip-hover);
+  color: var(--ff-text-primary);
+  border-color: var(--ff-accent);
+}
+
+.ff-rel-chip--interactive:focus-visible {
+  outline: 2px solid var(--ff-focus-ring);
+  outline-offset: 2px;
+}
+
+@keyframes ff-task-focus-flash {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--ff-accent) 65%, transparent);
+    border-color: var(--ff-accent);
+  }
+  25% {
+    box-shadow: 0 0 0 5px color-mix(in oklab, var(--ff-accent) 40%, transparent);
+    border-color: var(--ff-accent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.ff-task-card--focus-flash {
+  animation: ff-task-focus-flash 1.8s ease-out;
+}
+
 .ff-subtask-progress {
   inline-size: 56px;
   block-size: 5px;
@@ -1770,6 +1806,7 @@ html, body, .ff-root, .ff-root * {
   z-index: var(--ff-z-drawer);
   display: flex;
   justify-content: flex-end;
+  animation: ff-drawer-backdrop-in var(--ff-duration-normal) var(--ff-ease-out) both;
 }
 
 .ff-drawer {
@@ -1783,6 +1820,33 @@ html, body, .ff-root, .ff-root * {
   border-inline-start: 1px solid var(--ff-rim-top);
   box-shadow: var(--ff-shadow-elevated);
   outline: none;
+  animation: ff-drawer-slide-in var(--ff-duration-normal) var(--ff-ease-out) both;
+  will-change: transform;
+}
+
+@keyframes ff-drawer-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ff-drawer-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ff-drawer-backdrop,
+  .ff-drawer {
+    animation: none;
+  }
 }
 
 .ff-drawer__header {
@@ -2146,6 +2210,49 @@ html, body, .ff-root, .ff-root * {
   flex-direction: column;
   gap: 20px;
   padding-bottom: 76px;
+}
+
+.ff-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--ff-radius-lg);
+  background-color: var(--ff-glass-input-bg);
+  border: 1px solid var(--ff-rim-side);
+}
+
+.ff-tabs__tab {
+  border: 0;
+  background: transparent;
+  color: var(--ff-text-secondary);
+  font-family: inherit;
+  font-size: var(--ff-text-sm);
+  font-weight: 500;
+  padding: 8px 14px;
+  border-radius: calc(var(--ff-radius-lg) - 4px);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background-color var(--ff-duration-fast) var(--ff-ease-out), color var(--ff-duration-fast) var(--ff-ease-out);
+}
+
+.ff-tabs__tab:hover {
+  color: var(--ff-text-primary);
+  background-color: var(--ff-glass-subtask-bg);
+}
+
+.ff-tabs__tab.is-active {
+  background-color: var(--ff-accent-subtle);
+  color: var(--ff-accent);
+  font-weight: 600;
+}
+
+.ff-tabs__tab:focus-visible {
+  outline: 2px solid var(--ff-accent);
+  outline-offset: 1px;
 }
 
 .ff-sticky-save {

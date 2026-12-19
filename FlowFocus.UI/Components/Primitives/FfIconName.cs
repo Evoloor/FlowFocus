@@ -60,5 +60,6 @@ public enum FfIconName
     PanelLeftClose,
     PanelLeftOpen,
     Volume2,
-    VolumeX
+    VolumeX,
+    Download
 }

@@ -7,11 +7,12 @@ namespace FlowFocus.Data.Services;
 
 public class PriorityEscalationPlanner(ITaskRepository taskRepository)
 {
-    public void ActualizePriorities()
+    public IReadOnlyList<AppliedPriorityEscalation> ActualizePriorities()
     {
         var today = TodoDay.Today;
         var tasks = taskRepository.GetTasksWithPendingEscalations(today.Date);
 
+        List<AppliedPriorityEscalation> applied = [];
         var anyApplied = false;
         foreach (var task in tasks)
         {
@@ -26,6 +27,11 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
             if (escalations.Count == 0) continue;
             var highestEscalation = escalations.First();
 
+            var currentOrder = GetEffectivePriorityOrder(task);
+            var willRaisePriority = highestEscalation.TargetPriority != null
+                ? highestEscalation.TargetPriority.Order < currentOrder
+                : task.PriorityId != highestEscalation.TargetPriorityId;
+
             taskRepository.ApplyPriorityEscalation(
                 task.Id,
                 highestEscalation.TargetPriorityId,
@@ -33,6 +39,15 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
                 saveChanges: false
             );
             anyApplied = true;
+
+            if (willRaisePriority)
+            {
+                applied.Add(new AppliedPriorityEscalation(
+                    task.Id,
+                    task.Title,
+                    highestEscalation.TargetPriorityId,
+                    highestEscalation.TargetPriority?.Name));
+            }
         }
 
         if (anyApplied)
@@ -41,6 +56,7 @@ public class PriorityEscalationPlanner(ITaskRepository taskRepository)
         }
 
         NormalizeBlockerPriorities();
+        return applied;
     }
 
     public void NormalizeBlockerPriorities()

@@ -35,6 +35,9 @@ public class TaskItem : WorkItemBase
     /// <summary>Активна ли отсрочка в данный момент (при снятии сохраняет дату для отмены)</summary>
     public bool IsSnoozeActive { get; set; }
 
+    /// <summary>Дата перевода задачи в статус «Неактуальна»</summary>
+    public DateTime? IrrelevantDate { get; set; }
+
     // === Повторение ===
     /// <summary>Включено ли повторение</summary>
     public bool IsRecurring { get; set; }
@@ -194,6 +197,7 @@ public class TaskItem : WorkItemBase
         DateSource = source.DateSource;
         SnoozedUntilDate = source.SnoozedUntilDate;
         IsSnoozeActive = source.IsSnoozeActive;
+        IrrelevantDate = source.IrrelevantDate;
         CompletedDate = source.CompletedDate;
         CreatedDate = source.CreatedDate;
         IsRecurring = source.IsRecurring;

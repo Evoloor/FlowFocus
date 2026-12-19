@@ -59,6 +59,11 @@ public class StorageContext : DbContext
                     entry.Entity.CompletedDate = null;
                 }
 
+                if (entry.Entity.Status != Core.Enums.TaskStatus.Irrelevant)
+                {
+                    entry.Entity.IrrelevantDate = null;
+                }
+
                 if (entry.Entity.IsInactive)
                 {
                     entry.Entity.IsSnoozeActive = false;

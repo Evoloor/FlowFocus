@@ -30,7 +30,8 @@
 }
 else
 {
-    <article class="@TaskCardDisplayHelper.BuildCardClass(viewState.IsBlocked, viewState.IsCompleted, viewState.IsNotConfigured, viewState.IsIrrelevant)"
+    <article id="task-card-@Task.Id"
+             class="@TaskCardDisplayHelper.BuildCardClass(viewState.IsBlocked, viewState.IsCompleted, viewState.IsNotConfigured, viewState.IsIrrelevant)"
              style="--_priority-color: @viewState.PriorityColor;"
              title="@(Task.Priority is not null ? $"Приоритет: {Task.Priority.Name}" : null)"
              @ontouchstart="HandleTouchStart"
@@ -221,28 +222,37 @@ else
                         @foreach (var blockedBy in viewState.Relations.BlockedByTasks)
                         {
                             var bTitle = HideTaskTitlesDefault && blockedBy.HideUnderSpoiler ? PrivacyHelper.MaskText(blockedBy.Title) : blockedBy.Title;
-                            <span class="ff-rel-chip ff-rel-chip--blocked-by" title="Блокирована задачей «@bTitle»">
+                            <button type="button"
+                                    class="ff-rel-chip ff-rel-chip--blocked-by ff-rel-chip--interactive"
+                                    title="Перейти к задаче «@bTitle» (блокирует текущую)"
+                                    @onclick="() => OnNavigateToRelatedTask.InvokeAsync(blockedBy)">
                                 <FfIcon Name="FfIconName.ShieldAlert" Size="12" />
                                 <span class="ff-truncate">Блокирована: @bTitle</span>
-                            </span>
+                            </button>
                         }
 
                         @foreach (var blocks in viewState.Relations.BlocksTasks)
                         {
                             var tTitle = HideTaskTitlesDefault && blocks.HideUnderSpoiler ? PrivacyHelper.MaskText(blocks.Title) : blocks.Title;
-                            <span class="ff-rel-chip ff-rel-chip--blocks" title="Блокирует задачу «@tTitle»">
+                            <button type="button"
+                                    class="ff-rel-chip ff-rel-chip--blocks ff-rel-chip--interactive"
+                                    title="Перейти к задаче «@tTitle» (блокируется текущей)"
+                                    @onclick="() => OnNavigateToRelatedTask.InvokeAsync(blocks)">
                                 <FfIcon Name="FfIconName.ArrowRight" Size="12" />
                                 <span class="ff-truncate">Блокирует: @tTitle</span>
-                            </span>
+                            </button>
                         }
 
                         @foreach (var rel in viewState.Relations.RelatedToTasks)
                         {
                             var rTitle = HideTaskTitlesDefault && rel.HideUnderSpoiler ? PrivacyHelper.MaskText(rel.Title) : rel.Title;
-                            <span class="ff-rel-chip ff-rel-chip--related" title="Связана с задачей «@rTitle»">
+                            <button type="button"
+                                    class="ff-rel-chip ff-rel-chip--related ff-rel-chip--interactive"
+                                    title="Перейти к связанной задаче «@rTitle»"
+                                    @onclick="() => OnNavigateToRelatedTask.InvokeAsync(rel)">
                                 <FfIcon Name="FfIconName.Link2" Size="12" />
                                 <span class="ff-truncate">@rTitle</span>
-                            </span>
+                            </button>
                         }
                     </div>
                 }
@@ -284,6 +294,7 @@ else
     [Parameter] public EventCallback<TaskItem> OnMakeIrrelevant { get; set; }
     [Parameter] public EventCallback<TaskItem> OnRestore { get; set; }
     [Parameter] public EventCallback<SubtaskItem> OnToggleSubtaskComplete { get; set; }
+    [Parameter] public EventCallback<TaskItem> OnNavigateToRelatedTask { get; set; }
 
     private bool _revealSpoiler;
     private int _lastTaskId;

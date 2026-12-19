@@ -65,8 +65,11 @@
                 @foreach (var wd in RecurrenceEditorModule.WeekDays)
                 {
                     var selected = RecurrenceEditorModule.IsWeekDaySelected(Editor.Task, wd.Value);
+                    var isLastSelected = selected && RecurrenceEditorModule.IsLastSelectedWeekDay(Editor.Task, wd.Value);
                     <button type="button"
                             class="ff-filter-chip @(selected ? "is-active" : null)"
+                            aria-pressed="@(selected ? "true" : "false")"
+                            title="@(isLastSelected ? "Должен быть выбран хотя бы один день недели" : null)"
                             @onclick="() => ToggleWeekDayAsync(wd.Value, !selected)">
                         @wd.Name
                     </button>
@@ -140,6 +143,13 @@
             _draft.Interval,
             _draft.DoyMonth,
             _draft.DoyDay);
+        if (choice != RecurrenceChoice.DayOfYear)
+        {
+            foreach (var esc in Editor.Escalations)
+            {
+                esc.IsRecurring = false;
+            }
+        }
         await OnChanged.InvokeAsync();
     }
 
@@ -170,7 +180,10 @@
 
     private async Task ToggleWeekDayAsync(int dayValue, bool selected)
     {
-        RecurrenceEditorModule.ToggleWeekDay(Editor.Task, dayValue, selected);
+        if (!RecurrenceEditorModule.ToggleWeekDay(Editor.Task, dayValue, selected))
+        {
+            return;
+        }
         await OnChanged.InvokeAsync();
     }
 

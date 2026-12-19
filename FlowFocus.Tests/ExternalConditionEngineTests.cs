@@ -288,7 +288,7 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         // Act 1: Фильтрация по конкретному условию (cond1)
         var filteredByCond1 = FlowFocus.Presentation.State.TaskFilterEvaluator.ApplySearchAndFilters(
             allTasks, searchQuery: "", dateRange: null, selectedStatuses: null, durationFilter: DurationFilter.All,
-            selectedTagIds: [], hideWithDates: false, selectedConditionIds: [10]).ToList();
+            selectedTagIds: [], dateTypeFilter: DateTypeFilter.All, selectedConditionIds: [10]).ToList();
 
         // Assert 1: Возвращает только задачу с cond1
         filteredByCond1.Should().ContainSingle();
@@ -297,7 +297,7 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         // Act 2: Фильтрация по опции "Без условий" (id = 0 или null)
         var filteredWithoutCond = FlowFocus.Presentation.State.TaskFilterEvaluator.ApplySearchAndFilters(
             allTasks, searchQuery: "", dateRange: null, selectedStatuses: null, durationFilter: DurationFilter.All,
-            selectedTagIds: [], hideWithDates: false, selectedConditionIds: [0]).ToList();
+            selectedTagIds: [], dateTypeFilter: DateTypeFilter.All, selectedConditionIds: [0]).ToList();
 
         // Assert 2: Возвращает только задачу без условий
         filteredWithoutCond.Should().ContainSingle();
@@ -306,7 +306,7 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         // Act 3: Фильтрация комбинацией: cond2 И "Без условий" (id = 20 и 0)
         var filteredComb = FlowFocus.Presentation.State.TaskFilterEvaluator.ApplySearchAndFilters(
             allTasks, searchQuery: "", dateRange: null, selectedStatuses: null, durationFilter: DurationFilter.All,
-            selectedTagIds: [], hideWithDates: false, selectedConditionIds: [20, 0]).ToList();
+            selectedTagIds: [], dateTypeFilter: DateTypeFilter.All, selectedConditionIds: [20, 0]).ToList();
 
         // Assert 3: Возвращает задачи 402 и 403
         filteredComb.Should().HaveCount(2);
@@ -692,5 +692,43 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         var savedBlocker = TaskRepo.GetById(612)!;
         savedBlocker.Status.Should().Be(TaskStatus.Blocked);
         savedBlocker.ScheduledDate.Should().BeNull();
+    }
+
+    [Fact]
+    public void AddNewAndExistingTags_ToTaskBlockedByCondition_SavesWithoutErrorsAndRemainsBlocked()
+    {
+        // Arrange
+        var condition = ConditionRepo.GetOrCreate("Офис");
+        ConditionRepo.ToggleConditionActive(condition.Id, false);
+        var existingTag = TagRepo.GetOrCreate("Работа");
+
+        var task = new TaskItemBuilder()
+            .WithId(620)
+            .WithTitle("Заблокированная задача с тегами")
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        task.Conditions.Add(new() { TaskId = task.Id, ConditionId = condition.Id, RequireActive = true });
+        TaskRepo.Add(task);
+        Context.ChangeTracker.Clear();
+
+        TaskRepo.GetById(task.Id)!.Status.Should().Be(TaskStatus.Blocked);
+
+        // Act: добавляем существующий и новый тег к заблокированной задаче
+        var newTag = TagRepo.GetOrCreate("СрочныйТег");
+        var toUpdate = TaskRepo.GetById(task.Id)!;
+        toUpdate.Tags.Add(new() { TaskId = toUpdate.Id, TagId = existingTag.Id });
+        toUpdate.Tags.Add(new() { TaskId = toUpdate.Id, TagId = newTag.Id });
+
+        var act = () => TaskRepo.Update(toUpdate);
+
+        // Assert
+        act.Should().NotThrow();
+        Context.ChangeTracker.Clear();
+
+        var reloaded = TaskRepo.GetById(task.Id)!;
+        reloaded.Status.Should().Be(TaskStatus.Blocked);
+        reloaded.IsBlocked.Should().BeTrue();
+        reloaded.Tags.Select(t => t.TagId).Should().BeEquivalentTo([existingTag.Id, newTag.Id]);
+        reloaded.Conditions.Should().ContainSingle(c => c.ConditionId == condition.Id);
     }
 }

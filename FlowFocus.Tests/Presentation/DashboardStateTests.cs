@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
@@ -115,5 +116,47 @@ public class DashboardStateTests : IntegrationTestBase
         NotificationService.NotifyTasksChanged();
         await Task.Delay(50);
         notificationsAfterFirstReload.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ExportToJson_SerializesFiltersAndMetricsWithReadableCyrillicAndExpectedFileName()
+    {
+        var tag = TagRepo.GetOrCreate("Учёба");
+        var t1 = new TaskItemBuilder()
+            .WithId(41)
+            .WithTitle("Подготовить отчёт")
+            .WithStatus(TaskStatus.Completed)
+            .WithEstimatedMinutes(45)
+            .WithComplexity(15)
+            .WithInterest(8)
+            .Build();
+        t1.CreatedDate = new DateTime(2026, 8, 10, 10, 0, 0);
+        t1.CompletedDate = new DateTime(2026, 8, 11, 14, 0, 0);
+        t1.Tags.Add(new TaskTag { TaskId = 41, TagId = tag.Id, Tag = tag });
+        TaskRepo.Add(t1);
+
+        await using var provider = BuildProvider();
+        using var sut = CreateState(provider);
+        await sut.LoadAsync();
+        sut.SetFilter(new DashboardFilter
+        {
+            DateRange = DateRangeMode.AllTime,
+            Scope = EntityScopeType.All,
+            AggregationMode = DashboardAggregationMode.TimeMinutes
+        });
+
+        var export = sut.ExportToJson(new DateTime(2026, 8, 12, 9, 15, 0));
+
+        export.FileName.Should().Be("flowfocus-dashboard-2026-08-12.json");
+        export.Json.Should().Contain("\n");
+        export.Json.Should().Contain("Макс. создано задач за день");
+        export.Json.Should().Contain("Учёба");
+        export.Json.Should().NotContain("\\u04");
+
+        using var doc = JsonDocument.Parse(export.Json);
+        doc.RootElement.GetProperty("filters").GetProperty("aggregationMode").GetString().Should().Be("TimeMinutes");
+        doc.RootElement.GetProperty("filters").GetProperty("dateRange").GetString().Should().Be("AllTime");
+        doc.RootElement.GetProperty("metrics").GetProperty("totalTasksCount").GetInt32().Should().Be(1);
+        doc.RootElement.GetProperty("metrics").GetProperty("maxCreatedTasksPerDay").GetInt32().Should().Be(1);
     }
 }

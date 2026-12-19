@@ -37,7 +37,7 @@ public class DashboardAnalyticsServiceTests
     }
 
     [Fact]
-    public void GetTasksForDateRange_RecentModeWithTasksDominating_ReturnsLimitedTasks()
+    public void GetTasksForDateRange_RecentMode_DoesNotBackfillOlderCompletedTasks()
     {
         DateTime now = new(2026, 8, 12);
         List<TaskItem> tasks = [];
@@ -68,11 +68,12 @@ public class DashboardAnalyticsServiceTests
 
         var result = _service.GetTasksForDateRange(tasks, DateRangeMode.Recent, now);
 
-        result.Should().HaveCount(100);
+        result.Should().HaveCount(20);
+        result.Should().OnlyContain(t => t.CompletedDate >= now.AddDays(-14));
     }
 
     [Fact]
-    public void GetTasksForDateRange_RepresentativeMode_ReturnsRepresentativeSample()
+    public void GetTasksForDateRange_RepresentativeMode_ReturnsOnlyTasksWithin90Days()
     {
         DateTime now = new(2026, 8, 12);
         List<TaskItem> tasks = [];
@@ -91,7 +92,8 @@ public class DashboardAnalyticsServiceTests
 
         var result = _service.GetTasksForDateRange(tasks, DateRangeMode.Representative, now);
 
-        result.Should().HaveCount(300);
+        result.Should().HaveCount(91);
+        result.Should().OnlyContain(t => t.CompletedDate >= now.AddDays(-90));
     }
 
     [Fact]
@@ -1806,6 +1808,174 @@ public class DashboardProgressTimelineTests
         timeLast.CompletedOneOffValue.Should().Be(25);
         timeLast.CompletedRecurringValue.Should().Be(40);
         timeLast.CompletedValue.Should().Be(65);
+    }
+
+    [Fact]
+    public void CalculateMetrics_MaxCreatedTasksPerDayRecord_CalculatesMaxCountAndDate()
+    {
+        DateTime day1 = new(2026, 8, 1);
+        DateTime day2 = new(2026, 8, 5);
+        DateTime day3 = new(2026, 8, 9);
+
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, Title = "A", CreatedDate = day1.AddHours(9), Status = TaskStatus.Planned },
+            new() { Id = 2, Title = "B", CreatedDate = day2.AddHours(10), Status = TaskStatus.Planned },
+            new() { Id = 3, Title = "C", CreatedDate = day2.AddHours(12), Status = TaskStatus.Completed, CompletedDate = day3 },
+            new() { Id = 4, Title = "D", CreatedDate = day2.AddHours(18), Status = TaskStatus.Planned },
+            new() { Id = 5, Title = "E", CreatedDate = day3.AddHours(11), Status = TaskStatus.Planned }
+        ];
+
+        var metrics = _service.CalculateMetrics(tasks, new() { Scope = EntityScopeType.All });
+
+        metrics.MaxCreatedTasksPerDay.Should().Be(3);
+        metrics.MaxCreatedTasksPerDayDate.Should().Be(day2);
+
+        var record = metrics.Records.Single(r => r.Title == "Макс. создано задач за день");
+        record.Value.Should().Be("3 задач");
+        record.Date.Should().Be(day2);
+    }
+
+    [Fact]
+    public void CalculateMetrics_MaxCreatedTasksPerDay_WhenEmptySelection_ReturnsNull()
+    {
+        var metrics = _service.CalculateMetrics([], new());
+
+        metrics.MaxCreatedTasksPerDay.Should().BeNull();
+        metrics.MaxCreatedTasksPerDayDate.Should().BeNull();
+    }
+
+    [Fact]
+    public void PrepareDataSlices_RecentCompleted_ExcludesOldCompletedTaskWithFreshLastChangesOn()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks = [];
+
+        for (var i = 0; i < 105; i++)
+        {
+            var completedAt = now.AddDays(-(i % 10));
+            tasks.Add(new()
+            {
+                Id = i + 1,
+                Title = $"Recent Completed {i + 1}",
+                Status = TaskStatus.Completed,
+                CreatedDate = completedAt.AddDays(-2),
+                CompletedDate = completedAt,
+                LastChangesOn = completedAt
+            });
+        }
+
+        TaskItem staleMigratedCompleted = new()
+        {
+            Id = 999,
+            Title = "Old Completed Touched By Migration",
+            Status = TaskStatus.Completed,
+            CreatedDate = now.AddDays(-250),
+            CompletedDate = now.AddDays(-200),
+            LastChangesOn = now.AddDays(-1)
+        };
+        tasks.Add(staleMigratedCompleted);
+
+        DashboardFilter filter = new()
+        {
+            DateRange = DateRangeMode.Recent,
+            Scope = EntityScopeType.Completed
+        };
+
+        var slices = _service.PrepareDataSlices(tasks, filter, now);
+
+        slices.FullyFiltered.Should().HaveCount(105);
+        slices.FullyFiltered.Should().NotContain(t => t.Id == staleMigratedCompleted.Id);
+        slices.FullyFiltered
+            .Select(t => t.CompletedDate!.Value)
+            .Should()
+            .BeInDescendingOrder();
+    }
+
+    [Fact]
+    public void PrepareDataSlices_RecentCompleted_IncludesOnlyLast14DaysAndExcludesOlderMigratedTask()
+    {
+        DateTime now = new(2026, 8, 12);
+        List<TaskItem> tasks = [];
+
+        for (var i = 0; i < 120; i++)
+        {
+            tasks.Add(new()
+            {
+                Id = 1000 + i,
+                Title = $"Active {i}",
+                Status = TaskStatus.Planned,
+                CreatedDate = now.AddDays(-2),
+                LastChangesOn = now.AddDays(-1)
+            });
+        }
+
+        // 110 completed tasks spread over 1..110 days ago
+        for (var i = 0; i < 110; i++)
+        {
+            var completedAt = now.AddDays(-(i + 1));
+            tasks.Add(new()
+            {
+                Id = i + 1,
+                Title = $"Completed {i + 1}",
+                Status = TaskStatus.Completed,
+                CreatedDate = completedAt.AddDays(-1),
+                CompletedDate = completedAt,
+                LastChangesOn = completedAt
+            });
+        }
+
+        // Old completed task from 200 days ago with fresh LastChangesOn
+        TaskItem oldTouched = new()
+        {
+            Id = 5000,
+            Title = "Old Migrated",
+            Status = TaskStatus.Completed,
+            CreatedDate = now.AddDays(-210),
+            CompletedDate = now.AddDays(-200),
+            LastChangesOn = now
+        };
+        tasks.Add(oldTouched);
+
+        var slices = _service.PrepareDataSlices(
+            tasks,
+            new() { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.Completed },
+            now);
+
+        slices.FullyFiltered.Should().HaveCount(14);
+        slices.FullyFiltered.Should().NotContain(t => t.Id == oldTouched.Id);
+        slices.FullyFiltered.First().CompletedDate.Should().Be(now.AddDays(-1));
+        slices.FullyFiltered.Last().CompletedDate.Should().Be(now.AddDays(-14));
+    }
+
+    [Fact]
+    public void CalculateMetrics_EstimateCoverage_CalculatesCountsAndPercentagesForTimeComplexityInterest()
+    {
+        List<TaskItem> tasks =
+        [
+            new() { Id = 1, EstimatedMinutes = 30, Complexity = 10, Interest = 8 },
+            new() { Id = 2, EstimatedMinutes = 60, Complexity = 20, Interest = null },
+            new() { Id = 3, EstimatedMinutes = 45, Complexity = null, Interest = null },
+            new() { Id = 4, EstimatedMinutes = null, Complexity = null, Interest = null }
+        ];
+
+        var metrics = _service.CalculateMetrics(tasks, new() { Scope = EntityScopeType.All });
+
+        metrics.FilteredCount.Should().Be(4);
+        metrics.FilteredTimeFilledCount.Should().Be(3);
+        metrics.FilteredTimeFilledPercentage.Should().Be(75.0);
+        metrics.FilteredComplexityFilledCount.Should().Be(2);
+        metrics.FilteredComplexityFilledPercentage.Should().Be(50.0);
+        metrics.FilteredInterestFilledCount.Should().Be(1);
+        metrics.FilteredInterestFilledPercentage.Should().Be(25.0);
+
+        var emptyMetrics = _service.CalculateMetrics([], new());
+        emptyMetrics.FilteredTimeFilledCount.Should().Be(0);
+        emptyMetrics.FilteredTimeFilledPercentage.Should().Be(0.0);
+        emptyMetrics.FilteredComplexityFilledCount.Should().Be(0);
+        emptyMetrics.FilteredComplexityFilledPercentage.Should().Be(0.0);
+        emptyMetrics.FilteredInterestFilledCount.Should().Be(0);
+        emptyMetrics.FilteredInterestFilledPercentage.Should().Be(0.0);
     }
 }
 

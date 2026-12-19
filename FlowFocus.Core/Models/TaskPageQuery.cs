@@ -31,7 +31,7 @@ public sealed class TaskPageQuery
     public bool IncludeUntagged { get; init; }
     public IReadOnlyCollection<int>? ConditionIds { get; init; }
     public bool IncludeUnconditioned { get; init; }
-    public bool HideWithDates { get; init; }
+    public DateTypeFilter DateTypeFilter { get; init; } = DateTypeFilter.All;
     public bool OnlyFavorites { get; init; }
     public SnoozeFilter SnoozeFilter { get; init; } = SnoozeFilter.All;
     public SortType SortType { get; init; } = SortType.Relevance;

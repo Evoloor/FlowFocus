@@ -1,4 +1,5 @@
 using FlowFocus.Core;
+using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
 using FlowFocus.Presentation.Editor.Validators;
 using FlowFocus.Presentation.Models;
@@ -12,9 +13,9 @@ namespace FlowFocus.Presentation.Editor;
 internal static class TaskSaveAnalyzer
 {
     internal sealed record SaveEvaluation(
-        bool HasRecurringUnapplied,
         List<EscalationDto> RedundantEscalations,
         bool IsDateNewlySetToPast,
+        List<TaskItem> BlockersToElevate,
         List<EscalationDto> EffectiveEscalations,
         List<string> ValidationErrors,
         List<TaskSaveConfirmation> Confirmations);
@@ -31,18 +32,7 @@ internal static class TaskSaveAnalyzer
     {
         List<TaskSaveConfirmation> confirmations = [];
 
-        var hasRecurringUnapplied = task.IsRecurring && escalations.Any(e => !e.IsApplied);
-        if (hasRecurringUnapplied)
-        {
-            confirmations.Add(new TaskSaveConfirmation(
-                TaskSaveConfirmationKind.RemoveRecurringUnappliedEscalations,
-                "Удаление повышений приоритета",
-                "Для повторяющихся задач автоматическое повышение приоритета не применяется. Неприменённые правила будут удалены. Продолжить?",
-                "Продолжить",
-                "Отмена"));
-        }
-
-        var redundantEscalations = hasRecurringUnapplied ? [] : GetRedundantUnappliedEscalations(task, priorities, escalations);
+        var redundantEscalations = GetRedundantUnappliedEscalations(task, priorities, escalations);
         if (redundantEscalations.Count > 0)
         {
             List<string> priorityNames = [.. redundantEscalations
@@ -59,7 +49,6 @@ internal static class TaskSaveAnalyzer
         }
 
         List<EscalationDto> effectiveEscalations = [.. escalations
-            .Where(e => !(hasRecurringUnapplied && !e.IsApplied))
             .Where(e => !redundantEscalations.Contains(e))];
 
         var validationErrors = Validate(task, effectiveEscalations, priorities, relations, subtasks, taskRepo);
@@ -76,13 +65,91 @@ internal static class TaskSaveAnalyzer
                 PastScheduledDate: scheduledDate.Value));
         }
 
+        var blockersToElevate = GetActiveBlockersToElevate(task, priorities, relations, taskRepo);
+        if (blockersToElevate.Count > 0)
+        {
+            var targetPriorityName = priorities.FirstOrDefault(p => p.Id == task.PriorityId)?.Name ?? $"Id {task.PriorityId}";
+            List<string> blockerTitles = [.. blockersToElevate.Select(b => b.Title)];
+            var formattedBlockers = string.Join(", ", blockerTitles.Select(t => $"«{t}»"));
+
+            confirmations.Add(new TaskSaveConfirmation(
+                TaskSaveConfirmationKind.ElevateBlockerPriorities,
+                "Повышение приоритета блокеров",
+                $"Приоритет активных блокирующих задач будет автоматически повышен до «{targetPriorityName}»: {formattedBlockers}. Продолжить?",
+                "Продолжить",
+                "Отмена",
+                AffectedPriorityNames: [targetPriorityName],
+                AffectedBlockerTitles: blockerTitles));
+        }
+
         return new SaveEvaluation(
-            hasRecurringUnapplied,
             redundantEscalations,
             isDateNewlySetToPast,
+            blockersToElevate,
             effectiveEscalations,
             validationErrors,
             confirmations);
+    }
+
+    private static List<TaskItem> GetActiveBlockersToElevate(
+        TaskItem task,
+        List<PriorityLevel> priorities,
+        List<RelationDto> relations,
+        ITaskRepository taskRepo)
+    {
+        if (task.Status is TaskStatus.Completed or TaskStatus.Irrelevant) return [];
+        if (!task.PriorityId.HasValue) return [];
+
+        var targetPriority = priorities.FirstOrDefault(p => p.Id == task.PriorityId.Value);
+        if (targetPriority == null) return [];
+        var targetOrder = targetPriority.Order;
+
+        var activeTasks = taskRepo.GetActiveTasks() ?? [];
+        var activeMap = activeTasks
+            .GroupBy(t => t.Id)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        Queue<TaskItem> queue = new();
+        HashSet<int> visitedIds = [];
+        if (task.Id > 0)
+        {
+            visitedIds.Add(task.Id);
+        }
+
+        foreach (var relation in relations.Where(r => r.Type == RelationType.BlockedBy && r.TargetTask != null))
+        {
+            var target = relation.TargetTask!;
+            var resolved = target.Id > 0 && activeMap.TryGetValue(target.Id, out var fresh) ? fresh : target;
+            if (resolved.IsInactive) continue;
+            if (resolved.Id > 0 && !visitedIds.Add(resolved.Id)) continue;
+            queue.Enqueue(resolved);
+        }
+
+        List<TaskItem> result = [];
+        while (queue.Count > 0)
+        {
+            var blocker = queue.Dequeue();
+            if (blocker.IsInactive) continue;
+
+            var blockerOrder = blocker.PriorityId.HasValue
+                ? priorities.FirstOrDefault(p => p.Id == blocker.PriorityId.Value)?.Order ?? 99
+                : 99;
+
+            if (blockerOrder > targetOrder)
+            {
+                result.Add(blocker);
+            }
+
+            foreach (var incoming in blocker.InverseRelations.Where(r => r.Type == RelationType.Blocks))
+            {
+                if (!activeMap.TryGetValue(incoming.SourceTaskId, out var upstream)) continue;
+                if (upstream.IsInactive) continue;
+                if (upstream.Id > 0 && !visitedIds.Add(upstream.Id)) continue;
+                queue.Enqueue(upstream);
+            }
+        }
+
+        return result;
     }
 
     private static List<EscalationDto> GetRedundantUnappliedEscalations(
@@ -123,6 +190,11 @@ internal static class TaskSaveAnalyzer
         if (string.IsNullOrWhiteSpace(task.Title))
         {
             errors.Add("Название обязательно");
+        }
+
+        if (task.IsRecurring && task.RecurrenceType == RecurrenceType.WeekDays && (task.RecurrenceWeekDays ?? 0) == 0)
+        {
+            errors.Add("Выберите хотя бы один день недели для повторения.");
         }
 
         var escalationValidation = TaskEditValidator.ValidateEscalations(escalationsToValidate, task, priorities);

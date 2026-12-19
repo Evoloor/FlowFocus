@@ -111,7 +111,7 @@
 
                 <div class="ff-field">
                     <label class="ff-field__label" for="ff-task-time">Время</label>
-                    <div style="display: flex; gap: 6px;">
+                    <div style="display: flex; gap: 6px; align-items: center;">
                         <input id="ff-task-time"
                                class="ff-input ff-input--sm"
                                type="number"
@@ -119,12 +119,20 @@
                                placeholder="мин/ч"
                                value="@_editor.EstimatedValue"
                                @onchange="e => _editor.EstimatedValue = ParseNullableInt(e.Value, 1, 100000)" />
-                        <FfSelect TValue="TimeFormat"
-                                  Options="TimeFormatOptions"
-                                  Value="@_editor.TimeFormat"
-                                  ValueChanged="tf => _editor.TimeFormat = tf"
-                                  AriaLabel="Единица времени"
-                                  Style="width: 78px; flex-shrink: 0;" />
+                        <div class="ff-segmented" role="group" aria-label="Единица времени" style="flex-shrink: 0;">
+                            <button type="button"
+                                    class="ff-segmented__btn @(_editor.TimeFormat == TimeFormat.Minutes ? "is-active" : null)"
+                                    aria-pressed="@(_editor.TimeFormat == TimeFormat.Minutes ? "true" : "false")"
+                                    @onclick="() => _editor.TimeFormat = TimeFormat.Minutes">
+                                мин
+                            </button>
+                            <button type="button"
+                                    class="ff-segmented__btn @(_editor.TimeFormat == TimeFormat.Hours ? "is-active" : null)"
+                                    aria-pressed="@(_editor.TimeFormat == TimeFormat.Hours ? "true" : "false")"
+                                    @onclick="() => _editor.TimeFormat = TimeFormat.Hours">
+                                ч
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -152,7 +160,7 @@
                           class="ff-textarea"
                           maxlength="2000"
                           placeholder="Контекст, ссылки, заметки..."
-                          @onchange="e => _editor.Task.Description = e.Value?.ToString()">@_editor.Task.Description</textarea>
+                          @oninput="e => _editor.Task.Description = e.Value?.ToString()">@_editor.Task.Description</textarea>
             </div>
         </section>
 
@@ -202,7 +210,7 @@
         </section>
 
         @* === Подзадачи (Inline-аккордеон) === *@
-        <FfSubtasksEditorSection Subtasks="_editor.Subtasks" OnChanged="ClearPreSaveState" />
+        <FfSubtasksEditorSection @ref="_subtasksSection" Subtasks="_editor.Subtasks" OnChanged="ClearPreSaveState" />
 
         @* === Повтор === *@
         <FfRecurrenceEditorSection Editor="_editor" OnChanged="ClearPreSaveState" />
@@ -245,6 +253,26 @@
                               Icon="FfIconName.Trash"
                               OnClick="ConfirmDelete">
                         Удалить
+                    </FfButton>
+                </div>
+            </div>
+        }
+        else if (_confirmingDiscard)
+        {
+            <div class="ff-inline-confirm" data-testid="inspector-discard-confirm">
+                <div style="font-weight: 600; font-size: var(--ff-text-sm);">
+                    Есть несохранённые изменения. Закрыть без сохранения?
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                    <FfButton Variant="FfButtonVariant.Ghost"
+                              Size="FfButtonSize.Sm"
+                              OnClick="() => _confirmingDiscard = false">
+                        Остаться
+                    </FfButton>
+                    <FfButton Variant="FfButtonVariant.Danger"
+                              Size="FfButtonSize.Sm"
+                              OnClick="ForceClose">
+                        Закрыть
                     </FfButton>
                 </div>
             </div>
@@ -307,27 +335,27 @@
 
 @code {
     private TaskEditorState _editor = default!;
+    private FfSubtasksEditorSection? _subtasksSection;
     private List<string> _errors = [];
     private List<TaskSaveConfirmation> _pendingConfirmations = [];
     private bool _confirmingDelete;
+    private bool _confirmingDiscard;
 
     protected override void OnInitialized()
     {
         _editor = Services.GetRequiredService<TaskEditorState>();
-        _editor.Initialize(Coordinator.EditingTask, Coordinator.InspectorInitialTitle);
+        _editor.Initialize(
+            Coordinator.EditingTask,
+            Coordinator.InspectorInitialTitle,
+            Coordinator.EditingFromOverduePanel);
     }
 
     private void ClearPreSaveState()
     {
         _errors.Clear();
         _pendingConfirmations.Clear();
+        _confirmingDiscard = false;
     }
-
-    private static readonly IReadOnlyList<FfSelect<TimeFormat>.SelectOption> TimeFormatOptions =
-    [
-        new(TimeFormat.Minutes, "мин"),
-        new(TimeFormat.Hours, "ч")
-    ];
 
     private IReadOnlyList<FfSelect<int?>.SelectOption> BuildPriorityOptions()
     {
@@ -357,6 +385,8 @@
     private void TrySave()
     {
         _errors.Clear();
+        _confirmingDiscard = false;
+        _subtasksSection?.CommitPendingDraft();
         var analysis = _editor.AnalyzeBeforeSave();
 
         if (!analysis.IsValid)
@@ -378,9 +408,9 @@
     private void ConfirmAndSave()
     {
         var flags = new TaskSaveConfirmations(
-            RemoveRecurringUnappliedEscalations: _pendingConfirmations.Any(c => c.Kind == TaskSaveConfirmationKind.RemoveRecurringUnappliedEscalations),
             RemoveRedundantUnappliedEscalations: _pendingConfirmations.Any(c => c.Kind == TaskSaveConfirmationKind.RemoveRedundantUnappliedEscalations),
-            CompleteRetroactively: _pendingConfirmations.Any(c => c.Kind == TaskSaveConfirmationKind.CompleteRetroactively));
+            CompleteRetroactively: _pendingConfirmations.Any(c => c.Kind == TaskSaveConfirmationKind.CompleteRetroactively),
+            ElevateBlockerPriorities: _pendingConfirmations.Any(c => c.Kind == TaskSaveConfirmationKind.ElevateBlockerPriorities));
 
         ExecuteSave(flags);
     }
@@ -420,6 +450,20 @@
     }
 
     private void HandleClose()
+    {
+        var isDirty = _editor.HasUnsavedChanges || (_subtasksSection?.HasPendingDraft == true);
+        if (!isDirty)
+        {
+            Coordinator.CloseOverlay();
+            return;
+        }
+
+        _confirmingDelete = false;
+        _pendingConfirmations.Clear();
+        _confirmingDiscard = true;
+    }
+
+    private void ForceClose()
     {
         Coordinator.CloseOverlay();
     }

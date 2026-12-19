@@ -11,6 +11,7 @@ using FlowFocus.UI;
 using FlowFocus.UI.Components.Primitives;
 using FlowFocus.UI.Components.TaskCard;
 using FlowFocus.UI.Components.Tasks;
+using FlowFocus.UI.Pages;
 using FlowFocus.UI.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
@@ -115,9 +116,13 @@ public class TaskCardUiTests : IntegrationTestBase
 
         var blockingBadge = cut.Find(".ff-badge--cond-blocking");
         blockingBadge.TextContent.Should().Contain("НЕ: Гости");
+        blockingBadge.TextContent.Should().NotContain("вкл.").And.NotContain("выкл.");
+        blockingBadge.GetAttribute("title").Should().Contain("вкл.");
 
         var okBadge = cut.Find(".ff-badge--cond-ok");
         okBadge.TextContent.Should().Contain("НЕ: Дождь");
+        okBadge.TextContent.Should().NotContain("вкл.").And.NotContain("выкл.");
+        okBadge.GetAttribute("title").Should().Contain("выкл.");
     }
 
     [Fact]
@@ -638,5 +643,66 @@ public class TaskCardUiTests : IntegrationTestBase
 
         await cut.Instance.CloseFromOutsideAsync();
         cut.FindAll(".ff-snooze-menu").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SearchInput_IsHiddenOnTodayAndTomorrowPages_AndVisibleOnAllTasksAndNotConfiguredPages()
+    {
+        var settingsRepo = Substitute.For<ISettingsRepository>();
+        settingsRepo.GetUserSettings().Returns(new UserSettings());
+
+        await using BunitContext ctx = new();
+        ctx.Services.AddPresentationLayer();
+        ctx.Services.AddFlowFocusUi();
+        ctx.Services.AddSingleton<ITaskRepository>(TaskRepo);
+        ctx.Services.AddSingleton<ITagRepository>(TagRepo);
+        ctx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        ctx.Services.AddSingleton<ISettingsRepository>(settingsRepo);
+        ctx.Services.AddSingleton<INotificationService>(NotificationService);
+        ctx.Services.AddSingleton<IPlannerService>(PlannerService);
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var todayCut = ctx.Render<TodayPage>();
+        todayCut.FindAll("input[aria-label='Поиск задач']").Should().BeEmpty();
+
+        var tomorrowCut = ctx.Render<TomorrowPage>();
+        tomorrowCut.FindAll("input[aria-label='Поиск задач']").Should().BeEmpty();
+
+        var allTasksCut = ctx.Render<AllTasksPage>();
+        allTasksCut.FindAll("input[aria-label='Поиск задач']").Should().ContainSingle();
+
+        var notConfiguredCut = ctx.Render<NotConfiguredPage>();
+        notConfiguredCut.FindAll("input[aria-label='Поиск задач']").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task FfTaskCard_RelatedTaskChips_AreInteractiveButtonsAndInvokeNavigation()
+    {
+        await using BunitContext ctx = new();
+
+        var blocker = new TaskItemBuilder().WithId(851).WithTitle("Блокер").Build();
+        var related = new TaskItemBuilder().WithId(852).WithTitle("Связанная").Build();
+        var main = new TaskItemBuilder()
+            .WithId(853)
+            .WithTitle("Основная")
+            .WithInverseRelation(blocker, RelationType.Blocks)
+            .WithRelation(related, RelationType.RelatedTo)
+            .Build();
+
+        TaskItem? navigatedTarget = null;
+        var cut = ctx.Render<FfTaskCard>(p => p
+            .Add(x => x.Task, main)
+            .Add(x => x.OnNavigateToRelatedTask, EventCallback.Factory.Create<TaskItem>(this, t => navigatedTarget = t)));
+
+        cut.Find("article#task-card-853").Should().NotBeNull();
+
+        var relButtons = cut.FindAll("button.ff-rel-chip--interactive");
+        relButtons.Should().HaveCount(2);
+
+        cut.FindAll("button.ff-rel-chip--interactive").First(b => b.TextContent.Contains("Блокер")).Click();
+        navigatedTarget.Should().BeSameAs(blocker);
+
+        cut.FindAll("button.ff-rel-chip--interactive").First(b => b.TextContent.Contains("Связанная")).Click();
+        navigatedTarget.Should().BeSameAs(related);
     }
 }

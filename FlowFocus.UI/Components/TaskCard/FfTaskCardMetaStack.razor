@@ -119,7 +119,7 @@
         var condName = tc.Condition?.Name ?? "Условие";
         var condPrefix = tc.RequireActive ? "" : "НЕ: ";
         var condState = tc.Condition?.IsActive == true ? "вкл." : "выкл.";
-        var condLabel = $"{condPrefix}{condName} · {condState}";
+        var condLabel = $"{condPrefix}{condName}";
         var condTooltip = tc.IsBlocking
             ? $"Блокирует задачу ({condPrefix}{condName}: {condState})"
             : $"Условие выполнено ({condPrefix}{condName}: {condState})";

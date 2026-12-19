@@ -22,6 +22,7 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
     private DateSource _dateSource = DateSource.AutoFlexible;
     private DateTime? _snoozedUntilDate;
     private bool _isSnoozeActive;
+    private DateTime? _irrelevantDate;
     private DateTime? _completedDate;
     private DateTime _createdDate = DateTime.UtcNow;
     private bool _isRecurring;
@@ -145,6 +146,16 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
         return this;
     }
 
+    public TaskItemBuilder WithIrrelevantDate(DateTime? date)
+    {
+        _irrelevantDate = date;
+        if (date.HasValue)
+        {
+            _status = TaskStatus.Irrelevant;
+        }
+        return this;
+    }
+
     public TaskItemBuilder WithCreatedDate(DateTime date)
     {
         _createdDate = date;
@@ -235,6 +246,7 @@ public class TaskItemBuilder : EntityBuilder<TaskItem, TaskItemBuilder>
             DateSource = _dateSource,
             SnoozedUntilDate = _snoozedUntilDate,
             IsSnoozeActive = _isSnoozeActive,
+            IrrelevantDate = _irrelevantDate,
             CompletedDate = _completedDate,
             CreatedDate = _createdDate,
             IsRecurring = _isRecurring,

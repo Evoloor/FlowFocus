@@ -2,17 +2,20 @@
 
 <div class="@(Embedded ? null : "ff-glass-group ff-toolbar")" style="display: flex; flex-direction: column; gap: 10px;">
     <div class="@(Embedded ? "ff-command-deck__bar" : "ff-toolbar__main")" style="justify-content: flex-start;">
-        <div class="ff-toolbar__search" style="flex: 0 1 250px; min-width: 180px;">
-            <span class="ff-toolbar__search-icon">
-                <FfIcon Name="FfIconName.Search" Size="14" />
-            </span>
-            <input class="ff-input ff-input--sm"
-                   type="search"
-                   value="@State.SearchQuery"
-                   placeholder="Поиск задач..."
-                   aria-label="Поиск задач"
-                   @oninput="HandleSearchInputAsync" />
-        </div>
+        @if (ShowSearch)
+        {
+            <div class="ff-toolbar__search" style="flex: 0 1 250px; min-width: 180px;">
+                <span class="ff-toolbar__search-icon">
+                    <FfIcon Name="FfIconName.Search" Size="14" />
+                </span>
+                <input class="ff-input ff-input--sm"
+                       type="search"
+                       value="@State.SearchQuery"
+                       placeholder="Поиск задач..."
+                       aria-label="Поиск задач"
+                       @oninput="HandleSearchInputAsync" />
+            </div>
+        }
 
         @if (ShowSortDropdown)
         {
@@ -116,12 +119,15 @@
                           AriaLabel="Фильтр длительности"
                           FullWidth="true" />
 
-                <label class="ff-switch" style="font-size: var(--ff-text-xs); margin-top: 6px;">
-                    <input type="checkbox"
-                           checked="@State.HideWithDates"
-                           @onchange="HandleHideWithDatesChangedAsync" />
-                    <span>Скрыть с ручной датой</span>
-                </label>
+                <div class="ff-field" style="margin-top: 8px;">
+                    <span class="ff-field__label">Тип даты</span>
+                    <FfSelect TValue="DateTypeFilter"
+                              Options="DateTypeSelectOptions"
+                              Value="@State.DateTypeFilter"
+                              ValueChanged="HandleDateTypeFilterChangedAsync"
+                              AriaLabel="Фильтр по типу даты"
+                              FullWidth="true" />
+                </div>
 
                 <div class="ff-field" style="margin-top: 8px;">
                     <span class="ff-field__label">Отсрочка</span>
@@ -180,6 +186,7 @@
 @code {
     [Parameter, EditorRequired] public TaskListState State { get; set; } = default!;
     [Parameter] public bool Embedded { get; set; }
+    [Parameter] public bool ShowSearch { get; set; } = true;
     [Parameter] public bool ShowFilters { get; set; } = true;
     [Parameter] public bool ShowInactiveToggle { get; set; }
     [Parameter] public bool ShowSortDropdown { get; set; } = true;
@@ -212,6 +219,15 @@
         new(DurationFilter.MultiDay, "Многодневные (> 12 ч)")
     ];
 
+    private static readonly IReadOnlyList<FfSelect<DateTypeFilter>.SelectOption> DateTypeSelectOptions =
+    [
+        new(DateTypeFilter.Flexible, "Свободные"),
+        new(DateTypeFilter.All, "Все"),
+        new(DateTypeFilter.AutoFixedNonRecurring, "Автофикс. (не повтор)"),
+        new(DateTypeFilter.Recurring, "Повтор"),
+        new(DateTypeFilter.Manual, "Ручные")
+    ];
+
     private static readonly IReadOnlyList<FfSelect<SnoozeFilter>.SelectOption> SnoozeSelectOptions =
     [
         new(SnoozeFilter.All, "Все задачи"),
@@ -238,7 +254,7 @@
             if (State.SnoozeFilter != SnoozeFilter.All) count++;
             if (State.SelectedTagIds.Count > 0) count++;
             if (State.SelectedConditionIds.Count > 0) count++;
-            if (State.HideWithDates) count++;
+            if (State.DateTypeFilter != DateTypeFilter.Flexible) count++;
             if (State.SelectedStatuses.Count != 3 ||
                 !State.SelectedStatuses.Contains(TaskStatus.Planned) ||
                 !State.SelectedStatuses.Contains(TaskStatus.Blocked) ||
@@ -297,9 +313,9 @@
         await OnUiChanged.InvokeAsync();
     }
 
-    private async Task HandleHideWithDatesChangedAsync(ChangeEventArgs e)
+    private async Task HandleDateTypeFilterChangedAsync(DateTypeFilter filter)
     {
-        State.SetHideWithDates(e.Value is bool b && b);
+        State.SetDateTypeFilter(filter);
         await OnUiChanged.InvokeAsync();
     }
 

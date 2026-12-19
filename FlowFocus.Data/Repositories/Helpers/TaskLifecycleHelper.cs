@@ -29,10 +29,15 @@ internal static class TaskLifecycleHelper
             ? (explicitCompletedDate?.Date ?? DetermineCompletionDate(task.ScheduledDate))
             : (DateTime?)null;
 
+        var irrelevantDate = targetStatus == TaskStatus.Irrelevant
+            ? TodoDay.Today.ToDateTime()
+            : (DateTime?)null;
+
         updatePartial(task.Id, t =>
         {
             t.Status = targetStatus;
             t.CompletedDate = completedDate;
+            t.IrrelevantDate = irrelevantDate;
             if (targetStatus is TaskStatus.Completed or TaskStatus.Irrelevant)
             {
                 t.IsSnoozeActive = false;

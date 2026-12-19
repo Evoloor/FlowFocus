@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
 using FlowFocus.Core.Models;
@@ -7,10 +11,23 @@ using Microsoft.Extensions.DependencyInjection;
 namespace FlowFocus.Presentation.State;
 
 /// <summary>
+/// Результат сериализации снимка дашборда в JSON.
+/// </summary>
+public sealed record DashboardJsonExport(string FileName, string Json);
+
+/// <summary>
 /// Состояние, загрузка данных и фильтрация аналитического дашборда.
 /// </summary>
 public sealed class DashboardState : IDisposable
 {
+    private static readonly JsonSerializerOptions ExportJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IDashboardAnalyticsService _analyticsService;
     private readonly INotificationService _notificationService;
@@ -182,6 +199,29 @@ public sealed class DashboardState : IDisposable
             Filter = CloneFilter(updatedFilter);
             RecalculateMetrics();
         }
+    }
+
+    public DashboardJsonExport ExportToJson(DateTime? exportedAt = null)
+    {
+        DashboardFilter filterSnapshot;
+        DashboardMetricsDto metricsSnapshot;
+        lock (_loadGate)
+        {
+            filterSnapshot = CloneFilter(Filter);
+            metricsSnapshot = Metrics;
+        }
+
+        var timestamp = exportedAt ?? DateTime.Now;
+        var fileName = $"flowfocus-dashboard-{timestamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}.json";
+        var payload = new
+        {
+            ExportedAt = timestamp,
+            Filters = filterSnapshot,
+            Metrics = metricsSnapshot
+        };
+
+        var json = JsonSerializer.Serialize(payload, ExportJsonOptions);
+        return new DashboardJsonExport(fileName, json);
     }
 
     private static DashboardFilter CloneFilter(DashboardFilter source) => new()

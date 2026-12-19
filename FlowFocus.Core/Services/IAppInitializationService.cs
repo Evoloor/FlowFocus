@@ -1,3 +1,5 @@
+using FlowFocus.Core.Models;
+
 namespace FlowFocus.Core.Services;
 
 /// <summary>
@@ -7,6 +9,9 @@ public interface IAppInitializationService
 {
     bool IsInitialized { get; }
     Task InitializationTask { get; }
+    IReadOnlyList<AppliedPriorityEscalation> StartupEscalations { get; }
     void Start();
     void MarkInitialized();
+    void RecordStartupEscalations(IReadOnlyList<AppliedPriorityEscalation> escalations);
+    IReadOnlyList<AppliedPriorityEscalation> ConsumeStartupEscalations();
 }

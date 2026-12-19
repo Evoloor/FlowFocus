@@ -60,8 +60,12 @@ public sealed class TaskEditorState(
     private List<int>? _removedRelationIdsByRecurring;
     private List<(int? Id, RelationType Type, int TargetTaskId, RelationScope Scope)> _initialRelationSnapshot = [];
     private bool _wasRecurring;
+    private bool _openedFromOverduePanel;
+    private string _initialDirtySignature = string.Empty;
 
-    public void Initialize(TaskItem? existingTask = null, string? initialTitle = null)
+    public bool HasUnsavedChanges => BuildDirtySignature() != _initialDirtySignature;
+
+    public void Initialize(TaskItem? existingTask = null, string? initialTitle = null, bool openedFromOverduePanel = false)
     {
         _settings = settingsRepo.GetUserSettings();
         Priorities = priorityRepo.GetAllOrdered();
@@ -70,6 +74,7 @@ public sealed class TaskEditorState(
         _relationsBackupBeforeRecurring = null;
         _removedRelationIdsByRecurring = null;
         _initialRelationSnapshot = [];
+        _openedFromOverduePanel = openedFromOverduePanel;
 
         if (existingTask != null)
         {
@@ -114,6 +119,7 @@ public sealed class TaskEditorState(
 
         RefreshSuggestedTags();
         RefreshSuggestedConditions();
+        _initialDirtySignature = BuildDirtySignature();
     }
 
     public void SetScheduledDate(DateTime? value)
@@ -249,13 +255,6 @@ public sealed class TaskEditorState(
         var evaluation = TaskSaveAnalyzer.Evaluate(
             Task, _originalTask, ScheduledDate, Priorities, Escalations, Relations, Subtasks, taskRepo);
 
-        if (evaluation.HasRecurringUnapplied && !confirmations.RemoveRecurringUnappliedEscalations)
-        {
-            return new TaskSaveResult(
-                Success: false,
-                ErrorMessage: "Требуется подтверждение удаления неприменённых повышений приоритета");
-        }
-
         if (evaluation.RedundantEscalations.Count > 0 && !confirmations.RemoveRedundantUnappliedEscalations)
         {
             return new TaskSaveResult(
@@ -268,6 +267,13 @@ public sealed class TaskEditorState(
             return new TaskSaveResult(
                 Success: false,
                 ErrorMessage: "Требуется подтверждение завершения задачи датой в прошлом");
+        }
+
+        if (evaluation.BlockersToElevate.Count > 0 && !confirmations.ElevateBlockerPriorities)
+        {
+            return new TaskSaveResult(
+                Success: false,
+                ErrorMessage: "Требуется подтверждение повышения приоритета блокирующих задач");
         }
 
         if (evaluation.ValidationErrors.Count > 0)
@@ -342,11 +348,14 @@ public sealed class TaskEditorState(
                 taskRepo.CompleteTask(Task.Id, ScheduledDate!.Value.Date);
             }
 
-            taskRepo.NormalizeTaskDateSources();
-
             var relationsChanged = hadRemovedRelations
                 || TaskEditorDraftMapper.RelationsChanged(_relationsToRemove, Relations, _initialRelationSnapshot);
             var shouldRecalculate = TaskEditorDraftMapper.ShouldRecalculate(_originalTask, Task);
+
+            if (!_openedFromOverduePanel)
+            {
+                taskRepo.NormalizeTaskDateSources();
+            }
 
             if (Task.Id > 0)
             {
@@ -354,7 +363,7 @@ public sealed class TaskEditorState(
                 if (reloaded != null) Task = reloaded;
             }
 
-            if (_settings?.AutoDistributeEnabled == true && shouldRecalculate)
+            if (!_openedFromOverduePanel && _settings?.AutoDistributeEnabled == true && shouldRecalculate)
             {
                 plannerService.RecalculateAll(_settings);
             }
@@ -380,6 +389,7 @@ public sealed class TaskEditorState(
             _wasRecurring = Task.IsRecurring;
             _relationsToRemove.Clear();
             _initialRelationSnapshot = TaskEditorDraftMapper.BuildRelationSnapshot(Relations);
+            _initialDirtySignature = BuildDirtySignature();
 
             return new TaskSaveResult(
                 Success: true,
@@ -401,5 +411,58 @@ public sealed class TaskEditorState(
         Relations = TaskEditorDraftMapper.MapRelationsToDto(source);
         _initialRelationSnapshot = TaskEditorDraftMapper.BuildRelationSnapshot(Relations);
         Escalations = TaskEditorDraftMapper.MapEscalationsToDto(source);
+    }
+
+    private string BuildDirtySignature()
+    {
+        var tagsPart = string.Join(",", SelectedTags
+            .OrderBy(t => t.Id)
+            .ThenBy(t => t.Name, StringComparer.Ordinal)
+            .Select(t => $"{t.Id}:{t.Name}"));
+
+        var conditionsPart = string.Join(",", SelectedConditions
+            .OrderBy(c => c.Id)
+            .ThenBy(c => c.Name, StringComparer.Ordinal)
+            .Select(c => $"{c.Id}:{c.Name}:{ConditionRequirements.GetValueOrDefault(c.Id, true)}"));
+
+        var subtasksPart = string.Join("|", Subtasks
+            .Select(s => $"{s.Id}:{s.IsDeleted}:{s.Title}:{s.Description}:{s.HideUnderSpoiler}:{s.IsFavorite}:{s.Interest}:{s.Complexity}:{s.EstimatedMinutes}:{s.Status}"));
+
+        var relationsPart = string.Join("|", Relations
+            .Where(r => r.TargetTask != null)
+            .Select(r => $"{r.Id}:{r.Type}:{r.TargetTask!.Id}:{r.Scope}")
+            .OrderBy(x => x, StringComparer.Ordinal));
+
+        var removedRelationsPart = string.Join(",", _relationsToRemove.OrderBy(id => id));
+
+        var escalationsPart = string.Join("|", Escalations
+            .Select(e => $"{e.Id}:{e.TargetPriorityId}:{e.EscalationDate?.Ticks}:{e.IsApplied}:{e.IsRecurring}"));
+
+        return string.Join("\u001f",
+            Task.Title ?? string.Empty,
+            Task.Description ?? string.Empty,
+            Task.IsFavorite,
+            Task.HideUnderSpoiler,
+            ScheduledDate?.Ticks,
+            Task.PriorityId,
+            Task.Interest,
+            Task.Complexity,
+            EstimatedValue,
+            TimeFormat,
+            Task.IsSnoozeActive,
+            Task.SnoozedUntilDate?.Ticks,
+            Task.IsRecurring,
+            Task.RecurrenceType,
+            Task.RecurrenceUnit,
+            Task.RecurrenceInterval,
+            Task.RecurrenceWeekDays,
+            Task.RecurrenceMonth,
+            Task.RecurrenceDay,
+            tagsPart,
+            conditionsPart,
+            subtasksPart,
+            relationsPart,
+            removedRelationsPart,
+            escalationsPart);
     }
 }

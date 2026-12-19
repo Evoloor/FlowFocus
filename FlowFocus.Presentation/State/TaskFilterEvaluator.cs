@@ -16,8 +16,13 @@ public static class TaskFilterEvaluator
         return defaultFilter.Type switch
         {
             TaskListFilterType.Today => tasks.Where(t =>
-                (today.IsSameDay(t.ScheduledDate) || (t.CompletedDate.HasValue && today.IsSameDay(t.CompletedDate))) &&
-                (showInactive || (t.Status != TaskStatus.Completed && t.Status != TaskStatus.Irrelevant))),
+                t.Status == TaskStatus.Completed
+                    ? (showInactive && t.CompletedDate.HasValue && today.IsSameDay(t.CompletedDate))
+                    : t.Status == TaskStatus.Irrelevant
+                        ? (showInactive && (t.IrrelevantDate.HasValue
+                            ? today.IsSameDay(t.IrrelevantDate)
+                            : today.IsSameDay(t.ScheduledDate)))
+                        : today.IsSameDay(t.ScheduledDate)),
 
             TaskListFilterType.Tomorrow => tasks.Where(t =>
                 today.IsTomorrow(t.ScheduledDate) &&
@@ -73,7 +78,7 @@ public static class TaskFilterEvaluator
         IEnumerable<TaskStatus?>? selectedStatuses,
         DurationFilter durationFilter,
         IEnumerable<int?> selectedTagIds,
-        bool hideWithDates,
+        DateTypeFilter dateTypeFilter = DateTypeFilter.All,
         IEnumerable<int?>? selectedConditionIds = null,
         bool onlyFavorites = false,
         SnoozeFilter snoozeFilter = SnoozeFilter.All)
@@ -83,15 +88,21 @@ public static class TaskFilterEvaluator
             tasks = tasks.Where(t => t.Title.Contains(searchQuery, StringComparison.OrdinalIgnoreCase));
         }
 
-        if (dateRange?.Start != null)
+        if (dateRange?.Start != null || dateRange?.End != null)
         {
-            var startDate = dateRange.Start.Value.Date;
-            tasks = tasks.Where(t => t.ScheduledDate.HasValue && t.ScheduledDate.Value.Date >= startDate);
-        }
-        if (dateRange?.End != null)
-        {
-            var endDate = dateRange.End.Value.Date;
-            tasks = tasks.Where(t => t.ScheduledDate.HasValue && t.ScheduledDate.Value.Date <= endDate);
+            var start = dateRange.Start?.Date;
+            var endExclusive = dateRange.End?.Date.AddDays(1);
+
+            static bool IsInRange(DateTime? value, DateTime? rangeStart, DateTime? rangeEndExclusive) =>
+                value.HasValue
+                && (!rangeStart.HasValue || value.Value >= rangeStart.Value)
+                && (!rangeEndExclusive.HasValue || value.Value < rangeEndExclusive.Value);
+
+            tasks = tasks.Where(t =>
+                IsInRange(t.ScheduledDate, start, endExclusive) ||
+                IsInRange(t.CompletedDate, start, endExclusive) ||
+                IsInRange(t.CreatedDate, start, endExclusive) ||
+                IsInRange(t.IrrelevantDate, start, endExclusive));
         }
 
         var statusesList = selectedStatuses?.Where(s => s != null).Cast<TaskStatus>().ToHashSet();
@@ -131,10 +142,14 @@ public static class TaskFilterEvaluator
                 (conditionIds.Count > 0 && t.Conditions.Any(tc => conditionIds.Contains(tc.ConditionId))));
         }
 
-        if (hideWithDates)
+        tasks = dateTypeFilter switch
         {
-            tasks = tasks.Where(t => t.DateSource is DateSource.AutoFlexible);
-        }
+            DateTypeFilter.Flexible => tasks.Where(t => t.DateSource == DateSource.AutoFlexible && !t.IsRecurring),
+            DateTypeFilter.AutoFixedNonRecurring => tasks.Where(t => t.DateSource == DateSource.AutoFixed && !t.IsRecurring),
+            DateTypeFilter.Recurring => tasks.Where(t => t.IsRecurring),
+            DateTypeFilter.Manual => tasks.Where(t => t.DateSource == DateSource.Manual && !t.IsRecurring),
+            _ => tasks
+        };
 
         if (onlyFavorites)
         {

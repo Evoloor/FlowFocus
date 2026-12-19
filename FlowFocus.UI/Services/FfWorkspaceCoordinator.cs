@@ -26,6 +26,7 @@ public sealed class FfWorkspaceCoordinator
     private TaskCompletionSource<bool>? _pendingConfirm;
     private readonly HashSet<int> _pendingHiddenTaskIds = [];
     private readonly HashSet<int> _pendingCompletedTaskIds = [];
+    private TaskItem? _pendingFocusTask;
 
     public event Action? StateChanged;
 
@@ -34,6 +35,7 @@ public sealed class FfWorkspaceCoordinator
     public TaskItem? EditingTask { get; private set; }
     public string? InspectorInitialTitle { get; private set; }
     public Guid InspectorSessionId { get; private set; }
+    public bool EditingFromOverduePanel { get; private set; }
 
     public IReadOnlyList<TaskItem> UnblockedTasks { get; private set; } = [];
     public bool OverdueSnoozed { get; private set; }
@@ -45,16 +47,18 @@ public sealed class FfWorkspaceCoordinator
         ClearConfirmInternal();
         EditingTask = null;
         InspectorInitialTitle = initialTitle;
+        EditingFromOverduePanel = false;
         InspectorSessionId = Guid.NewGuid();
         ActiveOverlay = FfOverlayKind.TaskInspector;
         StateChanged?.Invoke();
     }
 
-    public void OpenEditTask(TaskItem task)
+    public void OpenEditTask(TaskItem task, bool fromOverduePanel = false)
     {
         ClearConfirmInternal();
         EditingTask = task;
         InspectorInitialTitle = null;
+        EditingFromOverduePanel = fromOverduePanel;
         InspectorSessionId = Guid.NewGuid();
         ActiveOverlay = FfOverlayKind.TaskInspector;
         StateChanged?.Invoke();
@@ -118,6 +122,18 @@ public sealed class FfWorkspaceCoordinator
         }
     }
 
+    public void RequestFocusTask(TaskItem task)
+    {
+        _pendingFocusTask = task;
+    }
+
+    public TaskItem? ConsumePendingFocusTask()
+    {
+        var task = _pendingFocusTask;
+        _pendingFocusTask = null;
+        return task;
+    }
+
     public void OpenUnblockedPanel(IReadOnlyList<TaskItem> tasks)
     {
         if (tasks.Count == 0) return;
@@ -140,6 +156,7 @@ public sealed class FfWorkspaceCoordinator
         ActiveOverlay = FfOverlayKind.None;
         EditingTask = null;
         InspectorInitialTitle = null;
+        EditingFromOverduePanel = false;
         StateChanged?.Invoke();
     }
 
