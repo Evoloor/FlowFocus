@@ -192,7 +192,7 @@ public class TaskEditorStateTests : IntegrationTestBase
     }
 
     [Fact]
-    public void AnalyzeBeforeSave_AndSave_RecurringWithUnappliedEscalations_HandlesConfirmAndUnconfirmed()
+    public void AnalyzeBeforeSave_AndSave_RecurringWithUnappliedEscalations_PreservesUnappliedWithoutConfirmation()
     {
         var priorities = PriorityRepo.GetAllOrdered();
         var high = priorities[0];
@@ -217,17 +217,14 @@ public class TaskEditorStateTests : IntegrationTestBase
 
         var analysis = sut.AnalyzeBeforeSave();
 
-        analysis.Confirmations.Should().ContainSingle(c =>
-            c.Kind == TaskSaveConfirmationKind.RemoveRecurringUnappliedEscalations);
+        analysis.IsValid.Should().BeTrue();
+        analysis.Confirmations.Should().BeEmpty();
         sut.Escalations.Should().HaveCount(2);
 
-        var blockedSave = sut.Save(TaskSaveConfirmations.None);
-        blockedSave.Success.Should().BeFalse();
-        TaskRepo.GetAll().Should().NotContain(t => t.Title == "Повторная с эскалациями");
-
-        var confirmedSave = sut.Save(new TaskSaveConfirmations(RemoveRecurringUnappliedEscalations: true));
-        confirmedSave.Success.Should().BeTrue();
-        confirmedSave.SavedTask!.PriorityEscalations.Should().ContainSingle(e => e.IsApplied);
+        var saveResult = sut.Save();
+        saveResult.Success.Should().BeTrue();
+        saveResult.SavedTask!.PriorityEscalations.Should().HaveCount(2);
+        saveResult.SavedTask!.PriorityEscalations.Should().ContainSingle(e => !e.IsApplied && e.TargetPriorityId == high.Id);
     }
 
     [Fact]
@@ -439,11 +436,11 @@ public class TaskEditorStateTests : IntegrationTestBase
             EscalationDate = TodoDay.Today.AddDays(5).ToDateTime()
         });
 
-        // Очищаем название, чтобы валидация упала после подтверждения удаления эскалации
+        // Очищаем название, чтобы валидация упала
         sut.Task.Title = string.Empty;
         sut.SetRecurring(true);
 
-        var result = sut.Save(new TaskSaveConfirmations(RemoveRecurringUnappliedEscalations: true));
+        var result = sut.Save();
 
         result.Success.Should().BeFalse();
         result.ValidationErrors.Should().NotBeNullOrEmpty();
@@ -453,8 +450,9 @@ public class TaskEditorStateTests : IntegrationTestBase
     [Fact]
     public void SetRecurring_ToggledOnThenOff_RestoresRelationsWithoutDeletingOnSave()
     {
-        var blocker = new TaskItemBuilder().WithId(170).WithTitle("Блокер").Build();
-        var task = new TaskItemBuilder().WithId(171).WithTitle("Обычная").Build();
+        var defaultPriority = PriorityRepo.GetAllOrdered()[1];
+        var blocker = new TaskItemBuilder().WithId(170).WithTitle("Блокер").WithPriorityId(defaultPriority.Id).Build();
+        var task = new TaskItemBuilder().WithId(171).WithTitle("Обычная").WithPriorityId(defaultPriority.Id).Build();
         TaskRepo.Add(blocker);
         TaskRepo.Add(task);
 
@@ -721,7 +719,17 @@ public class TaskEditorStateTests : IntegrationTestBase
         sut.Initialize(existingTask: TaskRepo.GetById(blockedTask.Id)!);
         sut.Task.PriorityId = critical.Id;
 
-        var result = sut.Save();
+        var analysis = sut.AnalyzeBeforeSave();
+        analysis.IsValid.Should().BeTrue();
+        analysis.Confirmations.Should().ContainSingle(c =>
+            c.Kind == TaskSaveConfirmationKind.ElevateBlockerPriorities &&
+            c.Message.Contains("Активный блокер") &&
+            c.Message.Contains(critical.Name) &&
+            !c.Message.Contains("Завершённый блокер"));
+
+        sut.Save(TaskSaveConfirmations.None).Success.Should().BeFalse();
+
+        var result = sut.Save(new TaskSaveConfirmations(ElevateBlockerPriorities: true));
 
         result.Success.Should().BeTrue();
         TaskRepo.GetById(blockedTask.Id)!.PriorityId.Should().Be(critical.Id);
@@ -899,7 +907,7 @@ public class TaskEditorStateTests : IntegrationTestBase
         });
         sut.SetRecurring(true);
 
-        var result = sut.Save(new TaskSaveConfirmations(RemoveRecurringUnappliedEscalations: true));
+        var result = sut.Save();
 
         result.Success.Should().BeFalse();
         sut.IsEdit.Should().BeFalse();
@@ -925,5 +933,184 @@ public class TaskEditorStateTests : IntegrationTestBase
 
         TaskRepo.GetAll().Count(t => t.Title is "Первое сохранение" or "Второе сохранение").Should().Be(1);
         TaskRepo.GetById(sut.Task.Id)!.Title.Should().Be("Второе сохранение");
+    }
+
+    [Fact]
+    public void Save_WhenOpenedFromOverduePanel_DoesNotNormalizeOrResetOtherOverdueTasks()
+    {
+        var settings = SettingsRepo.GetUserSettings();
+        settings.AutoDistributeEnabled = true;
+        SettingsRepo.UpdateSettings(settings);
+
+        var priorities = PriorityRepo.GetAllOrdered();
+        var high = priorities[0];
+        var low = priorities[^1];
+        var yesterday = TodoDay.Today.Yesterday.ToDateTime();
+        var tomorrow = TodoDay.Today.Tomorrow.ToDateTime();
+
+        var editedOverdue = new TaskItemBuilder()
+            .WithId(910)
+            .WithTitle("Редактируемая просрочка")
+            .WithScheduledDate(yesterday, DateSource.Manual)
+            .WithPriorityId(low.Id)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var otherOverdue = new TaskItemBuilder()
+            .WithId(911)
+            .WithTitle("Другая просрочка")
+            .WithScheduledDate(yesterday, DateSource.Manual)
+            .WithPriorityId(low.Id)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        var blocker = new TaskItemBuilder()
+            .WithId(912)
+            .WithTitle("Прямой блокер")
+            .WithPriorityId(low.Id)
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+
+        TaskRepo.Add(editedOverdue);
+        TaskRepo.Add(otherOverdue);
+        TaskRepo.Add(blocker);
+        Context.TaskRelations.Add(new TaskRelation
+        {
+            SourceTaskId = blocker.Id,
+            TargetTaskId = editedOverdue.Id,
+            Type = RelationType.Blocks
+        });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var sut = CreateState();
+        sut.Initialize(TaskRepo.GetById(editedOverdue.Id)!, openedFromOverduePanel: true);
+        sut.SetScheduledDate(tomorrow);
+        sut.Task.PriorityId = high.Id;
+
+        var result = sut.Save(new TaskSaveConfirmations(ElevateBlockerPriorities: true));
+
+        result.Success.Should().BeTrue();
+        Context.ChangeTracker.Clear();
+
+        var savedEdited = TaskRepo.GetById(editedOverdue.Id)!;
+        savedEdited.ScheduledDate.Should().Be(tomorrow);
+        savedEdited.PriorityId.Should().Be(high.Id);
+
+        // Прямая зависимость обновлена
+        TaskRepo.GetById(blocker.Id)!.PriorityId.Should().Be(high.Id);
+
+        // Другая просроченная задача не сброшена и не перераспределена
+        var savedOther = TaskRepo.GetById(otherOverdue.Id)!;
+        savedOther.ScheduledDate.Should().Be(yesterday);
+        savedOther.DateSource.Should().Be(DateSource.Manual);
+    }
+
+    [Fact]
+    public void AnalyzeBeforeSave_WeekDaysRecurrenceWithoutSelectedDays_FailsValidation_AndCannotUnselectLastDay()
+    {
+        var sut = CreateState();
+        sut.Initialize(initialTitle: "Повтор по дням");
+        sut.SetRecurring(true);
+        sut.Task.RecurrenceType = RecurrenceType.WeekDays;
+        sut.Task.RecurrenceWeekDays = 0;
+
+        var analysis = sut.AnalyzeBeforeSave();
+        analysis.IsValid.Should().BeFalse();
+        analysis.ValidationErrors.Should().Contain(e => e.Contains("день недели"));
+
+        sut.Save().Success.Should().BeFalse();
+
+        // Выбираем один день и пытаемся снять последний — запрещено
+        RecurrenceEditorModule.ToggleWeekDay(sut.Task, 1, true).Should().BeTrue();
+        RecurrenceEditorModule.IsLastSelectedWeekDay(sut.Task, 1).Should().BeTrue();
+        RecurrenceEditorModule.ToggleWeekDay(sut.Task, 1, false).Should().BeFalse();
+        RecurrenceEditorModule.IsWeekDaySelected(sut.Task, 1).Should().BeTrue();
+
+        // Добавляем второй день — теперь первый можно снять
+        RecurrenceEditorModule.ToggleWeekDay(sut.Task, 2, true).Should().BeTrue();
+        RecurrenceEditorModule.IsLastSelectedWeekDay(sut.Task, 1).Should().BeFalse();
+        RecurrenceEditorModule.ToggleWeekDay(sut.Task, 1, false).Should().BeTrue();
+        sut.AnalyzeBeforeSave().IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnalyzeBeforeSave_BlockerPriorityElevation_ListsTransitiveActiveBlockers_AndSkipsAlreadyHigherOrInactive()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var critical = priorities[0];
+        var medium = priorities[1];
+        var low = priorities[^1];
+
+        var upstreamBlocker = new TaskItemBuilder().WithId(920).WithTitle("Корневой блокер").WithPriorityId(low.Id).WithStatus(TaskStatus.Planned).Build();
+        var directBlocker = new TaskItemBuilder().WithId(921).WithTitle("Прямой блокер").WithPriorityId(medium.Id).WithStatus(TaskStatus.Blocked).Build();
+        var alreadyHighBlocker = new TaskItemBuilder().WithId(922).WithTitle("Уже важный блокер").WithPriorityId(critical.Id).WithStatus(TaskStatus.Planned).Build();
+        var target = new TaskItemBuilder().WithId(923).WithTitle("Целевая").WithPriorityId(low.Id).WithStatus(TaskStatus.Blocked).Build();
+
+        Context.Tasks.AddRange(upstreamBlocker, directBlocker, alreadyHighBlocker, target);
+        Context.TaskRelations.AddRange(
+            new TaskRelation { SourceTaskId = upstreamBlocker.Id, TargetTaskId = directBlocker.Id, Type = RelationType.Blocks },
+            new TaskRelation { SourceTaskId = directBlocker.Id, TargetTaskId = target.Id, Type = RelationType.Blocks },
+            new TaskRelation { SourceTaskId = alreadyHighBlocker.Id, TargetTaskId = target.Id, Type = RelationType.Blocks });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var sut = CreateState();
+        sut.Initialize(TaskRepo.GetById(target.Id)!);
+        sut.Task.PriorityId = critical.Id;
+
+        var analysis = sut.AnalyzeBeforeSave();
+        var conf = analysis.Confirmations.Should().ContainSingle(c => c.Kind == TaskSaveConfirmationKind.ElevateBlockerPriorities).Subject;
+        conf.AffectedBlockerTitles.Should().Contain("Прямой блокер");
+        conf.AffectedBlockerTitles.Should().Contain("Корневой блокер");
+        conf.AffectedBlockerTitles.Should().NotContain("Уже важный блокер");
+        conf.Message.Should().Contain(critical.Name);
+    }
+
+    [Fact]
+    public void RelationValidator_FormatsExactBlockerAndBlockedTitlesAndPriorities()
+    {
+        var priorities = PriorityRepo.GetAllOrdered();
+        var high = priorities[0];
+        var low = priorities[^1];
+
+        var blocker = new TaskItemBuilder().WithId(930).WithTitle("Подготовить отчёт").WithPriorityId(low.Id).WithStatus(TaskStatus.Planned).Build();
+        var blocked = new TaskItemBuilder().WithId(931).WithTitle("Отправить клиенту").WithPriorityId(high.Id).WithStatus(TaskStatus.Blocked).Build();
+
+        var relations = new List<RelationDto>
+        {
+            new() { Type = RelationType.Blocks, TargetTask = blocked }
+        };
+
+        var result = FlowFocus.Presentation.Editor.Validators.RelationValidator.ValidateRelations(relations, blocker, priorities);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Be(
+            $"Приоритет блокирующей задачи «Подготовить отчёт» ({low.Name}) ниже приоритета блокируемой задачи «Отправить клиенту» ({high.Name})");
+
+        // Если приоритет блокера не ниже блокируемой — ошибки нет
+        blocker.PriorityId = high.Id;
+        FlowFocus.Presentation.Editor.Validators.RelationValidator.ValidateRelations(relations, blocker, priorities)
+            .IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void HasUnsavedChanges_TracksModificationsAndResetsOnRevertOrSave()
+    {
+        var existing = new TaskItemBuilder().WithId(940).WithTitle("Исходная").WithDescription("Описание").Build();
+        TaskRepo.Add(existing);
+
+        var sut = CreateState();
+        sut.Initialize(TaskRepo.GetById(existing.Id)!);
+        sut.HasUnsavedChanges.Should().BeFalse();
+
+        sut.Task.Title = "Изменённая";
+        sut.HasUnsavedChanges.Should().BeTrue();
+
+        sut.Task.Title = "Исходная";
+        sut.HasUnsavedChanges.Should().BeFalse();
+
+        sut.Task.Description = "Новое описание";
+        sut.HasUnsavedChanges.Should().BeTrue();
+
+        sut.Save().Success.Should().BeTrue();
+        sut.HasUnsavedChanges.Should().BeFalse();
     }
 }

@@ -24,6 +24,17 @@
                 @foreach (var task in _tasks)
                 {
                     var title = hideTitles && task.HideUnderSpoiler ? PrivacyHelper.MaskText(task.Title) : task.Title;
+                    var orderedSubtasks = (task.Subtasks ?? [])
+                        .OrderBy(s => s.SortOrder)
+                        .ThenBy(s => s.Id)
+                        .ToList();
+                    var totalSubtasks = orderedSubtasks.Count;
+                    var completedSubtasks = orderedSubtasks.Count(s => s.Status == TaskStatus.Completed);
+                    var subtaskProgressPct = totalSubtasks > 0 ? (int)Math.Round(completedSubtasks * 100.0 / totalSubtasks) : 0;
+                    var remainingSubtaskMinutes = orderedSubtasks
+                        .Where(s => s.Status != TaskStatus.Completed && s.EstimatedMinutes.HasValue)
+                        .Sum(s => s.EstimatedMinutes!.Value);
+                    var hasFavoriteOpenSubtask = orderedSubtasks.Any(s => s.IsFavorite && s.Status != TaskStatus.Completed);
                     <div class="ff-glass-card" style="padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;">
                         <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
                             <div style="min-width: 0; flex: 1;">
@@ -47,7 +58,7 @@
                             <FfButton Variant="FfButtonVariant.Primary"
                                       Size="FfButtonSize.Sm"
                                       Icon="FfIconName.Pencil"
-                                      OnClick="() => Coordinator.OpenEditTask(task)">
+                                      OnClick="() => Coordinator.OpenEditTask(task, fromOverduePanel: true)">
                                 Настроить
                             </FfButton>
                             <FfButton Variant="FfButtonVariant.Secondary"
@@ -64,6 +75,20 @@
                                                                              OnMoveToDate="d => MoveTaskToDate(task, d)"
                                                                              OnMarkIrrelevant="() => MarkIrrelevant(task)" />
                         </div>
+
+                        @if (totalSubtasks > 0)
+                        {
+                            <FlowFocus.UI.Components.TaskCard.FfTaskCardSubtasks TaskId="task.Id"
+                                                                                 Subtasks="orderedSubtasks"
+                                                                                 CompletedCount="completedSubtasks"
+                                                                                 TotalCount="totalSubtasks"
+                                                                                 ProgressPct="subtaskProgressPct"
+                                                                                 RemainingMinutes="remainingSubtaskMinutes"
+                                                                                 HasFavoriteOpen="hasFavoriteOpenSubtask"
+                                                                                 HideTaskTitlesDefault="hideTitles"
+                                                                                 SubtasksExpandedDefault="false"
+                                                                                 OnToggleSubtaskComplete="ToggleSubtaskComplete" />
+                        }
                     </div>
                 }
             </div>
@@ -253,6 +278,13 @@
         {
             ToastService.ShowInfo("Задача отмечена как неактуальная");
         }
+        Reload();
+    }
+
+    private void ToggleSubtaskComplete(SubtaskItem subtask)
+    {
+        var completed = subtask.Status != TaskStatus.Completed;
+        TaskActions.ToggleSubtaskStatus(subtask, completed);
         Reload();
     }
 

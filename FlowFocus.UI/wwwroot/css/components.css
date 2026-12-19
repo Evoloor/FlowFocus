@@ -1770,6 +1770,7 @@ html, body, .ff-root, .ff-root * {
   z-index: var(--ff-z-drawer);
   display: flex;
   justify-content: flex-end;
+  animation: ff-drawer-backdrop-in var(--ff-duration-normal) var(--ff-ease-out) both;
 }
 
 .ff-drawer {
@@ -1783,6 +1784,33 @@ html, body, .ff-root, .ff-root * {
   border-inline-start: 1px solid var(--ff-rim-top);
   box-shadow: var(--ff-shadow-elevated);
   outline: none;
+  animation: ff-drawer-slide-in var(--ff-duration-normal) var(--ff-ease-out) both;
+  will-change: transform;
+}
+
+@keyframes ff-drawer-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ff-drawer-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ff-drawer-backdrop,
+  .ff-drawer {
+    animation: none;
+  }
 }
 
 .ff-drawer__header {

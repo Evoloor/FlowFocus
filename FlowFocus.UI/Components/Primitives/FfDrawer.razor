@@ -4,6 +4,8 @@
 {
     <div class="ff-drawer-backdrop"
          role="presentation"
+         @onpointerdown="HandleBackdropPointerDown"
+         @onmousedown="HandleBackdropPointerDown"
          @onclick="HandleBackdropClick"
          @onkeydown="HandleKeyDown">
         <aside class="ff-drawer"
@@ -12,6 +14,8 @@
                aria-modal="true"
                aria-label="@Title"
                tabindex="-1"
+               @onpointerdown:stopPropagation="true"
+               @onmousedown:stopPropagation="true"
                @onclick:stopPropagation="true">
             <header class="ff-drawer__header">
                 <div style="min-width: 0; flex: 1;">
@@ -62,10 +66,29 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? Footer { get; set; }
 
+    private bool _pointerDownOnBackdrop;
+
+    protected override void OnParametersSet()
+    {
+        if (!IsOpen)
+        {
+            _pointerDownOnBackdrop = false;
+        }
+    }
+
     private Task Close() => OnClose.InvokeAsync();
 
-    private Task HandleBackdropClick() =>
-        CloseOnBackdropClick ? Close() : Task.CompletedTask;
+    private void HandleBackdropPointerDown()
+    {
+        _pointerDownOnBackdrop = true;
+    }
+
+    private Task HandleBackdropClick()
+    {
+        var shouldClose = _pointerDownOnBackdrop && CloseOnBackdropClick;
+        _pointerDownOnBackdrop = false;
+        return shouldClose ? Close() : Task.CompletedTask;
+    }
 
     private Task HandleKeyDown(KeyboardEventArgs e) =>
         e.Key == "Escape" ? Close() : Task.CompletedTask;

@@ -10,6 +10,7 @@ using FlowFocus.UI.Components.Editor;
 using FlowFocus.UI.Components.Primitives;
 using FlowFocus.UI.Components.TaskCard;
 using FlowFocus.UI.Components.Tasks;
+using FlowFocus.UI.Components.Workflows;
 using FlowFocus.UI.Layout;
 using FlowFocus.UI.Services;
 using FluentAssertions;
@@ -494,5 +495,224 @@ public class TaskInspectorUiTests : IntegrationTestBase
         var cut = ctx.Render<FfTaskListWorkspace>(p => p.Add(x => x.ShowPagination, true));
         cut.Find("button.ff-dropdown__trigger[aria-label='Задач на странице']").Click();
         cut.FindAll("[data-testid='task-pagination'] .ff-dropdown__menu.ff-dropdown__menu--up").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task OverduePanel_ShowsSubtasksWithPrivacyAndAllowsCompletionToggle()
+    {
+        await using var ctx = CreateContext();
+        var settings = SettingsRepo.GetUserSettings();
+        settings.HideTaskTitlesDefault = true;
+        SettingsRepo.UpdateSettings(settings);
+
+        var yesterday = TodoDay.Today.Yesterday.ToDateTime();
+        var overdue = new TaskItemBuilder()
+            .WithId(601)
+            .WithTitle("Просроченная с подзадачами")
+            .WithScheduledDate(yesterday, DateSource.Manual)
+            .WithStatus(TaskStatus.Planned)
+            .WithSubtask(new SubtaskItem { Id = 6011, Title = "Открытый шаг", Status = TaskStatus.Planned })
+            .WithSubtask(new SubtaskItem { Id = 6012, Title = "Секретный шаг", HideUnderSpoiler = true, Status = TaskStatus.Planned })
+            .Build();
+        TaskRepo.Add(overdue);
+        Context.ChangeTracker.Clear();
+
+        var cut = ctx.Render<FfOverduePanel>();
+
+        cut.Markup.Should().Contain("Подзадачи 0/2");
+        cut.Markup.Should().Contain("Открытый шаг");
+        cut.Markup.Should().NotContain("Секретный шаг");
+
+        // Отмечаем первую подзадачу выполненной прямо из панели просрочки
+        cut.FindAll("button[aria-label='Завершить подзадачу']")[0].Click();
+
+        cut.Markup.Should().Contain("Подзадачи 1/2");
+        TaskRepo.GetById(601)!.Subtasks.Single(s => s.Id == 6011).Status.Should().Be(TaskStatus.Completed);
+    }
+
+    [Fact]
+    public async Task TaskInspector_AndSubtasksEditor_UseSegmentedTimeFormatToggle()
+    {
+        await using var ctx = CreateContext();
+        var coordinator = ctx.Services.GetRequiredService<FfWorkspaceCoordinator>();
+        coordinator.OpenCreateTask("Задача со временем");
+
+        var cut = ctx.Render<FfTaskInspector>();
+
+        var timeGroup = cut.Find("[role='group'][aria-label='Единица времени']");
+        var hourBtn = timeGroup.QuerySelectorAll("button.ff-segmented__btn").First(b => b.TextContent.Trim() == "ч");
+        hourBtn.Click();
+
+        cut.Find("#ff-task-time").Change("2");
+
+        // Добавляем подзадачу и открываем inline-редактор
+        cut.Find("input[aria-label='Название новой подзадачи']").Input("Подшаг");
+        cut.FindAll("button").First(b => b.TextContent.Contains("Добавить") && b.Closest(".ff-editor-section")!.TextContent.Contains("Подзадачи")).Click();
+        cut.Find("button[aria-label='Редактировать подзадачу']").Click();
+
+        var subTimeGroup = cut.Find("[role='group'][aria-label='Единица времени подзадачи']");
+        subTimeGroup.QuerySelectorAll("button.ff-segmented__btn").Select(b => b.TextContent.Trim()).Should().Equal("мин", "ч");
+
+        cut.FindAll("button").First(b => b.TextContent.Contains("Создать задачу")).Click();
+        TaskRepo.GetAll().Single(t => t.Title == "Задача со временем").EstimatedMinutes.Should().Be(120);
+    }
+
+    [Fact]
+    public async Task TaskInspector_AutoAddsPendingSubtaskDraftOnSave()
+    {
+        await using var ctx = CreateContext();
+        var coordinator = ctx.Services.GetRequiredService<FfWorkspaceCoordinator>();
+        coordinator.OpenCreateTask("Задача с автоподзадачей");
+
+        var cut = ctx.Render<FfTaskInspector>();
+
+        // Вводим текст в поле быстрого добавления подзадачи, НЕ нажимая «Добавить» или Enter
+        cut.Find("input[aria-label='Название новой подзадачи']").Input("Незабытый шаг");
+
+        cut.FindAll("button").First(b => b.TextContent.Contains("Создать задачу")).Click();
+
+        var saved = TaskRepo.GetAll().Single(t => t.Title == "Задача с автоподзадачей");
+        saved.Subtasks.Should().ContainSingle(s => s.Title == "Незабытый шаг");
+    }
+
+    [Fact]
+    public async Task TaskInspector_CloseWithUnsavedChanges_AsksConfirmation_AndClosesImmediatelyWhenClean()
+    {
+        await using var ctx = CreateContext();
+        var coordinator = ctx.Services.GetRequiredService<FfWorkspaceCoordinator>();
+        coordinator.OpenCreateTask("Чистая задача");
+
+        var cut = ctx.Render<FfTaskInspector>();
+
+        // Без правок — закрывается сразу
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Отмена").Click();
+        coordinator.ActiveOverlay.Should().Be(FfOverlayKind.None);
+
+        // Открываем снова, вносим правку — при закрытии запрашивает подтверждение
+        coordinator.OpenCreateTask("Редактируемая задача");
+        var dirtyCut = ctx.Render<FfTaskInspector>();
+        dirtyCut.Find("#ff-task-title").Input("Редактируемая задача (правка)");
+
+        dirtyCut.FindAll("button").First(b => b.TextContent.Trim() == "Отмена").Click();
+        coordinator.ActiveOverlay.Should().Be(FfOverlayKind.TaskInspector);
+        var discardConfirm = dirtyCut.Find("[data-testid='inspector-discard-confirm']");
+        discardConfirm.TextContent.Should().Contain("Есть несохранённые изменения. Закрыть без сохранения?");
+
+        // Нажимаем «Остаться» — диалог скрывается, инспектор остаётся открыт
+        discardConfirm.QuerySelectorAll("button").First(b => b.TextContent.Trim() == "Остаться").Click();
+        dirtyCut.FindAll("[data-testid='inspector-discard-confirm']").Should().BeEmpty();
+        coordinator.ActiveOverlay.Should().Be(FfOverlayKind.TaskInspector);
+
+        // Нажимаем крестик -> «Закрыть» -> закрывается
+        dirtyCut.Find("button[aria-label='Закрыть панель']").Click();
+        dirtyCut.FindAll("[data-testid='inspector-discard-confirm'] button")
+            .First(b => b.TextContent.Trim() == "Закрыть")
+            .Click();
+        coordinator.ActiveOverlay.Should().Be(FfOverlayKind.None);
+    }
+
+    [Fact]
+    public async Task EscalationsEditor_HidesYearlyToggleForNonDayOfYear_AndShowsForDayOfYear()
+    {
+        await using var ctx = CreateContext();
+        var priorities = PriorityRepo.GetAllOrdered();
+        var low = priorities[^1];
+        var high = priorities[0];
+
+        var regularTask = new TaskItemBuilder().WithId(610).WithTitle("Обычная").WithPriorityId(low.Id).Build();
+        regularTask.PriorityEscalations.Add(new PriorityEscalation
+        {
+            Id = 6101,
+            TaskId = 610,
+            TargetPriorityId = high.Id,
+            EscalationDate = TodoDay.Today.AddDays(5).ToDateTime(),
+            IsApplied = false
+        });
+        TaskRepo.Add(regularTask);
+
+        var doyTask = new TaskItemBuilder()
+            .WithId(611)
+            .WithTitle("Ежегодная")
+            .WithPriorityId(low.Id)
+            .WithDayOfYearRecurrence(12, 31)
+            .Build();
+        doyTask.PriorityEscalations.Add(new PriorityEscalation
+        {
+            Id = 6111,
+            TaskId = 611,
+            TargetPriorityId = high.Id,
+            EscalationDate = TodoDay.Today.AddDays(5).ToDateTime(),
+            IsApplied = false
+        });
+        TaskRepo.Add(doyTask);
+
+        var coordinator = ctx.Services.GetRequiredService<FfWorkspaceCoordinator>();
+
+        coordinator.OpenEditTask(TaskRepo.GetById(610)!);
+        var regularCut = ctx.Render<FfTaskInspector>();
+        var regularEscSection = regularCut.FindAll(".ff-editor-section").First(s => s.TextContent.Contains("Эскалации приоритета"));
+        regularEscSection.TextContent.Should().NotContain("Ежегодно");
+
+        coordinator.OpenEditTask(TaskRepo.GetById(611)!);
+        var doyCut = ctx.Render<FfTaskInspector>();
+        var doyEscSection = doyCut.FindAll(".ff-editor-section").First(s => s.TextContent.Contains("Эскалации приоритета"));
+        doyEscSection.TextContent.Should().Contain("Ежегодно");
+        doyEscSection.TextContent.Should().NotContain("будут удалены при сохранении");
+    }
+
+    [Fact]
+    public async Task Drawer_ClosesOnBackdropClick_OnlyWhenPointerDownStartedOnBackdrop()
+    {
+        await using var ctx = new BunitContext();
+        var closedCount = 0;
+
+        var cut = ctx.Render<FfDrawer>(p => p
+            .Add(x => x.IsOpen, true)
+            .Add(x => x.Title, "Тестовая панель")
+            .Add(x => x.OnClose, EventCallback.Factory.Create(this, () => closedCount++)));
+
+        // Имитация выделения текста: mousedown начался внутри панели (не на backdrop), а click дошёл до backdrop
+        cut.Find(".ff-drawer-backdrop").Click();
+        closedCount.Should().Be(0);
+
+        // Обычный клик по backdrop: mousedown на backdrop + click на backdrop -> закрывает
+        cut.Find(".ff-drawer-backdrop").MouseDown();
+        cut.Find(".ff-drawer-backdrop").Click();
+        closedCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TaskInspector_ShowsBlockerPriorityElevationConfirmation_AndElevatesOnConfirm()
+    {
+        await using var ctx = CreateContext();
+        var priorities = PriorityRepo.GetAllOrdered();
+        var critical = priorities[0];
+        var low = priorities[^1];
+
+        var blocker = new TaskItemBuilder().WithId(620).WithTitle("Блокер для инспектора").WithPriorityId(low.Id).WithStatus(TaskStatus.Planned).Build();
+        var blocked = new TaskItemBuilder().WithId(621).WithTitle("Заблокированная для инспектора").WithPriorityId(low.Id).WithStatus(TaskStatus.Blocked).Build();
+        Context.Tasks.AddRange(blocker, blocked);
+        Context.TaskRelations.Add(new TaskRelation { SourceTaskId = blocker.Id, TargetTaskId = blocked.Id, Type = RelationType.Blocks });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+
+        var coordinator = ctx.Services.GetRequiredService<FfWorkspaceCoordinator>();
+        coordinator.OpenEditTask(TaskRepo.GetById(blocked.Id)!);
+
+        var cut = ctx.Render<FfTaskInspector>();
+
+        // Повышаем приоритет заблокированной задачи до максимального
+        cut.Find("button.ff-dropdown__trigger[aria-label='Приоритет']").Click();
+        cut.FindAll("button.ff-dropdown__item").First(b => b.TextContent.Trim() == critical.Name).Click();
+
+        // Первый клик «Сохранить изменения» показывает подтверждение с именем блокера и новым приоритетом
+        cut.FindAll("button").First(b => b.TextContent.Contains("Сохранить изменения")).Click();
+        var confirm = cut.Find("[data-testid='inspector-inline-confirm']");
+        confirm.TextContent.Should().Contain("Блокер для инспектора");
+        confirm.TextContent.Should().Contain(critical.Name);
+
+        // Подтверждаем и сохраняем
+        confirm.QuerySelectorAll("button").First(b => b.TextContent.Contains("Подтвердить и сохранить")).Click();
+        TaskRepo.GetById(blocker.Id)!.PriorityId.Should().Be(critical.Id);
     }
 }
