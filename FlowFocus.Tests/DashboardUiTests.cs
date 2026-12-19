@@ -8,6 +8,7 @@ using FlowFocus.Tests.Builders;
 using FlowFocus.UI;
 using FlowFocus.UI.Components.Dashboard;
 using FlowFocus.UI.Pages;
+using FlowFocus.UI.Services;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
@@ -31,6 +32,9 @@ public class DashboardUiTests : IntegrationTestBase
         _ctx.Services.AddSingleton<ITaskRepository>(TaskRepo);
         _ctx.Services.AddSingleton<ITagRepository>(TagRepo);
         _ctx.Services.AddSingleton<IExternalConditionRepository>(ConditionRepo);
+        _ctx.Services.AddSingleton<IPriorityRepository>(PriorityRepo);
+        _ctx.Services.AddSingleton<ISettingsRepository>(SettingsRepo);
+        _ctx.Services.AddSingleton<IPlannerService>(PlannerService);
         _ctx.Services.AddSingleton<IDashboardAnalyticsService>(_analyticsService);
         _ctx.Services.AddSingleton<INotificationService>(NotificationService);
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -250,5 +254,116 @@ public class DashboardUiTests : IntegrationTestBase
         var tooltip = cut.Find(".ff-chart-tooltip");
         tooltip.TextContent.Should().Contain("2 задач / 3 задач");
         tooltip.TextContent.Should().Contain("1 задач / 2 задач");
+    }
+
+    [Fact]
+    public void DeepStatsAndRecordsCard_DisplaysEstimateCoverageAndMaxCreatedRecord()
+    {
+        var metrics = new DashboardMetricsDto
+        {
+            FilteredCount = 4,
+            FilteredAvgTimeMinutes = 45,
+            FilteredMinTimeMinutes = 30,
+            FilteredMaxTimeMinutes = 60,
+            FilteredTimeFilledCount = 3,
+            FilteredTimeFilledPercentage = 75.0,
+            FilteredAvgComplexity = 15.0,
+            FilteredMinComplexity = 10,
+            FilteredMaxComplexity = 20,
+            FilteredComplexityFilledCount = 2,
+            FilteredComplexityFilledPercentage = 50.0,
+            FilteredAvgInterest = 8.0,
+            FilteredMinInterest = 8,
+            FilteredMaxInterest = 8,
+            FilteredInterestFilledCount = 1,
+            FilteredInterestFilledPercentage = 25.0,
+            Records =
+            [
+                new DashboardRecordItem
+                {
+                    Title = "Макс. создано задач за день",
+                    Value = "3 задач",
+                    Date = new DateTime(2026, 8, 5)
+                }
+            ]
+        };
+
+        var cut = _ctx.Render<FfDeepStatsAndRecordsCard>(p => p.Add(x => x.Metrics, metrics));
+
+        cut.Find("[data-testid='time-coverage']").TextContent.Should().Contain("75% (3 из 4)");
+        cut.Find("[data-testid='complexity-coverage']").TextContent.Should().Contain("50% (2 из 4)");
+        cut.Find("[data-testid='interest-coverage']").TextContent.Should().Contain("25% (1 из 4)");
+
+        var maxCreated = cut.Find("[data-testid='record-max-created']");
+        maxCreated.TextContent.Should().Contain("Макс. создано задач за день");
+        maxCreated.TextContent.Should().Contain("3 задач");
+        maxCreated.TextContent.Should().Contain("05.08.2026");
+
+        var emptyCut = _ctx.Render<FfDeepStatsAndRecordsCard>(p => p.Add(x => x.Metrics, new DashboardMetricsDto()));
+        emptyCut.Find("[data-testid='record-max-created']").TextContent.Should().Contain("—");
+        emptyCut.Find("[data-testid='time-coverage']").TextContent.Should().Contain("0% (0 из 0)");
+    }
+
+    [Fact]
+    public void DashboardPage_ExportJsonButton_TriggersJsDownloadAndShowsToast()
+    {
+        var t1 = new TaskItemBuilder().WithId(101).WithTitle("Экспорт").WithStatus(TaskStatus.Planned).Build();
+        TaskRepo.Add(t1);
+
+        var moduleInterop = _ctx.JSInterop.SetupModule("./_content/FlowFocus.UI/js/ff-file.js");
+        moduleInterop.SetupVoid("downloadTextFile", _ => true).SetVoidResult();
+
+        var toastService = _ctx.Services.GetRequiredService<FfToastService>();
+        var cut = RenderDashboard();
+
+        cut.Find("[data-testid='dashboard-export-json'] button").Click();
+
+        moduleInterop.VerifyInvoke("downloadTextFile");
+        toastService.Toasts.Should().ContainSingle(t =>
+            t.Severity == FfToastSeverity.Success &&
+            t.Message.Contains("flowfocus-dashboard-") &&
+            t.Message.Contains(".json"));
+    }
+
+    [Fact]
+    public void SettingsPage_TabsSwitchSections_PreserveUnsavedEdits_AndKeepActionBarVisible()
+    {
+        var cut = _ctx.Render<SettingsPage>();
+
+        var tabs = cut.FindAll("[role='tab']");
+        tabs.Should().HaveCount(4);
+        tabs.Select(t => t.TextContent.Trim()).Should().Equal(
+            "Время и лимиты",
+            "Приватность",
+            "Внешние условия",
+            "Приоритеты");
+
+        // Initial tab is Time & Limits
+        cut.FindAll("[data-testid='settings-panel-time']").Should().HaveCount(1);
+        cut.FindAll("[data-testid='settings-panel-priorities']").Should().BeEmpty();
+        cut.Find("[data-testid='settings-actions-bar']").Should().NotBeNull();
+
+        // Make an unsaved edit on tab 1
+        cut.Find("#ff-set-daystart").Change("7");
+
+        // Switch to Privacy tab
+        cut.Find("[data-testid='settings-tab-privacy']").Click();
+        cut.FindAll("[data-testid='settings-panel-privacy']").Should().HaveCount(1);
+        cut.FindAll("[data-testid='settings-panel-time']").Should().BeEmpty();
+        cut.Find("[data-testid='settings-actions-bar']").Should().NotBeNull();
+
+        // Switch to Conditions tab
+        cut.Find("[data-testid='settings-tab-conditions']").Click();
+        cut.FindAll("[data-testid='settings-panel-conditions']").Should().HaveCount(1);
+        cut.Find("[data-testid='settings-actions-bar']").Should().NotBeNull();
+
+        // Switch to Priorities tab
+        cut.Find("[data-testid='settings-tab-priorities']").Click();
+        cut.FindAll("[data-testid='settings-panel-priorities']").Should().HaveCount(1);
+        cut.Find("[data-testid='settings-actions-bar']").Should().NotBeNull();
+
+        // Switch back to Time & Limits tab -> unsaved edit is preserved
+        cut.Find("[data-testid='settings-tab-time']").Click();
+        cut.Find("#ff-set-daystart").GetAttribute("value").Should().Be("7");
     }
 }

@@ -10,6 +10,22 @@ namespace FlowFocus.Core.Services.Dashboard;
 /// </summary>
 internal static class DashboardRecordsCalculator
 {
+    public static (int? Count, DateTime? Date) CalculateMaxCreatedPerDay(List<TaskItem> tasks)
+    {
+        if (tasks.Count == 0)
+        {
+            return (null, null);
+        }
+
+        var maxCreatedGroup = tasks
+            .GroupBy(t => t.CreatedDate.Date)
+            .OrderByDescending(g => g.Count())
+            .ThenByDescending(g => g.Key)
+            .First();
+
+        return (maxCreatedGroup.Count(), maxCreatedGroup.Key);
+    }
+
     public static List<DashboardRecordItem> CalculateRecords(List<TaskItem> tasks)
     {
         List<DashboardRecordItem> rawRecords = [];
@@ -30,6 +46,16 @@ internal static class DashboardRecordsCalculator
         {
             rawRecords.Add(new() { Title = "Макс. завершённых задач за день", Value = "-", Date = null });
         }
+
+        var (maxCreatedCount, maxCreatedDate) = CalculateMaxCreatedPerDay(tasks);
+        rawRecords.Add(maxCreatedCount.HasValue
+            ? new()
+            {
+                Title = "Макс. создано задач за день",
+                Value = $"{maxCreatedCount.Value} задач",
+                Date = maxCreatedDate
+            }
+            : new() { Title = "Макс. создано задач за день", Value = "—", Date = null });
 
         if (byDate.Count > 0 && byDate.Any(g => g.Sum(t => t.EstimatedMinutes ?? 0) > 0))
         {

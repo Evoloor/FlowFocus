@@ -77,6 +77,12 @@ public class DashboardMetricsDto
     /// <summary>Максимальное время (минуты) с учётом Scope (только non-null)</summary>
     public int? FilteredMaxTimeMinutes { get; set; }
 
+    /// <summary>Количество задач выборки с заполненной оценкой времени</summary>
+    public int FilteredTimeFilledCount { get; set; }
+
+    /// <summary>Доля задач выборки с заполненной оценкой времени (%)</summary>
+    public double FilteredTimeFilledPercentage { get; set; }
+
     /// <summary>Средняя сложность с учётом Scope (только non-null)</summary>
     public double? FilteredAvgComplexity { get; set; }
 
@@ -86,6 +92,12 @@ public class DashboardMetricsDto
     /// <summary>Максимальная сложность с учётом Scope (только non-null)</summary>
     public int? FilteredMaxComplexity { get; set; }
 
+    /// <summary>Количество задач выборки с заполненной сложностью</summary>
+    public int FilteredComplexityFilledCount { get; set; }
+
+    /// <summary>Доля задач выборки с заполненной сложностью (%)</summary>
+    public double FilteredComplexityFilledPercentage { get; set; }
+
     /// <summary>Средняя интересность с учётом Scope (только non-null)</summary>
     public double? FilteredAvgInterest { get; set; }
 
@@ -94,6 +106,12 @@ public class DashboardMetricsDto
 
     /// <summary>Максимальная интересность с учётом Scope (только non-null)</summary>
     public int? FilteredMaxInterest { get; set; }
+
+    /// <summary>Количество задач выборки с заполненной интересностью</summary>
+    public int FilteredInterestFilledCount { get; set; }
+
+    /// <summary>Доля задач выборки с заполненной интересностью (%)</summary>
+    public double FilteredInterestFilledPercentage { get; set; }
 
     /// <summary>Средний приоритет с учётом Scope (только non-null)</summary>
     public string? FilteredAvgPriority { get; set; }
@@ -109,6 +127,12 @@ public class DashboardMetricsDto
     public Dictionary<DayOfWeek, double> WeekdayAverages { get; set; } = [];
 
     // === Records & Analytics ===
+    /// <summary>Максимальное количество созданных задач за один день в выборке</summary>
+    public int? MaxCreatedTasksPerDay { get; set; }
+
+    /// <summary>Дата рекорда по количеству созданных задач за день</summary>
+    public DateTime? MaxCreatedTasksPerDayDate { get; set; }
+
     /// <summary>Список рекордов</summary>
     public List<DashboardRecordItem> Records { get; set; } = [];
 

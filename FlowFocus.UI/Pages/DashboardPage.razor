@@ -1,5 +1,7 @@
 @page "/dashboard"
 @inject IPresentationStateFactory StateFactory
+@inject IJSRuntime JS
+@inject FfToastService ToastService
 @implements IDisposable
 
 <PageTitle>Дашборд — FlowFocus</PageTitle>
@@ -8,6 +10,18 @@
     <div>
         <h1 class="ff-page-header__title">Аналитический дашборд</h1>
         <p class="ff-page-header__subtitle">Динамика потока, параметры, структура задач и рекорды</p>
+    </div>
+
+    <div data-testid="dashboard-export-json">
+        <FfButton Variant="FfButtonVariant.Secondary"
+                  Size="FfButtonSize.Sm"
+                  Icon="FfIconName.Download"
+                  Disabled="@(_state.IsLoading || _isExporting)"
+                  IsLoading="@_isExporting"
+                  AriaLabel="Экспорт JSON"
+                  OnClick="ExportJsonAsync">
+            Экспорт JSON
+        </FfButton>
     </div>
 </header>
 
@@ -165,6 +179,7 @@ else
 
     private DashboardState _state = default!;
     private bool _initialized;
+    private bool _isExporting;
 
     protected override async Task OnInitializedAsync()
     {
@@ -246,6 +261,28 @@ else
             new("Фиксированная авто-дата", dist.GetCount(DateSource.AutoFixed), "#E0A84B"),
             new("Гибкая авто-дата", dist.GetCount(DateSource.AutoFlexible), "#64AC92")
         }.Where(r => r.Value > 0).ToList();
+    }
+
+    private async Task ExportJsonAsync()
+    {
+        if (_state.IsLoading || _isExporting) return;
+
+        _isExporting = true;
+        try
+        {
+            var export = _state.ExportToJson();
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/FlowFocus.UI/js/ff-file.js");
+            await module.InvokeVoidAsync("downloadTextFile", export.FileName, export.Json, "application/json;charset=utf-8");
+            ToastService.ShowSuccess($"Дашборд экспортирован: {export.FileName}");
+        }
+        catch
+        {
+            ToastService.ShowError("Не удалось экспортировать дашборд в JSON");
+        }
+        finally
+        {
+            _isExporting = false;
+        }
     }
 
     public void Dispose()
