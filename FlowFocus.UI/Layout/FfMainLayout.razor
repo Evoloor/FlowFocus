@@ -1,9 +1,13 @@
 @namespace FlowFocus.UI.Layout
 @inherits LayoutComponentBase
+@using FlowFocus.Core.Models
+@using FlowFocus.Core.Services
+@using Microsoft.Extensions.DependencyInjection
 @inject ShellState ShellState
 @inject PlannerActionsUseCase PlannerActions
 @inject FfWorkspaceCoordinator Coordinator
 @inject FfToastService ToastService
+@inject IServiceProvider ServiceProvider
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -227,6 +231,36 @@
         ShellState.NotConfiguredCountChanged += OnShellStateChanged;
         Coordinator.StateChanged += OnShellStateChanged;
         ToastService.MutedChanged += OnShellStateChanged;
+
+        NotifyStartupEscalations();
+    }
+
+    private void NotifyStartupEscalations()
+    {
+        var appInit = ServiceProvider.GetService<IAppInitializationService>();
+        var escalations = appInit?.ConsumeStartupEscalations();
+        if (escalations == null || escalations.Count == 0)
+        {
+            return;
+        }
+
+        var message = FormatStartupEscalationsMessage(escalations);
+        ToastService.ShowInfo(message, durationMs: 6000);
+    }
+
+    private static string FormatStartupEscalationsMessage(IReadOnlyList<AppliedPriorityEscalation> escalations)
+    {
+        if (escalations.Count == 1)
+        {
+            var single = escalations[0];
+            return string.IsNullOrWhiteSpace(single.TargetPriorityName)
+                ? $"Сегодня повышен приоритет задачи «{single.TaskTitle}»"
+                : $"Сегодня повышен приоритет задачи «{single.TaskTitle}» → {single.TargetPriorityName}";
+        }
+
+        var shownTitles = string.Join(", ", escalations.Take(3).Select(e => $"«{e.TaskTitle}»"));
+        var suffix = escalations.Count > 3 ? $" и ещё {escalations.Count - 3}" : string.Empty;
+        return $"Сегодня повышен приоритет у {escalations.Count} задач: {shownTitles}{suffix}";
     }
 
     private void OnShellSettingsChanged()

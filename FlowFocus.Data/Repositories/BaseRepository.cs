@@ -43,7 +43,7 @@ public abstract class BaseRepository<T>(StorageContext context, INotificationSer
 
         entity.LastChangesOn = DateTime.UtcNow;
         GetDbSet().Add(entity);
-        Context.SaveChanges();
+        SaveChangesOrClearTracker();
         NotifyChanged();
     }
 
@@ -73,7 +73,7 @@ public abstract class BaseRepository<T>(StorageContext context, INotificationSer
             Context.Entry(trackedEntity).CurrentValues.SetValues(entity);
             trackedEntity.LastChangesOn = DateTime.UtcNow;
 
-            Context.SaveChanges();
+            SaveChangesOrClearTracker();
             NotifyChanged();
         }
         catch (Exception ex)
@@ -92,8 +92,21 @@ public abstract class BaseRepository<T>(StorageContext context, INotificationSer
 
         if (saveChanges)
         {
-            Context.SaveChanges();
+            SaveChangesOrClearTracker();
             NotifyChanged();
+        }
+    }
+
+    protected void SaveChangesOrClearTracker()
+    {
+        try
+        {
+            Context.SaveChanges();
+        }
+        catch
+        {
+            Context.ChangeTracker.Clear();
+            throw;
         }
     }
 
@@ -104,13 +117,13 @@ public abstract class BaseRepository<T>(StorageContext context, INotificationSer
         var entity = GetTrackedQuery().FirstOrDefault(e => e.Id == id);
         if (entity == null) return;
         GetDbSet().Remove(entity);
-        Context.SaveChanges();
+        SaveChangesOrClearTracker();
         NotifyChanged();
     }
 
     public void SaveChanges()
     {
-        Context.SaveChanges();
+        SaveChangesOrClearTracker();
         NotifyChanged();
     }
 
@@ -118,13 +131,13 @@ public abstract class BaseRepository<T>(StorageContext context, INotificationSer
     {
         if (Context.ChangeTracker.HasChanges())
         {
-            Context.SaveChanges();
+            SaveChangesOrClearTracker();
         }
     }
 
     public void SaveChangesAndNotify()
     {
-        Context.SaveChanges();
+        SaveChangesOrClearTracker();
         NotifyChanged();
     }
 }

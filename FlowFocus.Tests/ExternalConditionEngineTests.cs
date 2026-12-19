@@ -693,4 +693,42 @@ public class ExternalConditionEngineTests : IntegrationTestBase
         savedBlocker.Status.Should().Be(TaskStatus.Blocked);
         savedBlocker.ScheduledDate.Should().BeNull();
     }
+
+    [Fact]
+    public void AddNewAndExistingTags_ToTaskBlockedByCondition_SavesWithoutErrorsAndRemainsBlocked()
+    {
+        // Arrange
+        var condition = ConditionRepo.GetOrCreate("Офис");
+        ConditionRepo.ToggleConditionActive(condition.Id, false);
+        var existingTag = TagRepo.GetOrCreate("Работа");
+
+        var task = new TaskItemBuilder()
+            .WithId(620)
+            .WithTitle("Заблокированная задача с тегами")
+            .WithStatus(TaskStatus.Planned)
+            .Build();
+        task.Conditions.Add(new() { TaskId = task.Id, ConditionId = condition.Id, RequireActive = true });
+        TaskRepo.Add(task);
+        Context.ChangeTracker.Clear();
+
+        TaskRepo.GetById(task.Id)!.Status.Should().Be(TaskStatus.Blocked);
+
+        // Act: добавляем существующий и новый тег к заблокированной задаче
+        var newTag = TagRepo.GetOrCreate("СрочныйТег");
+        var toUpdate = TaskRepo.GetById(task.Id)!;
+        toUpdate.Tags.Add(new() { TaskId = toUpdate.Id, TagId = existingTag.Id });
+        toUpdate.Tags.Add(new() { TaskId = toUpdate.Id, TagId = newTag.Id });
+
+        var act = () => TaskRepo.Update(toUpdate);
+
+        // Assert
+        act.Should().NotThrow();
+        Context.ChangeTracker.Clear();
+
+        var reloaded = TaskRepo.GetById(task.Id)!;
+        reloaded.Status.Should().Be(TaskStatus.Blocked);
+        reloaded.IsBlocked.Should().BeTrue();
+        reloaded.Tags.Select(t => t.TagId).Should().BeEquivalentTo([existingTag.Id, newTag.Id]);
+        reloaded.Conditions.Should().ContainSingle(c => c.ConditionId == condition.Id);
+    }
 }

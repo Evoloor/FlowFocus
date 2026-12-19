@@ -474,4 +474,60 @@ public class TaskRepositoryTests : IntegrationTestBase
 
         TaskRepo.GetById(archived.Id)!.Status.Should().Be(TaskStatus.Blocked);
     }
+
+    [Fact]
+    public void Add_WhenSaveChangesFails_ClearsChangeTrackerSoSubsequentAddSucceeds()
+    {
+        var invalidTask = new TaskItemBuilder()
+            .WithId(930)
+            .WithTitle("Невалидный приоритет")
+            .WithPriorityId(999999)
+            .Build();
+
+        var failedAdd = () => TaskRepo.Add(invalidTask);
+        failedAdd.Should().Throw<Exception>();
+
+        Context.ChangeTracker.Entries().Should().BeEmpty();
+
+        var validTask = new TaskItemBuilder()
+            .WithId(931)
+            .WithTitle("Корректная задача после ошибки")
+            .Build();
+
+        var subsequentAdd = () => TaskRepo.Add(validTask);
+        subsequentAdd.Should().NotThrow();
+
+        var saved = TaskRepo.GetById(validTask.Id);
+        saved.Should().NotBeNull();
+        saved!.Title.Should().Be("Корректная задача после ошибки");
+    }
+
+    [Fact]
+    public void Update_WhenSaveChangesFails_ClearsChangeTrackerSoSubsequentAddSucceeds()
+    {
+        var existing = new TaskItemBuilder()
+            .WithId(932)
+            .WithTitle("Существующая задача")
+            .Build();
+        TaskRepo.Add(existing);
+
+        var invalidUpdate = new TaskItem(TaskRepo.GetById(existing.Id)!)
+        {
+            PriorityId = 999999
+        };
+
+        var failedUpdate = () => TaskRepo.Update(invalidUpdate);
+        failedUpdate.Should().Throw<Exception>();
+
+        Context.ChangeTracker.Entries().Should().BeEmpty();
+
+        var validTask = new TaskItemBuilder()
+            .WithId(933)
+            .WithTitle("Новая задача после неудачного обновления")
+            .Build();
+
+        var subsequentAdd = () => TaskRepo.Add(validTask);
+        subsequentAdd.Should().NotThrow();
+        TaskRepo.GetById(validTask.Id).Should().NotBeNull();
+    }
 }

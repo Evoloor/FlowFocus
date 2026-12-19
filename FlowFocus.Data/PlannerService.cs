@@ -18,7 +18,7 @@ public class PlannerService(
     private readonly PriorityEscalationPlanner _priorityPlanner = new(taskRepository);
     private readonly TaskDistributionPlanner _distributionPlanner = new(taskRepository, dayPlanRepository);
 
-    public void ActualizePriorities() => _priorityPlanner.ActualizePriorities();
+    public IReadOnlyList<AppliedPriorityEscalation> ActualizePriorities() => _priorityPlanner.ActualizePriorities();
 
     public void NormalizeBlockerPriorities() => _priorityPlanner.NormalizeBlockerPriorities();
 
