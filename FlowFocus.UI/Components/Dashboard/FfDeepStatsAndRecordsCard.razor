@@ -15,7 +15,7 @@
                 <span class="ff-stat-tile__value">@DurationFormatHelper.FormatMinutes(Metrics.FilteredTotalTimeMinutes)</span>
             </div>
 
-            <div class="ff-stat-tile" title="@(Metrics.FilteredAvgTimeMinutes.HasValue ? $"{Math.Round(Metrics.FilteredAvgTimeMinutes.Value)} мин" : null)">
+            <div class="ff-stat-tile" data-testid="deep-stat-time" title="@(Metrics.FilteredAvgTimeMinutes.HasValue ? $"{Math.Round(Metrics.FilteredAvgTimeMinutes.Value)} мин" : null)">
                 <span class="ff-stat-tile__label">Время (сред. / мин–макс)</span>
                 <span class="ff-stat-tile__value">
                     @(Metrics.FilteredAvgTimeMinutes.HasValue ? DurationFormatHelper.FormatMinutes(Metrics.FilteredAvgTimeMinutes.Value) : "—")
@@ -26,9 +26,12 @@
                         @DurationFormatHelper.FormatMinutes(Metrics.FilteredMinTimeMinutes.Value) – @DurationFormatHelper.FormatMinutes(Metrics.FilteredMaxTimeMinutes.Value)
                     </span>
                 }
+                <span class="ff-stat-tile__label ff-tabular" data-testid="time-coverage">
+                    Заполнено: @FormatCoverage(Metrics.FilteredTimeFilledCount, Metrics.FilteredCount, Metrics.FilteredTimeFilledPercentage)
+                </span>
             </div>
 
-            <div class="ff-stat-tile">
+            <div class="ff-stat-tile" data-testid="deep-stat-complexity">
                 <span class="ff-stat-tile__label">Сложность (сред. / мин–макс)</span>
                 <span class="ff-stat-tile__value">
                     @(Metrics.FilteredAvgComplexity.HasValue ? Metrics.FilteredAvgComplexity.Value.ToString("F1", CultureInfo.InvariantCulture) : "—")
@@ -37,9 +40,12 @@
                 {
                     <span class="ff-stat-tile__label">@Metrics.FilteredMinComplexity – @Metrics.FilteredMaxComplexity</span>
                 }
+                <span class="ff-stat-tile__label ff-tabular" data-testid="complexity-coverage">
+                    Заполнено: @FormatCoverage(Metrics.FilteredComplexityFilledCount, Metrics.FilteredCount, Metrics.FilteredComplexityFilledPercentage)
+                </span>
             </div>
 
-            <div class="ff-stat-tile">
+            <div class="ff-stat-tile" data-testid="deep-stat-interest">
                 <span class="ff-stat-tile__label">Интерес (сред. / мин–макс)</span>
                 <span class="ff-stat-tile__value">
                     @(Metrics.FilteredAvgInterest.HasValue ? Metrics.FilteredAvgInterest.Value.ToString("F1", CultureInfo.InvariantCulture) : "—")
@@ -48,6 +54,9 @@
                 {
                     <span class="ff-stat-tile__label">@Metrics.FilteredMinInterest – @Metrics.FilteredMaxInterest</span>
                 }
+                <span class="ff-stat-tile__label ff-tabular" data-testid="interest-coverage">
+                    Заполнено: @FormatCoverage(Metrics.FilteredInterestFilledCount, Metrics.FilteredCount, Metrics.FilteredInterestFilledPercentage)
+                </span>
             </div>
 
             <div class="ff-stat-tile">
@@ -76,14 +85,21 @@
 
         @if (orderedRecords.Count == 0)
         {
-            <FfEmptyState Icon="FfIconName.Flame" Title="Рекорды ещё не зафиксированы" />
+            <div class="ff-records-list">
+                <div class="ff-record-item" data-testid="record-max-created">
+                    <div style="min-width: 0;">
+                        <div style="font-weight: 600;">Макс. создано задач за день</div>
+                    </div>
+                    <span class="ff-badge ff-tabular">—</span>
+                </div>
+            </div>
         }
         else
         {
             <div class="ff-records-list">
                 @foreach (var rec in orderedRecords)
                 {
-                    <div class="ff-record-item">
+                    <div class="ff-record-item" data-testid="@(rec.Title == "Макс. создано задач за день" ? "record-max-created" : null)">
                         <div style="min-width: 0;">
                             <div style="font-weight: 600;">@rec.Title</div>
                             @if (rec.Date.HasValue)
@@ -103,4 +119,9 @@
 
 @code {
     [Parameter] public DashboardMetricsDto Metrics { get; set; } = new();
+
+    private static string FormatCoverage(int filled, int total, double percentage) =>
+        total > 0
+            ? $"{percentage.ToString("0.#", CultureInfo.InvariantCulture)}% ({filled} из {total})"
+            : "0% (0 из 0)";
 }

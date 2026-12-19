@@ -2212,6 +2212,49 @@ html, body, .ff-root, .ff-root * {
   padding-bottom: 76px;
 }
 
+.ff-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--ff-radius-lg);
+  background-color: var(--ff-glass-input-bg);
+  border: 1px solid var(--ff-rim-side);
+}
+
+.ff-tabs__tab {
+  border: 0;
+  background: transparent;
+  color: var(--ff-text-secondary);
+  font-family: inherit;
+  font-size: var(--ff-text-sm);
+  font-weight: 500;
+  padding: 8px 14px;
+  border-radius: calc(var(--ff-radius-lg) - 4px);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background-color var(--ff-duration-fast) var(--ff-ease-out), color var(--ff-duration-fast) var(--ff-ease-out);
+}
+
+.ff-tabs__tab:hover {
+  color: var(--ff-text-primary);
+  background-color: var(--ff-glass-subtask-bg);
+}
+
+.ff-tabs__tab.is-active {
+  background-color: var(--ff-accent-subtle);
+  color: var(--ff-accent);
+  font-weight: 600;
+}
+
+.ff-tabs__tab:focus-visible {
+  outline: 2px solid var(--ff-accent);
+  outline-offset: 1px;
+}
+
 .ff-sticky-save {
   position: sticky;
   bottom: 16px;
