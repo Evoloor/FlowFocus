@@ -37,7 +37,7 @@ public class DashboardAnalyticsServiceTests
     }
 
     [Fact]
-    public void GetTasksForDateRange_RecentModeWithTasksDominating_ReturnsLimitedTasks()
+    public void GetTasksForDateRange_RecentMode_DoesNotBackfillOlderCompletedTasks()
     {
         DateTime now = new(2026, 8, 12);
         List<TaskItem> tasks = [];
@@ -68,11 +68,12 @@ public class DashboardAnalyticsServiceTests
 
         var result = _service.GetTasksForDateRange(tasks, DateRangeMode.Recent, now);
 
-        result.Should().HaveCount(100);
+        result.Should().HaveCount(20);
+        result.Should().OnlyContain(t => t.CompletedDate >= now.AddDays(-14));
     }
 
     [Fact]
-    public void GetTasksForDateRange_RepresentativeMode_ReturnsRepresentativeSample()
+    public void GetTasksForDateRange_RepresentativeMode_ReturnsOnlyTasksWithin90Days()
     {
         DateTime now = new(2026, 8, 12);
         List<TaskItem> tasks = [];
@@ -91,7 +92,8 @@ public class DashboardAnalyticsServiceTests
 
         var result = _service.GetTasksForDateRange(tasks, DateRangeMode.Representative, now);
 
-        result.Should().HaveCount(300);
+        result.Should().HaveCount(91);
+        result.Should().OnlyContain(t => t.CompletedDate >= now.AddDays(-90));
     }
 
     [Fact]
@@ -1891,12 +1893,11 @@ public class DashboardProgressTimelineTests
     }
 
     [Fact]
-    public void PrepareDataSlices_RecentCompleted_BackfillsTo100ByCompletedDateAndExcludesOlderMigratedTask()
+    public void PrepareDataSlices_RecentCompleted_IncludesOnlyLast14DaysAndExcludesOlderMigratedTask()
     {
         DateTime now = new(2026, 8, 12);
         List<TaskItem> tasks = [];
 
-        // Many recent active tasks should not prevent Completed scope from backfilling to 100 completed tasks
         for (var i = 0; i < 120; i++)
         {
             tasks.Add(new()
@@ -1941,10 +1942,10 @@ public class DashboardProgressTimelineTests
             new() { DateRange = DateRangeMode.Recent, Scope = EntityScopeType.Completed },
             now);
 
-        slices.FullyFiltered.Should().HaveCount(100);
+        slices.FullyFiltered.Should().HaveCount(14);
         slices.FullyFiltered.Should().NotContain(t => t.Id == oldTouched.Id);
         slices.FullyFiltered.First().CompletedDate.Should().Be(now.AddDays(-1));
-        slices.FullyFiltered.Last().CompletedDate.Should().Be(now.AddDays(-100));
+        slices.FullyFiltered.Last().CompletedDate.Should().Be(now.AddDays(-14));
     }
 
     [Fact]

@@ -30,23 +30,9 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
 
         var currentDate = ResolveCurrentDate(now);
         var daysWindow = mode == DateRangeMode.Recent ? 14 : 90;
-        var minTargetCount = mode == DateRangeMode.Recent ? 100 : 300;
         var thresholdDate = currentDate.AddDays(-daysWindow);
 
-        var windowTasks = tasksList.Where(t => IsInDateWindow(t, thresholdDate)).ToList();
-
-        if (windowTasks.Count < minTargetCount)
-        {
-            var completedTasks = tasksList
-                .Where(t => t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
-                .OrderByDescending(t => t.CompletedDate!.Value)
-                .Take(minTargetCount)
-                .ToList();
-
-            return [.. windowTasks.UnionBy(completedTasks, t => t.Id)];
-        }
-
-        return windowTasks;
+        return [.. tasksList.Where(t => IsInDateWindow(t, thresholdDate))];
     }
 
     private static bool IsInDateWindow(TaskItem task, DateTime thresholdDate)
