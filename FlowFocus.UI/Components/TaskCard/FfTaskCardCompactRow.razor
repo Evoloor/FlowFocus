@@ -141,10 +141,14 @@
                              RecurrenceText="@ViewState.RecurrenceText"
                              Compact="true" />
 
-        @if (Task.TotalEstimatedMinutes > 0)
+        @if (ViewState.DurationInfo.Kind != TaskDurationDisplayKind.None)
         {
-            <span class="ff-row-duration" title="Суммарное время: @Task.TotalEstimatedMinutes мин">
-                @DurationFormatHelper.FormatMinutes(Task.TotalEstimatedMinutes)
+            <span class="ff-row-duration" title="@ViewState.DurationInfo.Tooltip">
+                @if (ViewState.DurationInfo.IsSubtaskMode)
+                {
+                    <FfIcon Name="FfIconName.ListChecks" Size="12" />
+                }
+                <span>@ViewState.DurationInfo.Text</span>
             </span>
         }
     </div>

@@ -41,4 +41,7 @@ public class UserSettings : IAuditEntity
 
     /// <summary>ID приоритета по умолчанию</summary>
     public int? DefaultPriorityId { get; set; }
+
+    /// <summary>Не показывать предупреждение при завершении задачи с открытыми подзадачами</summary>
+    public bool SuppressCompleteWithOpenSubtasksWarning { get; set; }
 }

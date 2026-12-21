@@ -1,0 +1,87 @@
+@namespace FlowFocus.UI.Components.Workflows
+
+@if (Task is not null)
+{
+    var openSubtasks = Task.Subtasks
+        .Where(s => s.Status != TaskStatus.Completed && s.Status != TaskStatus.Irrelevant)
+        .OrderBy(s => s.SortOrder)
+        .ToList();
+    var isSubtaskTimeMode = Task.UsesSubtaskTimeMode;
+
+    <div class="ff-dialog-backdrop"
+         role="presentation"
+         @onclick="() => OnCancel.InvokeAsync()">
+        <div class="ff-dialog"
+             style="width: min(500px, 100%);"
+             role="alertdialog"
+             aria-modal="true"
+             aria-label="Завершение задачи с открытыми подзадачами"
+             @onclick:stopPropagation="true">
+            <div style="display: flex; align-items: flex-start; gap: 12px;">
+                <span style="color: var(--ff-status-overdue); margin-top: 2px;">
+                    <FfIcon Name="FfIconName.AlertTriangle" Size="20" />
+                </span>
+                <div style="min-width: 0; flex: 1;">
+                    <h2 class="ff-dialog__title">Невыполненные подзадачи станут неактуальными</h2>
+                    <p style="margin: 6px 0 0; font-size: var(--ff-text-sm); color: var(--ff-text-secondary);">
+                        При завершении «@Task.Title» следующие подзадачи будут переведены в статус «Неактуальна»:
+                        @if (isSubtaskTimeMode)
+                        {
+                            <span> Их время не пойдёт в статистику выполненного — учтутся только уже выполненные подзадачи.</span>
+                        }
+                    </p>
+                </div>
+            </div>
+
+            <ul class="ff-inline-confirm__list" style="margin: 0; max-height: 180px; overflow-y: auto;">
+                @foreach (var sub in openSubtasks)
+                {
+                    <li>
+                        <strong>@sub.Title</strong>
+                        @if (sub.EstimatedMinutes is > 0)
+                        {
+                            <span style="color: var(--ff-text-muted);"> — @DurationFormatHelper.FormatMinutes(sub.EstimatedMinutes.Value)</span>
+                        }
+                    </li>
+                }
+            </ul>
+
+            <label class="ff-switch" style="font-size: var(--ff-text-xs);">
+                <input type="checkbox"
+                       checked="@_dontShowAgain"
+                       @onchange="e => _dontShowAgain = e.Value is bool b && b" />
+                <span>Не показывать это предупреждение снова</span>
+            </label>
+
+            <div class="ff-dialog__actions" style="flex-wrap: wrap;">
+                <FfButton Variant="FfButtonVariant.Ghost" OnClick="Cancel">
+                    Отмена
+                </FfButton>
+                <FfButton Variant="FfButtonVariant.Primary" OnClick="Confirm">
+                    Завершить задачу
+                </FfButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public TaskItem? Task { get; set; }
+    [Parameter] public EventCallback<bool> OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private bool _dontShowAgain;
+    private int? _lastTaskId;
+
+    protected override void OnParametersSet()
+    {
+        if (Task?.Id != _lastTaskId)
+        {
+            _lastTaskId = Task?.Id;
+            _dontShowAgain = false;
+        }
+    }
+
+    private Task Confirm() => OnConfirm.InvokeAsync(_dontShowAgain);
+    private Task Cancel() => OnCancel.InvokeAsync();
+}

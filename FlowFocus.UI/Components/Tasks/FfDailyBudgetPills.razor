@@ -1,10 +1,20 @@
 @namespace FlowFocus.UI.Components.Tasks
 
 @{
-    List<TaskItem> active = [.. VisibleTasks.Where(t => t.Status != TaskStatus.Irrelevant)];
-    var count = active.Count;
-    var totalMinutes = active.Sum(t => t.TotalEstimatedMinutes);
-    var totalComplexity = active.Sum(t => t.TotalComplexity);
+    int count;
+    int totalMinutes;
+    int totalComplexity;
+    if (BudgetDay.HasValue)
+    {
+        (count, totalMinutes, totalComplexity) = DailyLimitHelper.CalculateDayUsage(VisibleTasks, BudgetDay.Value);
+    }
+    else
+    {
+        List<TaskItem> active = [.. VisibleTasks.Where(t => t.Status != TaskStatus.Irrelevant)];
+        count = active.Count;
+        totalMinutes = active.Sum(t => t.TotalEstimatedMinutes);
+        totalComplexity = active.Sum(t => t.TotalComplexity);
+    }
 
     var countLimit = Settings?.DailyTaskLimit;
     var timeLimit = Settings?.DailyTimeLimit;
@@ -29,4 +39,5 @@
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<TaskItem> VisibleTasks { get; set; } = [];
     [Parameter] public UserSettings? Settings { get; set; }
+    [Parameter] public TodoDay? BudgetDay { get; set; }
 }

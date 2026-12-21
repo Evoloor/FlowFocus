@@ -41,7 +41,7 @@ public class SubtasksEngineTests : IntegrationTestBase
 
         // Assert
         savedParent.Should().NotBeNull();
-        savedParent!.TotalEstimatedMinutes.Should().Be(90);
+        savedParent!.TotalEstimatedMinutes.Should().Be(60, "при наличии времени у подзадач собственное время родителя игнорируется");
         savedParent.TotalComplexity.Should().Be(30);
     }
 
@@ -185,9 +185,12 @@ public class SubtasksEngineTests : IntegrationTestBase
         retrievedParent.Should().NotBeNull();
         retrievedParent!.Status.Should().Be(TaskStatus.Completed);
 
-        // Assert - subtasks retain their original statuses
+        // Assert - open subtasks become auto-irrelevant, completed subtasks remain completed
         retrievedParent.Subtasks.Should().HaveCount(2);
-        retrievedParent.Subtasks.First(s => s.Id == 601).Status.Should().Be(TaskStatus.Planned);
+        var plannedAfter = retrievedParent.Subtasks.First(s => s.Id == 601);
+        plannedAfter.Status.Should().Be(TaskStatus.Irrelevant);
+        plannedAfter.IsAutoIrrelevant.Should().BeTrue();
+        retrievedParent.Subtasks.First(s => s.Id == 603).Status.Should().Be(TaskStatus.Completed);
     }
 
     /// <summary>

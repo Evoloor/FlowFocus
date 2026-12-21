@@ -78,10 +78,31 @@ internal static class TaskPageQueryBuilder
 
         q = query.DurationFilter switch
         {
-            DurationFilter.Short => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes <= AppConfig.ShortTaskThreshold),
-            DurationFilter.Medium => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes > AppConfig.ShortTaskThreshold && t.EstimatedMinutes <= AppConfig.MediumTaskThreshold),
-            DurationFilter.Long => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes > AppConfig.MediumTaskThreshold && t.EstimatedMinutes <= AppConfig.LongTaskThreshold),
-            DurationFilter.MultiDay => q.Where(t => t.EstimatedMinutes != null && t.EstimatedMinutes > AppConfig.LongTaskThreshold),
+            DurationFilter.Short => q.Where(t =>
+                (t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                    ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                    : (t.EstimatedMinutes ?? -1)) >= 0
+                && (t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                    ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                    : (t.EstimatedMinutes ?? -1)) <= AppConfig.ShortTaskThreshold),
+            DurationFilter.Medium => q.Where(t =>
+                (t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                    ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                    : (t.EstimatedMinutes ?? -1)) > AppConfig.ShortTaskThreshold
+                && (t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                    ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                    : (t.EstimatedMinutes ?? -1)) <= AppConfig.MediumTaskThreshold),
+            DurationFilter.Long => q.Where(t =>
+                (t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                    ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                    : (t.EstimatedMinutes ?? -1)) > AppConfig.MediumTaskThreshold
+                && (t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                    ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                    : (t.EstimatedMinutes ?? -1)) <= AppConfig.LongTaskThreshold),
+            DurationFilter.MultiDay => q.Where(t =>
+                (t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                    ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                    : (t.EstimatedMinutes ?? -1)) > AppConfig.LongTaskThreshold),
             _ => q
         };
 
@@ -140,7 +161,10 @@ internal static class TaskPageQueryBuilder
                 .OrderBy(t => t.Status == TaskStatus.Planned ? 0 : 1)
                 .ThenBy(t => t.Priority != null ? t.Priority.Order : 99)
                 .ThenByDescending(t => t.Interest ?? 0)
-                .ThenBy(t => t.EstimatedMinutes ?? 9999)
+                .ThenBy(t =>
+                    t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                        ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                        : (t.EstimatedMinutes ?? 9999))
                 .ThenBy(t => t.Id),
 
             SortType.DateAsc => query.OrderBy(t => t.ScheduledDate ?? DateTime.MaxValue).ThenBy(t => t.Id),
@@ -155,8 +179,14 @@ internal static class TaskPageQueryBuilder
             SortType.InterestAsc => query.OrderBy(t => t.Interest ?? 0).ThenBy(t => t.Id),
             SortType.InterestDesc => query.OrderByDescending(t => t.Interest ?? 0).ThenBy(t => t.Id),
 
-            SortType.DurationAsc => query.OrderBy(t => t.EstimatedMinutes ?? 0).ThenBy(t => t.Id),
-            SortType.DurationDesc => query.OrderByDescending(t => t.EstimatedMinutes ?? 0).ThenBy(t => t.Id),
+            SortType.DurationAsc => query.OrderBy(t =>
+                t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                    ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                    : (t.EstimatedMinutes ?? 0)).ThenBy(t => t.Id),
+            SortType.DurationDesc => query.OrderByDescending(t =>
+                t.Subtasks.Any(s => s.EstimatedMinutes > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant))
+                    ? t.Subtasks.Where(s => s.Status != TaskStatus.Irrelevant).Sum(s => s.EstimatedMinutes ?? 0)
+                    : (t.EstimatedMinutes ?? 0)).ThenBy(t => t.Id),
 
             _ => query.OrderBy(t => t.Id)
         };

@@ -57,15 +57,23 @@ internal static class DashboardRecordsCalculator
             }
             : new() { Title = "Макс. создано задач за день", Value = "—", Date = null });
 
-        if (byDate.Count > 0 && byDate.Any(g => g.Sum(t => t.EstimatedMinutes ?? 0) > 0))
+        Dictionary<DateTime, int> minutesByDate = [];
+        foreach (var task in tasks)
         {
-            var maxTimeGroup = byDate.OrderByDescending(g => g.Sum(t => t.EstimatedMinutes ?? 0)).First();
-            var totalMins = maxTimeGroup.Sum(t => t.EstimatedMinutes ?? 0);
+            foreach (var (date, minutes) in DashboardAnalyticsService.GetCompletedTimeEntries(task))
+            {
+                minutesByDate[date] = minutesByDate.GetValueOrDefault(date) + minutes;
+            }
+        }
+
+        if (minutesByDate.Count > 0)
+        {
+            var maxTimeEntry = minutesByDate.OrderByDescending(kv => kv.Value).First();
             rawRecords.Add(new()
             {
                 Title = "Макс. сумма времени за день",
-                Value = DurationFormatHelper.FormatMinutes(totalMins),
-                Date = maxTimeGroup.Key
+                Value = DurationFormatHelper.FormatMinutes(maxTimeEntry.Value),
+                Date = maxTimeEntry.Key
             });
         }
         else
@@ -119,12 +127,15 @@ internal static class DashboardRecordsCalculator
             }
             : new() { Title = "Макс. сложность выполненной задачи", Value = "-", Date = null });
 
-        var maxDurTask = completed.Where(t => t.EstimatedMinutes.HasValue).OrderByDescending(t => t.EstimatedMinutes!.Value).FirstOrDefault();
+        var maxDurTask = completed
+            .Where(t => t.EffectiveEstimatedMinutes > 0)
+            .OrderByDescending(t => t.EffectiveEstimatedMinutes)
+            .FirstOrDefault();
         rawRecords.Add(maxDurTask != null
             ? new()
             {
                 Title = "Макс. продолжительность задачи",
-                Value = $"{DurationFormatHelper.FormatMinutes(maxDurTask.EstimatedMinutes!.Value)} ({maxDurTask.Title})",
+                Value = $"{DurationFormatHelper.FormatMinutes(maxDurTask.EffectiveEstimatedMinutes)} ({maxDurTask.Title})",
                 Date = maxDurTask.CompletedDate?.Date
             }
             : new() { Title = "Макс. продолжительность задачи", Value = "-", Date = null });

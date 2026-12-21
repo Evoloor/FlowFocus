@@ -41,11 +41,52 @@ internal static class ProgressTimelineCalculator
         foreach (var t in scopedTasks)
         {
             var weight = DashboardAnalyticsService.GetTaskWeight(t, mode);
+            var createdDate = t.CreatedDate.Date;
+
+            if (mode == DashboardAggregationMode.TimeMinutes && t.UsesSubtaskTimeMode)
+            {
+                var completedEntries = DashboardAnalyticsService.GetCompletedTimeEntries(t).ToList();
+                var createdDict = t.IsRecurring ? createdRecurringFlowByDate : createdOneOffFlowByDate;
+                var completedDict = t.IsRecurring ? completedRecurringFlowByDate : completedOneOffFlowByDate;
+
+                if (weight > 0)
+                {
+                    createdDict[createdDate] = createdDict.GetValueOrDefault(createdDate) + weight;
+                }
+
+                foreach (var (entryDate, minutes) in completedEntries)
+                {
+                    completedDict[entryDate] = completedDict.GetValueOrDefault(entryDate) + minutes;
+                }
+
+                if (!t.IsRecurring && (t.Status == TaskStatus.Completed || t.Status.IsActive()) && weight > 0)
+                {
+                    var earliestEntry = completedEntries.Count > 0 ? completedEntries.Min(e => e.Date) : createdDate;
+                    var effectiveCreatedDate = earliestEntry < createdDate ? earliestEntry : createdDate;
+                    oneOffCreatedByDate[effectiveCreatedDate] = oneOffCreatedByDate.GetValueOrDefault(effectiveCreatedDate) + weight;
+
+                    foreach (var (entryDate, minutes) in completedEntries)
+                    {
+                        oneOffCompletedByDate[entryDate] = oneOffCompletedByDate.GetValueOrDefault(entryDate) + minutes;
+                    }
+                }
+                else if (!t.IsRecurring && t.Status == TaskStatus.Irrelevant && t.IrrelevantDate.HasValue && weight > 0)
+                {
+                    var irrelevantDate = t.IrrelevantDate.Value.Date;
+                    irrelevantFlowByDate[irrelevantDate] = irrelevantFlowByDate.GetValueOrDefault(irrelevantDate) + weight;
+                    var effectiveIrrelevantDate = irrelevantDate > today ? today : irrelevantDate;
+                    var effectiveCreatedDate = effectiveIrrelevantDate < createdDate ? effectiveIrrelevantDate : createdDate;
+                    oneOffCreatedByDate[effectiveCreatedDate] = oneOffCreatedByDate.GetValueOrDefault(effectiveCreatedDate) + weight;
+                    oneOffIrrelevantByDate[effectiveIrrelevantDate] = oneOffIrrelevantByDate.GetValueOrDefault(effectiveIrrelevantDate) + weight;
+                }
+
+                continue;
+            }
+
             if (weight == 0) continue;
 
-            var createdDate = t.CreatedDate.Date;
-            var createdDict = t.IsRecurring ? createdRecurringFlowByDate : createdOneOffFlowByDate;
-            createdDict[createdDate] = createdDict.GetValueOrDefault(createdDate) + weight;
+            var flowCreatedDict = t.IsRecurring ? createdRecurringFlowByDate : createdOneOffFlowByDate;
+            flowCreatedDict[createdDate] = flowCreatedDict.GetValueOrDefault(createdDate) + weight;
 
             if (t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
             {

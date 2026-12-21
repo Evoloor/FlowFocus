@@ -177,20 +177,16 @@ else
                                  Tags="Task.Tags" />
         }
 
-        @if (Task.TotalEstimatedMinutes > 0 || Task.TotalComplexity > 0 || Task.Interest.HasValue
+        @if (viewState.DurationInfo.Kind != TaskDurationDisplayKind.None || Task.TotalComplexity > 0 || Task.Interest.HasValue
             || viewState.Relations.BlocksTasks.Count > 0 || viewState.Relations.BlockedByTasks.Count > 0 || viewState.Relations.RelatedToTasks.Count > 0)
         {
             <footer class="ff-card-footer">
                 <div class="ff-metrics">
-                    @if (Task.TotalEstimatedMinutes > 0)
+                    @if (viewState.DurationInfo.Kind != TaskDurationDisplayKind.None)
                     {
-                        var subMinutes = Task.TotalEstimatedMinutes - (Task.EstimatedMinutes ?? 0);
-                        var timeTooltip = subMinutes > 0 && (Task.EstimatedMinutes ?? 0) > 0
-                            ? $"Дневной бюджет времени: {DurationFormatHelper.FormatMinutes(Task.EstimatedMinutes!.Value)} задача + {DurationFormatHelper.FormatMinutes(subMinutes)} подзадачи"
-                            : $"Оценка времени: {Task.TotalEstimatedMinutes} мин";
-                        <span class="ff-metric-item" title="@timeTooltip">
-                            <FfIcon Name="FfIconName.Clock" Size="13" />
-                            <span>@DurationFormatHelper.FormatMinutes(Task.TotalEstimatedMinutes)</span>
+                        <span class="ff-metric-item" title="@viewState.DurationInfo.Tooltip">
+                            <FfIcon Name="@(viewState.DurationInfo.IsSubtaskMode ? FfIconName.ListChecks : FfIconName.Clock)" Size="13" />
+                            <span>@viewState.DurationInfo.Text</span>
                         </span>
                     }
 
@@ -259,7 +255,7 @@ else
             </footer>
         }
 
-        @if (viewState.TotalSubtasksCount > 0)
+        @if (viewState.Relations.OrderedSubtasks.Count > 0)
         {
             <FfTaskCardSubtasks TaskId="Task.Id"
                                 Subtasks="viewState.Relations.OrderedSubtasks"
@@ -270,7 +266,8 @@ else
                                 HasFavoriteOpen="viewState.HasFavoriteOpenSubtask"
                                 HideTaskTitlesDefault="HideTaskTitlesDefault"
                                 SubtasksExpandedDefault="SubtasksExpandedDefault"
-                                OnToggleSubtaskComplete="OnToggleSubtaskComplete" />
+                                OnToggleSubtaskComplete="OnToggleSubtaskComplete"
+                                OnRestoreSubtask="OnRestoreSubtask" />
         }
     </article>
 }
@@ -294,6 +291,7 @@ else
     [Parameter] public EventCallback<TaskItem> OnMakeIrrelevant { get; set; }
     [Parameter] public EventCallback<TaskItem> OnRestore { get; set; }
     [Parameter] public EventCallback<SubtaskItem> OnToggleSubtaskComplete { get; set; }
+    [Parameter] public EventCallback<SubtaskItem> OnRestoreSubtask { get; set; }
     [Parameter] public EventCallback<TaskItem> OnNavigateToRelatedTask { get; set; }
 
     private bool _revealSpoiler;

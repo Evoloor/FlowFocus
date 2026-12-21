@@ -84,6 +84,11 @@ public class StorageContext : DbContext
                 {
                     entry.Entity.CompletedDate = null;
                 }
+
+                if (entry.Entity.Status != Core.Enums.TaskStatus.Irrelevant)
+                {
+                    entry.Entity.IsAutoIrrelevant = false;
+                }
             }
         }
     }
@@ -144,6 +149,7 @@ public class StorageContext : DbContext
         modelBuilder.Entity<SubtaskItem>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.IsAutoIrrelevant).HasDefaultValue(false);
         });
 
         // TaskRelation
@@ -231,6 +237,7 @@ public class StorageContext : DbContext
         modelBuilder.Entity<UserSettings>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.SuppressCompleteWithOpenSubtasksWarning).HasDefaultValue(false);
         });
 
         // DayPlanState
@@ -261,7 +268,8 @@ public class StorageContext : DbContext
                 AutoDistributeEnabled = true,
                 IsDarkMode = true,
                 HideTaskTitlesDefault = false,
-                DefaultPriorityId = 3
+                DefaultPriorityId = 3,
+                SuppressCompleteWithOpenSubtasksWarning = false
             }
         );
     }

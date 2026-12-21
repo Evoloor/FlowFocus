@@ -41,6 +41,12 @@ public sealed class TaskEditorState(
     public List<RelationDto> Relations { get; private set; } = [];
     public List<EscalationDto> Escalations { get; private set; } = [];
 
+    /// <summary>
+    /// Признак того, что поле времени основной задачи заблокировано (режим суммы подзадач).
+    /// </summary>
+    public bool IsParentTimeLockedBySubtasks =>
+        Subtasks.Any(s => !s.IsDeleted && s.EstimatedMinutes is > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant));
+
     public bool ShouldShowEscalationTable
     {
         get
@@ -426,7 +432,7 @@ public sealed class TaskEditorState(
             .Select(c => $"{c.Id}:{c.Name}:{ConditionRequirements.GetValueOrDefault(c.Id, true)}"));
 
         var subtasksPart = string.Join("|", Subtasks
-            .Select(s => $"{s.Id}:{s.IsDeleted}:{s.Title}:{s.Description}:{s.HideUnderSpoiler}:{s.IsFavorite}:{s.Interest}:{s.Complexity}:{s.EstimatedMinutes}:{s.Status}"));
+            .Select(s => $"{s.Id}:{s.IsDeleted}:{s.Title}:{s.Description}:{s.HideUnderSpoiler}:{s.IsFavorite}:{s.Interest}:{s.Complexity}:{s.EstimatedMinutes}:{s.Status}:{s.IsAutoIrrelevant}"));
 
         var relationsPart = string.Join("|", Relations
             .Where(r => r.TargetTask != null)

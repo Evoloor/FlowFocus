@@ -32,7 +32,8 @@ public sealed record TaskCardViewState(
     string? BlockingReason,
     bool IsSnoozed,
     string? SnoozedUntilText,
-    string? AtRiskTooltip);
+    string? AtRiskTooltip,
+    TaskDurationDisplayInfo DurationInfo);
 
 internal static class TaskCardDisplayHelper
 {
@@ -61,18 +62,20 @@ internal static class TaskCardDisplayHelper
             .Where(e => !e.IsApplied)
             .OrderBy(e => e.EscalationDate)];
 
-        var completedSubtasksCount = relations.OrderedSubtasks.Count(s => s.Status == TaskStatus.Completed);
-        var totalSubtasksCount = relations.OrderedSubtasks.Count;
-        var remainingSubtaskMinutes = relations.OrderedSubtasks
+        var relevantSubtasks = relations.OrderedSubtasks.Where(s => s.Status != TaskStatus.Irrelevant).ToList();
+        var completedSubtasksCount = relevantSubtasks.Count(s => s.Status == TaskStatus.Completed);
+        var totalSubtasksCount = relevantSubtasks.Count;
+        var remainingSubtaskMinutes = relevantSubtasks
             .Where(s => s.Status != TaskStatus.Completed)
             .Sum(s => s.EstimatedMinutes ?? 0);
-        var hasFavoriteOpenSubtask = relations.OrderedSubtasks
+        var hasFavoriteOpenSubtask = relevantSubtasks
             .Any(s => s.Status != TaskStatus.Completed && s.IsFavorite);
         var subtaskProgressPct = totalSubtasksCount > 0
             ? (int)Math.Round(completedSubtasksCount * 100.0 / totalSubtasksCount)
             : 0;
 
         var blockingReason = ResolveBlockingReason(task, isBlocked, relations, hideTaskTitlesDefault);
+        var durationInfo = TaskCardPresenter.ResolveDurationDisplayInfo(task);
 
         return new TaskCardViewState(
             today,
@@ -94,7 +97,8 @@ internal static class TaskCardDisplayHelper
             blockingReason,
             isSnoozed,
             snoozedUntilText,
-            atRiskTooltip);
+            atRiskTooltip,
+            durationInfo);
     }
 
     public static string? ResolveBlockingReason(

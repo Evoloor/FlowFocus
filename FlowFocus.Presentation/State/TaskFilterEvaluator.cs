@@ -113,10 +113,10 @@ public static class TaskFilterEvaluator
 
         tasks = durationFilter switch
         {
-            DurationFilter.Short => tasks.Where(t => t.EstimatedMinutes <= AppConfig.ShortTaskThreshold),
-            DurationFilter.Medium => tasks.Where(t => t.EstimatedMinutes is > AppConfig.ShortTaskThreshold and <= AppConfig.MediumTaskThreshold),
-            DurationFilter.Long => tasks.Where(t => t.EstimatedMinutes is > AppConfig.MediumTaskThreshold and <= AppConfig.LongTaskThreshold),
-            DurationFilter.MultiDay => tasks.Where(t => t.EstimatedMinutes > AppConfig.LongTaskThreshold),
+            DurationFilter.Short => tasks.Where(t => (t.UsesSubtaskTimeMode || t.EstimatedMinutes.HasValue) && t.EffectiveEstimatedMinutes <= AppConfig.ShortTaskThreshold),
+            DurationFilter.Medium => tasks.Where(t => (t.UsesSubtaskTimeMode || t.EstimatedMinutes.HasValue) && t.EffectiveEstimatedMinutes is > AppConfig.ShortTaskThreshold and <= AppConfig.MediumTaskThreshold),
+            DurationFilter.Long => tasks.Where(t => (t.UsesSubtaskTimeMode || t.EstimatedMinutes.HasValue) && t.EffectiveEstimatedMinutes is > AppConfig.MediumTaskThreshold and <= AppConfig.LongTaskThreshold),
+            DurationFilter.MultiDay => tasks.Where(t => (t.UsesSubtaskTimeMode || t.EstimatedMinutes.HasValue) && t.EffectiveEstimatedMinutes > AppConfig.LongTaskThreshold),
             _ => tasks
         };
 
@@ -178,7 +178,7 @@ public static class TaskFilterEvaluator
                 .OrderBy(t => t.Status == TaskStatus.Planned ? 0 : 1)
                 .ThenBy(t => t.Priority?.Order ?? 99)
                 .ThenByDescending(t => t.Interest ?? 0)
-                .ThenBy(t => t.EstimatedMinutes ?? 9999),
+                .ThenBy(t => (t.UsesSubtaskTimeMode || t.EstimatedMinutes.HasValue) ? t.EffectiveEstimatedMinutes : 9999),
 
             SortType.DateAsc => tasks.OrderBy(t => t.ScheduledDate ?? DateTime.MaxValue),
             SortType.DateDesc => tasks.OrderByDescending(t => t.ScheduledDate ?? DateTime.MinValue),
@@ -192,8 +192,8 @@ public static class TaskFilterEvaluator
             SortType.InterestAsc => tasks.OrderBy(t => t.Interest ?? 0),
             SortType.InterestDesc => tasks.OrderByDescending(t => t.Interest ?? 0),
 
-            SortType.DurationAsc => tasks.OrderBy(t => t.EstimatedMinutes ?? 0),
-            SortType.DurationDesc => tasks.OrderByDescending(t => t.EstimatedMinutes ?? 0),
+            SortType.DurationAsc => tasks.OrderBy(t => t.EffectiveEstimatedMinutes),
+            SortType.DurationDesc => tasks.OrderByDescending(t => t.EffectiveEstimatedMinutes),
 
             _ => tasks
         };

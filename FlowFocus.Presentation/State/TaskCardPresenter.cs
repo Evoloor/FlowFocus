@@ -1,9 +1,26 @@
 using System.Globalization;
 using FlowFocus.Core;
 using FlowFocus.Core.Enums;
+using FlowFocus.Core.Helpers;
 using FlowFocus.Core.Models;
+using TaskStatus = FlowFocus.Core.Enums.TaskStatus;
 
 namespace FlowFocus.Presentation.State;
+
+public enum TaskDurationDisplayKind
+{
+    None,
+    OwnTime,
+    SubtaskSum,
+    SubtaskProgress,
+    SubtaskSkipped
+}
+
+public sealed record TaskDurationDisplayInfo(
+    TaskDurationDisplayKind Kind,
+    string Text,
+    string Tooltip,
+    bool IsSubtaskMode);
 
 public enum TaskDateDisplayKind
 {
@@ -142,5 +159,58 @@ public static class TaskCardPresenter
         }
 
         return tooltip;
+    }
+
+    public static TaskDurationDisplayInfo ResolveDurationDisplayInfo(TaskItem task)
+    {
+        if (!task.UsesSubtaskTimeMode)
+        {
+            if (task.EstimatedMinutes is > 0)
+            {
+                var mins = task.EstimatedMinutes.Value;
+                return new TaskDurationDisplayInfo(
+                    TaskDurationDisplayKind.OwnTime,
+                    DurationFormatHelper.FormatMinutes(mins),
+                    $"Оценка времени: {mins} мин",
+                    IsSubtaskMode: false);
+            }
+
+            return new TaskDurationDisplayInfo(TaskDurationDisplayKind.None, string.Empty, string.Empty, IsSubtaskMode: false);
+        }
+
+        var total = task.SubtaskTimeTotalMinutes;
+        var remaining = task.RemainingSubtaskMinutes;
+        var completed = task.Subtasks
+            .Where(s => s.Status == TaskStatus.Completed)
+            .Sum(s => s.EstimatedMinutes ?? 0);
+        var full = task.FullSubtaskTimeTotalMinutes;
+
+        if (total == 0 && full > 0)
+        {
+            var skippedText = DurationFormatHelper.FormatMinutes(full);
+            return new TaskDurationDisplayInfo(
+                TaskDurationDisplayKind.SubtaskSkipped,
+                "0 мин",
+                $"Сумма времени подзадач: 0 мин (пропущено: {skippedText}). Собственное время задачи не учитывается",
+                IsSubtaskMode: true);
+        }
+
+        var totalText = DurationFormatHelper.FormatMinutes(total);
+        if (completed > 0)
+        {
+            var remainingText = DurationFormatHelper.FormatMinutes(remaining);
+            var completedText = DurationFormatHelper.FormatMinutes(completed);
+            return new TaskDurationDisplayInfo(
+                TaskDurationDisplayKind.SubtaskProgress,
+                $"{remainingText} из {totalText}",
+                $"Сумма времени подзадач: осталось {remainingText} из {totalText} (выполнено: {completedText}). Собственное время задачи не учитывается",
+                IsSubtaskMode: true);
+        }
+
+        return new TaskDurationDisplayInfo(
+            TaskDurationDisplayKind.SubtaskSum,
+            totalText,
+            $"Сумма времени подзадач: {totalText} ({total} мин). Собственное время задачи не учитывается",
+            IsSubtaskMode: true);
     }
 }

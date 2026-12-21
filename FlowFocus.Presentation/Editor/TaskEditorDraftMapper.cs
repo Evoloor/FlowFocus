@@ -22,7 +22,8 @@ internal static class TaskEditorDraftMapper
             Complexity = s.Complexity,
             EstimatedMinutes = s.EstimatedMinutes,
             Status = s.Status,
-            CompletedDate = s.CompletedDate
+            CompletedDate = s.CompletedDate,
+            IsAutoIrrelevant = s.IsAutoIrrelevant
         })];
 
     public static List<RelationDto> MapRelationsToDto(TaskItem source)
@@ -120,6 +121,7 @@ internal static class TaskEditorDraftMapper
                     SortOrder = index,
                     Status = dto.Status != 0 ? dto.Status : TaskStatus.Planned,
                     CompletedDate = dto.CompletedDate,
+                    IsAutoIrrelevant = dto.IsAutoIrrelevant,
                     LastChangesOn = DateTime.UtcNow
                 };
 
@@ -131,8 +133,21 @@ internal static class TaskEditorDraftMapper
                     {
                         si.CreatedDate = trackedSub.CreatedDate;
                         si.ParentTaskId = trackedSub.ParentTaskId;
-                        si.Status = trackedSub.Status;
-                        si.CompletedDate = trackedSub.CompletedDate;
+                        var statusToggledIrrelevant =
+                            (trackedSub.Status == TaskStatus.Planned && dto.Status == TaskStatus.Irrelevant)
+                            || (trackedSub.Status == TaskStatus.Irrelevant && dto.Status == TaskStatus.Planned);
+                        if (statusToggledIrrelevant)
+                        {
+                            si.Status = dto.Status;
+                            si.CompletedDate = null;
+                            si.IsAutoIrrelevant = false;
+                        }
+                        else
+                        {
+                            si.Status = trackedSub.Status;
+                            si.CompletedDate = trackedSub.CompletedDate;
+                            si.IsAutoIrrelevant = trackedSub.IsAutoIrrelevant;
+                        }
                     }
                 }
 

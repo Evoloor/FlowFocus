@@ -67,6 +67,12 @@ public interface ITaskRepository : IRepository<TaskItem>
     /// <summary>Отменить выполнение подзадачи</summary>
     void ReopenSubtask(int subtaskId);
 
+    /// <summary>Перевести подзадачу в неактуальный статус (вручную)</summary>
+    void MarkSubtaskIrrelevant(int subtaskId);
+
+    /// <summary>Вернуть подзадачу из неактуального статуса в план</summary>
+    void RestoreSubtaskFromIrrelevant(int subtaskId);
+
     /// <summary>Переключить статус избранного подзадачи</summary>
     void ToggleSubtaskFavorite(int subtaskId);
 

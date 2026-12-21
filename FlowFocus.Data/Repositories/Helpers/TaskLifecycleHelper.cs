@@ -38,11 +38,51 @@ internal static class TaskLifecycleHelper
             t.Status = targetStatus;
             t.CompletedDate = completedDate;
             t.IrrelevantDate = irrelevantDate;
-            if (targetStatus is TaskStatus.Completed or TaskStatus.Irrelevant)
+            if (targetStatus == TaskStatus.Completed)
+        {
+            var openSubtasks = context.Subtasks
+                .Where(s => s.ParentTaskId == task.Id
+                            && s.Status != TaskStatus.Completed
+                            && s.Status != TaskStatus.Irrelevant)
+                .ToList();
+            if (openSubtasks.Count > 0)
+            {
+                foreach (var sub in openSubtasks)
+                {
+                    sub.Status = TaskStatus.Irrelevant;
+                    sub.IsAutoIrrelevant = true;
+                    sub.CompletedDate = null;
+                    sub.LastChangesOn = DateTime.UtcNow;
+                }
+                context.SaveChanges();
+            }
+        }
+
+        if (targetStatus is TaskStatus.Completed or TaskStatus.Irrelevant)
             {
                 t.IsSnoozeActive = false;
             }
         });
+
+        if (targetStatus == TaskStatus.Completed)
+        {
+            var openSubtasks = context.Subtasks
+                .Where(s => s.ParentTaskId == task.Id
+                            && s.Status != TaskStatus.Completed
+                            && s.Status != TaskStatus.Irrelevant)
+                .ToList();
+            if (openSubtasks.Count > 0)
+            {
+                foreach (var sub in openSubtasks)
+                {
+                    sub.Status = TaskStatus.Irrelevant;
+                    sub.IsAutoIrrelevant = true;
+                    sub.CompletedDate = null;
+                    sub.LastChangesOn = DateTime.UtcNow;
+                }
+                context.SaveChanges();
+            }
+        }
 
         if (targetStatus is TaskStatus.Completed or TaskStatus.Irrelevant)
         {
@@ -88,17 +128,20 @@ internal static class TaskLifecycleHelper
     public static void ToggleSubtaskStatus(StorageContext context, int subtaskId, Action notifyChanged)
     {
         var subtask = context.Subtasks.Find(subtaskId);
-        if (subtask == null) return;
+        if (subtask == null || subtask.Status == TaskStatus.Irrelevant) return;
 
         if (subtask.Status == TaskStatus.Completed)
         {
             subtask.Status = TaskStatus.Planned;
             subtask.CompletedDate = null;
+            subtask.IsAutoIrrelevant = false;
         }
         else
         {
+            var parent = context.Tasks.AsNoTracking().FirstOrDefault(t => t.Id == subtask.ParentTaskId);
             subtask.Status = TaskStatus.Completed;
-            subtask.CompletedDate = DateTime.UtcNow;
+            subtask.CompletedDate = DetermineSubtaskCompletionDate(parent);
+            subtask.IsAutoIrrelevant = false;
         }
 
         subtask.LastChangesOn = DateTime.UtcNow;
@@ -111,8 +154,10 @@ internal static class TaskLifecycleHelper
         var subtask = context.Subtasks.Find(subtaskId);
         if (subtask == null) return;
 
+        var parent = context.Tasks.AsNoTracking().FirstOrDefault(t => t.Id == subtask.ParentTaskId);
         subtask.Status = TaskStatus.Completed;
-        subtask.CompletedDate = DateTime.UtcNow;
+        subtask.CompletedDate = DetermineSubtaskCompletionDate(parent);
+        subtask.IsAutoIrrelevant = false;
         subtask.LastChangesOn = DateTime.UtcNow;
         context.SaveChanges();
         notifyChanged();
@@ -125,9 +170,55 @@ internal static class TaskLifecycleHelper
 
         subtask.Status = TaskStatus.Planned;
         subtask.CompletedDate = null;
+        subtask.IsAutoIrrelevant = false;
         subtask.LastChangesOn = DateTime.UtcNow;
         context.SaveChanges();
         notifyChanged();
+    }
+
+    public static void MarkSubtaskIrrelevant(StorageContext context, int subtaskId, Action notifyChanged)
+    {
+        var subtask = context.Subtasks.Find(subtaskId);
+        if (subtask == null) return;
+
+        subtask.Status = TaskStatus.Irrelevant;
+        subtask.IsAutoIrrelevant = false;
+        subtask.CompletedDate = null;
+        subtask.LastChangesOn = DateTime.UtcNow;
+        context.SaveChanges();
+        notifyChanged();
+    }
+
+    public static void RestoreSubtaskFromIrrelevant(StorageContext context, int subtaskId, Action notifyChanged)
+    {
+        var subtask = context.Subtasks.Find(subtaskId);
+        if (subtask == null || subtask.Status != TaskStatus.Irrelevant) return;
+
+        subtask.Status = TaskStatus.Planned;
+        subtask.IsAutoIrrelevant = false;
+        subtask.CompletedDate = null;
+        subtask.LastChangesOn = DateTime.UtcNow;
+        context.SaveChanges();
+        notifyChanged();
+    }
+
+    public static void RestoreAutoIrrelevantSubtasksForParent(StorageContext context, int parentTaskId)
+    {
+        var autoIrrelevant = context.Subtasks
+            .Where(s => s.ParentTaskId == parentTaskId
+                        && s.Status == TaskStatus.Irrelevant
+                        && s.IsAutoIrrelevant)
+            .ToList();
+        if (autoIrrelevant.Count == 0) return;
+
+        foreach (var sub in autoIrrelevant)
+        {
+            sub.Status = TaskStatus.Planned;
+            sub.IsAutoIrrelevant = false;
+            sub.CompletedDate = null;
+            sub.LastChangesOn = DateTime.UtcNow;
+        }
+        context.SaveChanges();
     }
 
     public static void ToggleSubtaskFavorite(StorageContext context, int subtaskId, Action notifyChanged)
@@ -230,5 +321,34 @@ internal static class TaskLifecycleHelper
         return scheduledDate != null && today.IsOverdue(scheduledDate)
             ? scheduledDate.Value.Date
             : today.ToDateTime();
+    }
+
+    private static DateTime DetermineSubtaskCompletionDate(TaskItem? parent)
+    {
+        var today = TodoDay.Today;
+        if (parent == null)
+        {
+            return today.ToDateTime();
+        }
+
+        if (parent.Status == TaskStatus.Completed)
+        {
+            if (parent.CompletedDate.HasValue && today.IsOverdue(parent.CompletedDate))
+            {
+                return parent.CompletedDate.Value.Date;
+            }
+            if (parent.ScheduledDate.HasValue && today.IsOverdue(parent.ScheduledDate))
+            {
+                return parent.ScheduledDate.Value.Date;
+            }
+            return today.ToDateTime();
+        }
+
+        if (parent.IsCurrentlySnoozed(today))
+        {
+            return today.ToDateTime();
+        }
+
+        return DetermineCompletionDate(parent.ScheduledDate);
     }
 }

@@ -254,6 +254,11 @@ namespace FlowFocus.Data.Migrations
                     b.Property<int?>("Interest")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsAutoIrrelevant")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsFavorite")
                         .HasColumnType("INTEGER");
 
@@ -533,6 +538,11 @@ namespace FlowFocus.Data.Migrations
                     b.Property<DateTime>("LastChangesOn")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("SuppressCompleteWithOpenSubtasksWarning")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.HasKey("Id");
 
                     b.ToTable("Settings");
@@ -549,7 +559,8 @@ namespace FlowFocus.Data.Migrations
                             DefaultPriorityId = 3,
                             HideTaskTitlesDefault = false,
                             IsDarkMode = true,
-                            LastChangesOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified)
+                            LastChangesOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            SuppressCompleteWithOpenSubtasksWarning = false
                         });
                 });
 

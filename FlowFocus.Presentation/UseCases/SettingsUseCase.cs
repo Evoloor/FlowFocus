@@ -152,6 +152,7 @@ public sealed class SettingsUseCase(
         settings.AutoDistributeEnabled = false;
         settings.HideTaskTitlesDefault = false;
         settings.DefaultPriorityId = null;
+        settings.SuppressCompleteWithOpenSubtasksWarning = false;
     }
 
     public SettingsOperationResult Save(UserSettings settings, int dailyTimeHours, List<PriorityDraft> priorityItems)

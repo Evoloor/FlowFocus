@@ -33,6 +33,7 @@ public partial class FfTaskListWorkspace : IDisposable
     private volatile bool _disposed;
     private readonly Dictionary<int, Guid> _pendingCompleteToasts = [];
     private PendingBlockerSnooze? _pendingBlockerSnooze;
+    private TaskItem? _pendingCompleteWithSubtasks;
     private int? _pendingScrollTaskId;
 
     private sealed record PendingBlockerSnooze(
@@ -214,6 +215,31 @@ public partial class FfTaskListWorkspace : IDisposable
             return;
         }
 
+        if (TaskActions.ShouldWarnCompleteWithOpenSubtasks(task))
+        {
+            _pendingCompleteWithSubtasks = task;
+            return;
+        }
+
+        ExecuteCompleteTask(taskId);
+    }
+
+    private void ConfirmCompleteWithSubtasks(bool dontShowAgain)
+    {
+        var pending = _pendingCompleteWithSubtasks;
+        _pendingCompleteWithSubtasks = null;
+        if (pending is null) return;
+
+        if (dontShowAgain)
+        {
+            TaskActions.SuppressCompleteWithOpenSubtasksWarning();
+        }
+
+        ExecuteCompleteTask(pending.Id);
+    }
+
+    private void ExecuteCompleteTask(int taskId)
+    {
         if (TaskActions.GetUnblockedCount(taskId) > 0)
         {
             var result = TaskActions.CompleteTask(taskId);
@@ -258,8 +284,15 @@ public partial class FfTaskListWorkspace : IDisposable
 
     private void HandleToggleSubtaskComplete(SubtaskItem subtask)
     {
+        if (subtask.Status == TaskStatus.Irrelevant) return;
         var targetCompleted = subtask.Status != TaskStatus.Completed;
         TaskActions.ToggleSubtaskStatus(subtask, targetCompleted);
+    }
+
+    private void HandleRestoreSubtask(SubtaskItem subtask)
+    {
+        TaskActions.RestoreSubtaskFromIrrelevant(subtask);
+        ToastService.ShowSuccess("Подзадача возвращена в план");
     }
 
     private void ToggleTodayFrozen(bool freeze)

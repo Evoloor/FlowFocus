@@ -127,13 +127,32 @@ public class TaskDistributionPlanner(
             DailyStats stats = new();
             foreach (var t in distributionTasks)
             {
+                // В режиме суммы подзадач выполненные за этот туду-день подзадачи сразу расходуют лимит,
+                // независимо от статуса и назначенной даты родительской задачи.
+                if (t.UsesSubtaskTimeMode)
+                {
+                    foreach (var s in t.Subtasks)
+                    {
+                        if (s.Status == TaskStatus.Completed
+                            && s.EstimatedMinutes is > 0
+                            && s.CompletedDate.HasValue
+                            && day.IsSameDay(s.CompletedDate))
+                        {
+                            stats.TotalMinutes += s.EstimatedMinutes.Value;
+                        }
+                    }
+                }
+
                 if (t.Status == TaskStatus.Completed)
                 {
                     var completedDate = t.CompletedDate ?? t.ScheduledDate;
                     if (completedDate.HasValue && day.IsSameDay(completedDate))
                     {
                         stats.TotalComplexity += t.TotalComplexity;
-                        stats.TotalMinutes += t.TotalEstimatedMinutes;
+                        if (!t.UsesSubtaskTimeMode)
+                        {
+                            stats.TotalMinutes += t.EstimatedMinutes ?? 0;
+                        }
                         stats.TaskCount++;
                     }
                 }

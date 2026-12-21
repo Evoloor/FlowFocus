@@ -937,6 +937,9 @@ html, body, .ff-root, .ff-root * {
 }
 
 .ff-row-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--ff-text-xs);
   color: var(--ff-text-muted);
   font-variant-numeric: tabular-nums;
@@ -1582,6 +1585,15 @@ html, body, .ff-root, .ff-root * {
 }
 
 .ff-subtask-item.is-completed .ff-subtask-item__title {
+  text-decoration: line-through;
+  color: var(--ff-text-muted);
+}
+
+.ff-subtask-item.is-irrelevant {
+  opacity: 0.65;
+}
+
+.ff-subtask-item.is-irrelevant .ff-subtask-item__title {
   text-decoration: line-through;
   color: var(--ff-text-muted);
 }

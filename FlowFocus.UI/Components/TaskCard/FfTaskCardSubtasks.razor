@@ -24,24 +24,37 @@
         @foreach (var sub in Subtasks)
         {
             var subCompleted = sub.Status == TaskStatus.Completed;
+            var subIrrelevant = sub.Status == TaskStatus.Irrelevant;
             var subRevealed = _revealedSubtasks.Contains(sub.Id);
             var maskSub = HideTaskTitlesDefault && sub.HideUnderSpoiler && !subRevealed;
             var subTitle = maskSub ? PrivacyHelper.MaskText(sub.Title) : sub.Title;
             var subMetaTooltip = TaskCardDisplayHelper.BuildSubtaskTooltip(sub);
 
-            <li class="ff-subtask-item @(subCompleted ? "is-completed" : null)" title="@subMetaTooltip">
+            <li class="ff-subtask-item @(subCompleted ? "is-completed" : null) @(subIrrelevant ? "is-irrelevant" : null)" title="@subMetaTooltip">
                 <div class="ff-subtask-item__left">
-                    <button type="button"
-                            class="ff-status-btn @(subCompleted ? "ff-status-btn--completed" : null)"
-                            aria-label="@(subCompleted ? "Открыть подзадачу" : "Завершить подзадачу")"
-                            aria-pressed="@(subCompleted ? "true" : "false")"
-                            @onclick="() => OnToggleSubtaskComplete.InvokeAsync(sub)">
-                        @if (subCompleted)
-                        {
-                            <FfIcon Name="FfIconName.Check" Size="12" />
-                        }
-                    </button>
+                    @if (subIrrelevant)
+                    {
+                        <FfIcon Name="FfIconName.Archive" Size="12" />
+                    }
+                    else
+                    {
+                        <button type="button"
+                                class="ff-status-btn @(subCompleted ? "ff-status-btn--completed" : null)"
+                                aria-label="@(subCompleted ? "Открыть подзадачу" : "Завершить подзадачу")"
+                                aria-pressed="@(subCompleted ? "true" : "false")"
+                                @onclick="() => OnToggleSubtaskComplete.InvokeAsync(sub)">
+                            @if (subCompleted)
+                            {
+                                <FfIcon Name="FfIconName.Check" Size="12" />
+                            }
+                        </button>
+                    }
                     <span class="ff-subtask-item__title" title="@(maskSub ? null : subTitle)">@subTitle</span>
+
+                    @if (subIrrelevant)
+                    {
+                        <span class="ff-tag-chip" style="font-size: 10px;">Неактуальна</span>
+                    }
 
                     @if (HideTaskTitlesDefault && sub.HideUnderSpoiler)
                     {
@@ -60,10 +73,21 @@
                     }
                 </div>
 
-                <div class="ff-subtask-item__meta">
+                <div class="ff-subtask-item__meta" style="display: inline-flex; align-items: center; gap: 6px;">
                     @if (sub.EstimatedMinutes.HasValue)
                     {
                         <span>@DurationFormatHelper.FormatMinutes(sub.EstimatedMinutes.Value)</span>
+                    }
+                    @if (subIrrelevant && OnRestoreSubtask.HasDelegate)
+                    {
+                        <FfButton Variant="FfButtonVariant.Ghost"
+                                  Size="FfButtonSize.Sm"
+                                  Icon="FfIconName.RotateCcw"
+                                  AriaLabel="Вернуть подзадачу в план"
+                                  Title="Вернуть подзадачу"
+                                  OnClick="() => OnRestoreSubtask.InvokeAsync(sub)">
+                            Вернуть
+                        </FfButton>
                     }
                 </div>
             </li>
@@ -82,6 +106,7 @@
     [Parameter] public bool HideTaskTitlesDefault { get; set; }
     [Parameter] public bool SubtasksExpandedDefault { get; set; }
     [Parameter] public EventCallback<SubtaskItem> OnToggleSubtaskComplete { get; set; }
+    [Parameter] public EventCallback<SubtaskItem> OnRestoreSubtask { get; set; }
 
     private int _lastTaskId;
     private readonly HashSet<int> _revealedSubtasks = [];

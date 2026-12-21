@@ -112,10 +112,11 @@ internal static class DashboardHistogramCalculator
 
         foreach (var t in tasks)
         {
-            if (!t.EstimatedMinutes.HasValue) continue;
+            var effectiveMinutes = t.EffectiveEstimatedMinutes;
+            if (!(t.UsesSubtaskTimeMode ? effectiveMinutes > 0 : t.EstimatedMinutes.HasValue)) continue;
             anyTime = true;
 
-            var bucket = t.EstimatedMinutes.Value switch
+            var bucket = effectiveMinutes switch
             {
                 <= 15 => 0,
                 <= 30 => 1,

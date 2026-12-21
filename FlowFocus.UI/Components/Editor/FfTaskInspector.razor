@@ -110,30 +110,46 @@
                 </div>
 
                 <div class="ff-field">
+                    @{
+                        var timeLocked = _editor.IsParentTimeLockedBySubtasks;
+                        var timeLockTooltip = timeLocked
+                            ? "Время основной задачи заблокировано, так как время задано у подзадач. Предыдущее значение сохранено."
+                            : null;
+                    }
                     <label class="ff-field__label" for="ff-task-time">Время</label>
-                    <div style="display: flex; gap: 6px; align-items: center;">
+                    <div style="display: flex; gap: 6px; align-items: center;" title="@timeLockTooltip">
                         <input id="ff-task-time"
                                class="ff-input ff-input--sm"
                                type="number"
                                min="1"
                                placeholder="мин/ч"
+                               disabled="@timeLocked"
+                               title="@timeLockTooltip"
                                value="@_editor.EstimatedValue"
                                @onchange="e => _editor.EstimatedValue = ParseNullableInt(e.Value, 1, 100000)" />
                         <div class="ff-segmented" role="group" aria-label="Единица времени" style="flex-shrink: 0;">
                             <button type="button"
                                     class="ff-segmented__btn @(_editor.TimeFormat == TimeFormat.Minutes ? "is-active" : null)"
                                     aria-pressed="@(_editor.TimeFormat == TimeFormat.Minutes ? "true" : "false")"
+                                    disabled="@timeLocked"
+                                    title="@timeLockTooltip"
                                     @onclick="() => _editor.TimeFormat = TimeFormat.Minutes">
                                 мин
                             </button>
                             <button type="button"
                                     class="ff-segmented__btn @(_editor.TimeFormat == TimeFormat.Hours ? "is-active" : null)"
                                     aria-pressed="@(_editor.TimeFormat == TimeFormat.Hours ? "true" : "false")"
+                                    disabled="@timeLocked"
+                                    title="@timeLockTooltip"
                                     @onclick="() => _editor.TimeFormat = TimeFormat.Hours">
                                 ч
                             </button>
                         </div>
                     </div>
+                    @if (timeLocked)
+                    {
+                        <span class="ff-field__hint">Учитывается сумма подзадач (значение сохранено)</span>
+                    }
                 </div>
             </div>
 
@@ -210,7 +226,10 @@
         </section>
 
         @* === Подзадачи (Inline-аккордеон) === *@
-        <FfSubtasksEditorSection @ref="_subtasksSection" Subtasks="_editor.Subtasks" OnChanged="ClearPreSaveState" />
+        <FfSubtasksEditorSection @ref="_subtasksSection"
+                                 Subtasks="_editor.Subtasks"
+                                 ParentHasOwnTime="@(_editor.EstimatedValue is > 0)"
+                                 OnChanged="ClearPreSaveState" />
 
         @* === Повтор === *@
         <FfRecurrenceEditorSection Editor="_editor" OnChanged="ClearPreSaveState" />

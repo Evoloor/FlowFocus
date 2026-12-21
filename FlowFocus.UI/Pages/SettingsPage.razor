@@ -112,6 +112,18 @@
             <p class="ff-field__hint" style="margin: 0;">
                 При активной настройке задачи с включённым спойлером скрываются в списках и панелях, но их можно временно раскрыть локальной кнопкой.
             </p>
+
+            <hr style="border: 0; border-top: 1px solid var(--ff-border-subtle); margin: 4px 0;" />
+
+            <label class="ff-switch">
+                <input type="checkbox"
+                       checked="@(!_settings.SuppressCompleteWithOpenSubtasksWarning)"
+                       @onchange="e => _settings.SuppressCompleteWithOpenSubtasksWarning = !(e.Value is bool b && b)" />
+                <span>Предупреждать при завершении задачи с открытыми подзадачами</span>
+            </label>
+            <p class="ff-field__hint" style="margin: 0;">
+                Если отключено, при завершении задачи её невыполненные подзадачи будут автоматически переводиться в статус «Неактуальна» без дополнительного подтверждения.
+            </p>
         </section>
     }
     else if (_activeTab == SettingsTab.Conditions)

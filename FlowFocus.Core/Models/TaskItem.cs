@@ -152,10 +152,52 @@ public class TaskItem : WorkItemBase
         || Conditions.Any(c => c.IsBlocking);
 
     /// <summary>
-    /// Суммарное время (включая подзадачи)
+    /// Режим расчёта времени по сумме подзадач (активен, если хотя бы у одной актуальной
+    /// или автоматически неактуализированной при завершении родителя подзадачи задано время &gt; 0).
     /// </summary>
     [NotMapped]
-    public int TotalEstimatedMinutes => (EstimatedMinutes ?? 0) + Subtasks.Sum(s => s.EstimatedMinutes ?? 0);
+    public bool UsesSubtaskTimeMode =>
+        Subtasks.Any(s => s.EstimatedMinutes is > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant));
+
+    /// <summary>
+    /// Суммарное время невыполненных актуальных подзадач (в минутах).
+    /// </summary>
+    [NotMapped]
+    public int RemainingSubtaskMinutes =>
+        Subtasks.Where(s => s.Status is not TaskStatus.Completed and not TaskStatus.Irrelevant)
+            .Sum(s => s.EstimatedMinutes ?? 0);
+
+    /// <summary>
+    /// Общее время актуальных (не переведённых в «Неактуальна») подзадач (в минутах).
+    /// </summary>
+    [NotMapped]
+    public int SubtaskTimeTotalMinutes =>
+        Subtasks.Where(s => s.Status != TaskStatus.Irrelevant)
+            .Sum(s => s.EstimatedMinutes ?? 0);
+
+    /// <summary>
+    /// Полное время подзадач с учётом автоматически неактуализированных (в минутах).
+    /// </summary>
+    [NotMapped]
+    public int FullSubtaskTimeTotalMinutes =>
+        Subtasks.Where(s => s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant)
+            .Sum(s => s.EstimatedMinutes ?? 0);
+
+    /// <summary>
+    /// Эффективное полное время задачи (для фильтров, сортировки и гистограмм):
+    /// в режиме подзадач — сумма актуальных подзадач, иначе — собственное время задачи.
+    /// </summary>
+    [NotMapped]
+    public int EffectiveEstimatedMinutes =>
+        UsesSubtaskTimeMode ? SubtaskTimeTotalMinutes : (EstimatedMinutes ?? 0);
+
+    /// <summary>
+    /// Эффективное оставшееся время (для планировщика и дневного бюджета):
+    /// в режиме подзадач — только невыполненные актуальные подзадачи, иначе — собственное время задачи.
+    /// </summary>
+    [NotMapped]
+    public int TotalEstimatedMinutes =>
+        UsesSubtaskTimeMode ? RemainingSubtaskMinutes : (EstimatedMinutes ?? 0);
 
     /// <summary>
     /// Суммарная сложность (включая подзадачи)

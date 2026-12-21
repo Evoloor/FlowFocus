@@ -27,18 +27,30 @@
         </FfButton>
     </div>
 
+    @if (_modeSwitchWarning is not null)
+    {
+        <div class="ff-alert" style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: var(--ff-text-primary);">
+            @_modeSwitchWarning
+        </div>
+    }
+
     @if (ActiveSubtasks.Count > 0)
     {
         <div style="display: flex; flex-direction: column; gap: 8px;">
             @foreach (var sub in ActiveSubtasks)
             {
                 var isEditing = ReferenceEquals(_editingTarget, sub);
-                <div class="ff-subtask-editor-item">
+                var isIrrelevant = sub.Status == TaskStatus.Irrelevant;
+                <div class="ff-subtask-editor-item" style="@(isIrrelevant ? "opacity: 0.72;" : null)">
                     <div class="ff-subtask-editor-item__row">
                         <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
-                            <span style="font-size: var(--ff-text-sm); font-weight: 500; overflow: hidden; text-overflow: ellipsis;">
+                            <span style="font-size: var(--ff-text-sm); font-weight: 500; overflow: hidden; text-overflow: ellipsis; @(isIrrelevant ? "text-decoration: line-through; color: var(--ff-text-muted);" : null)">
                                 @sub.Title
                             </span>
+                            @if (isIrrelevant)
+                            {
+                                <span class="ff-tag-chip">Неактуальна</span>
+                            }
                             @if (sub.HideUnderSpoiler)
                             {
                                 <span class="ff-tag-chip">Скрыто</span>
@@ -56,6 +68,26 @@
                         </div>
 
                         <div style="display: inline-flex; align-items: center; gap: 4px;">
+                            @if (sub.Status == TaskStatus.Irrelevant)
+                            {
+                                <FfButton Variant="FfButtonVariant.Ghost"
+                                          Size="FfButtonSize.Sm"
+                                          Icon="FfIconName.RotateCcw"
+                                          IconOnly="true"
+                                          AriaLabel="Вернуть подзадачу в план"
+                                          Title="Вернуть"
+                                          OnClick="() => ToggleSubtaskIrrelevant(sub, makeIrrelevant: false)" />
+                            }
+                            else if (sub.Status != TaskStatus.Completed)
+                            {
+                                <FfButton Variant="FfButtonVariant.Ghost"
+                                          Size="FfButtonSize.Sm"
+                                          Icon="FfIconName.Archive"
+                                          IconOnly="true"
+                                          AriaLabel="Сделать подзадачу неактуальной"
+                                          Title="Неактуально"
+                                          OnClick="() => ToggleSubtaskIrrelevant(sub, makeIrrelevant: true)" />
+                            }
                             <FfButton Variant="FfButtonVariant.Ghost"
                                       Size="FfButtonSize.Sm"
                                       Icon="@(isEditing ? FfIconName.ChevronUp : FfIconName.Pencil)"
@@ -178,11 +210,13 @@
 
 @code {
     [Parameter, EditorRequired] public List<SubtaskDto> Subtasks { get; set; } = [];
+    [Parameter] public bool ParentHasOwnTime { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private string _newTitle = string.Empty;
     private SubtaskDto? _editingTarget;
     private List<string> _subtaskErrors = [];
+    private string? _modeSwitchWarning;
 
     private List<SubtaskDto> ActiveSubtasks => Subtasks.Where(s => !s.IsDeleted).ToList();
 
@@ -213,6 +247,7 @@
     private void ToggleInlineEdit(SubtaskDto sub)
     {
         _subtaskErrors.Clear();
+        _modeSwitchWarning = null;
         if (ReferenceEquals(_editingTarget, sub))
         {
             _editingTarget = null;
@@ -227,11 +262,13 @@
     {
         _editingTarget = null;
         _subtaskErrors.Clear();
+        _modeSwitchWarning = null;
     }
 
     private async Task SaveInlineEditAsync()
     {
         if (_editingTarget is null) return;
+        var wasSubtaskTimeMode = HasAnySubtaskTime(Subtasks);
         var res = SubtaskEditor.BuildResult();
         if (!res.Success || res.Subtask is null)
         {
@@ -239,9 +276,49 @@
             return;
         }
 
-        SubtaskEditorState.ReplaceDraft(Subtasks, _editingTarget, res.Subtask);
+        var edited = res.Subtask;
+        var editingCompleted = _editingTarget.Status == TaskStatus.Completed;
+        SubtaskEditorState.ReplaceDraft(Subtasks, _editingTarget, edited);
+        var nowSubtaskTimeMode = HasAnySubtaskTime(Subtasks);
+
+        if (ParentHasOwnTime && !editingCompleted && wasSubtaskTimeMode != nowSubtaskTimeMode)
+        {
+            _modeSwitchWarning = nowSubtaskTimeMode
+                ? "Собственное время основной задачи перестанет учитываться — расчёт переведён на сумму подзадач."
+                : "Расчёт времени вернулся к собственному значению основной задачи.";
+        }
+        else
+        {
+            _modeSwitchWarning = null;
+        }
+
         _editingTarget = null;
         _subtaskErrors.Clear();
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task ToggleSubtaskIrrelevant(SubtaskDto sub, bool makeIrrelevant)
+    {
+        var wasSubtaskTimeMode = HasAnySubtaskTime(Subtasks);
+        sub.Status = makeIrrelevant ? TaskStatus.Irrelevant : TaskStatus.Planned;
+        sub.IsAutoIrrelevant = false;
+        if (makeIrrelevant)
+        {
+            sub.CompletedDate = null;
+        }
+
+        var nowSubtaskTimeMode = HasAnySubtaskTime(Subtasks);
+        if (ParentHasOwnTime && wasSubtaskTimeMode != nowSubtaskTimeMode)
+        {
+            _modeSwitchWarning = nowSubtaskTimeMode
+                ? "Собственное время основной задачи перестанет учитываться — расчёт переведён на сумму подзадач."
+                : "Расчёт времени вернулся к собственному значению основной задачи.";
+        }
+        else
+        {
+            _modeSwitchWarning = null;
+        }
+
         await OnChanged.InvokeAsync();
     }
 
@@ -254,6 +331,9 @@
         SubtaskEditorState.RemoveDraft(Subtasks, sub);
         await OnChanged.InvokeAsync();
     }
+
+    private static bool HasAnySubtaskTime(IEnumerable<SubtaskDto> subtasks) =>
+        subtasks.Any(s => !s.IsDeleted && s.EstimatedMinutes is > 0 && (s.Status != TaskStatus.Irrelevant || s.IsAutoIrrelevant));
 
     private static int? ParseNullableInt(object? value, int min, int max)
     {

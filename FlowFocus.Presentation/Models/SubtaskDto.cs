@@ -17,5 +17,6 @@ public class SubtaskDto
     public int? EstimatedMinutes { get; set; }
     public TaskStatus Status { get; set; } = TaskStatus.Planned;
     public DateTime? CompletedDate { get; set; }
+    public bool IsAutoIrrelevant { get; set; }
     public bool IsDeleted { get; set; }
 }

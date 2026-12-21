@@ -14,7 +14,27 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
     internal static DateTime ResolveCurrentDate(DateTime? now) => now?.Date ?? TodoDay.Today.Date;
 
     internal static int GetTaskWeight(TaskItem task, DashboardAggregationMode mode) =>
-        mode == DashboardAggregationMode.TimeMinutes ? Math.Max(0, task.EstimatedMinutes ?? 0) : 1;
+        mode == DashboardAggregationMode.TimeMinutes ? Math.Max(0, task.EffectiveEstimatedMinutes) : 1;
+
+    internal static IEnumerable<(DateTime Date, int Minutes)> GetCompletedTimeEntries(TaskItem task)
+    {
+        if (task.UsesSubtaskTimeMode)
+        {
+            foreach (var sub in task.Subtasks)
+            {
+                if (sub.Status == TaskStatus.Completed && sub.EstimatedMinutes is > 0 && sub.CompletedDate.HasValue)
+                {
+                    yield return (sub.CompletedDate.Value.Date, sub.EstimatedMinutes.Value);
+                }
+            }
+            yield break;
+        }
+
+        if (task.Status == TaskStatus.Completed && task.CompletedDate.HasValue && task.EstimatedMinutes is > 0)
+        {
+            yield return (task.CompletedDate.Value.Date, task.EstimatedMinutes.Value);
+        }
+    }
 
     internal static List<TaskItem> AsTaskList(IEnumerable<TaskItem> tasks) =>
         tasks as List<TaskItem> ?? [.. tasks];
@@ -37,6 +57,15 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
 
     private static bool IsInDateWindow(TaskItem task, DateTime thresholdDate)
     {
+        if (task.UsesSubtaskTimeMode && task.Subtasks.Any(s =>
+                s.Status == TaskStatus.Completed
+                && s.EstimatedMinutes is > 0
+                && s.CompletedDate.HasValue
+                && s.CompletedDate.Value.Date >= thresholdDate))
+        {
+            return true;
+        }
+
         if (task.Status == TaskStatus.Completed)
         {
             return task.CompletedDate.HasValue
@@ -78,7 +107,14 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
     }
 
     /// <inheritdoc />
-    public double CalculateActivityMetric(IEnumerable<TaskItem> tasks, DateRangeMode mode, DateTime? now = null)
+    public double CalculateActivityMetric(IEnumerable<TaskItem> tasks, DateRangeMode mode, DateTime? now = null) =>
+        CalculateActivityMetric(tasks, mode, DashboardAggregationMode.TaskCount, now);
+
+    internal static double CalculateActivityMetric(
+        IEnumerable<TaskItem> tasks,
+        DateRangeMode mode,
+        DashboardAggregationMode aggregationMode,
+        DateTime? now = null)
     {
         var tasksList = AsTaskList(tasks);
         var currentDate = ResolveCurrentDate(now);
@@ -105,9 +141,11 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             totalDays = Math.Max(1, (currentDate - earliestDate).Days + 1);
         }
 
-        var completedDatesQuery = tasksList
-            .Where(t => t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
-            .Select(t => t.CompletedDate!.Value.Date);
+        var completedDatesQuery = aggregationMode == DashboardAggregationMode.TimeMinutes
+            ? tasksList.SelectMany(t => GetCompletedTimeEntries(t).Select(e => e.Date))
+            : tasksList
+                .Where(t => t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
+                .Select(t => t.CompletedDate!.Value.Date);
 
         completedDatesQuery = thresholdDate.HasValue
             ? completedDatesQuery.Where(d => d >= thresholdDate.Value && d <= currentDate)
@@ -147,19 +185,38 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             { DayOfWeek.Sunday, 0.0 }
         };
 
-        var completedTasks = tasks
-            .Where(t => t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
-            .Where(t => mode != DashboardAggregationMode.TimeMinutes || t.EstimatedMinutes is > 0)
-            .ToList();
-
-        if (completedTasks.Count == 0)
+        Dictionary<DateTime, int> weightByDate;
+        if (mode == DashboardAggregationMode.TimeMinutes)
         {
-            return result;
-        }
+            weightByDate = [];
+            foreach (var task in tasks)
+            {
+                foreach (var (date, minutes) in GetCompletedTimeEntries(task))
+                {
+                    weightByDate[date] = weightByDate.GetValueOrDefault(date) + minutes;
+                }
+            }
 
-        var weightByDate = completedTasks
-            .GroupBy(t => t.CompletedDate!.Value.Date)
-            .ToDictionary(g => g.Key, g => g.Sum(t => GetTaskWeight(t, mode)));
+            if (weightByDate.Count == 0)
+            {
+                return result;
+            }
+        }
+        else
+        {
+            var completedTasks = tasks
+                .Where(t => t.Status == TaskStatus.Completed && t.CompletedDate.HasValue)
+                .ToList();
+
+            if (completedTasks.Count == 0)
+            {
+                return result;
+            }
+
+            weightByDate = completedTasks
+                .GroupBy(t => t.CompletedDate!.Value.Date)
+                .ToDictionary(g => g.Key, g => g.Sum(t => GetTaskWeight(t, mode)));
+        }
 
         foreach (var group in weightByDate.Keys.GroupBy(d => d.DayOfWeek))
         {
@@ -202,6 +259,14 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             .Where(t => t.CreatedDate.Date is var d && d >= previousStart && d <= previousEnd)
             .ToList();
 
+        var completedTimeEntries = scopedTasks.SelectMany(GetCompletedTimeEntries).ToList();
+        var currentCompletedMinutes = completedTimeEntries
+            .Where(e => e.Date >= currentStart && e.Date <= today)
+            .Sum(e => e.Minutes);
+        var previousCompletedMinutes = completedTimeEntries
+            .Where(e => e.Date >= previousStart && e.Date <= previousEnd)
+            .Sum(e => e.Minutes);
+
         return new PeriodComparisonDto
         {
             PeriodDays = periodDays,
@@ -213,8 +278,8 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             },
             CompletedTimeMinutes = new MetricPeriodComparison
             {
-                CurrentValue = currentPeriod.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0)),
-                PreviousValue = previousPeriod.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0))
+                CurrentValue = currentCompletedMinutes,
+                PreviousValue = previousCompletedMinutes
             },
             CreatedTasksCount = new MetricPeriodComparison
             {
@@ -223,8 +288,8 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             },
             CreatedTimeMinutes = new MetricPeriodComparison
             {
-                CurrentValue = currentCreated.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0)),
-                PreviousValue = previousCreated.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0))
+                CurrentValue = currentCreated.Sum(t => Math.Max(0, t.EffectiveEstimatedMinutes)),
+                PreviousValue = previousCreated.Sum(t => Math.Max(0, t.EffectiveEstimatedMinutes))
             }
         };
     }
@@ -271,7 +336,7 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
         {
             AggregationMode = mode,
             CreatedTasksCount = slices.CreatedInScope?.Count,
-            CreatedTasksTimeMinutes = slices.CreatedInScope?.Sum(t => Math.Max(0, t.EstimatedMinutes ?? 0)),
+            CreatedTasksTimeMinutes = slices.CreatedInScope?.Sum(t => Math.Max(0, t.EffectiveEstimatedMinutes)),
             PeriodComparison = CalculatePeriodComparison(slices.All, filter, now),
             ProgressTimeline = CalculateProgressTimeline(slices.All, filter, now)
         };
@@ -285,7 +350,7 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
             return dto;
         }
 
-        dto.ActivityPercentage = CalculateActivityMetric(slices.FullyFiltered, filter.DateRange, now);
+        dto.ActivityPercentage = CalculateActivityMetric(slices.FullyFiltered, filter.DateRange, mode, now);
 
         var totalTasksCount = slices.FullyFiltered.Count;
         var totalSubtasksCount = 0;
@@ -328,7 +393,10 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
                 totalSubtasksCount += t.Subtasks.Count;
             }
 
-            if (t.EstimatedMinutes is > 0)
+            var effectiveMins = t.EffectiveEstimatedMinutes;
+            var hasEffectiveTime = t.UsesSubtaskTimeMode ? effectiveMins > 0 : t.EstimatedMinutes.HasValue;
+
+            if (effectiveMins > 0)
             {
                 tasksWithTimeEstimateCount++;
             }
@@ -348,14 +416,13 @@ public class DashboardAnalyticsService : IDashboardAnalyticsService
                 untaggedValue += weight;
             }
 
-            if (t.EstimatedMinutes.HasValue)
+            if (hasEffectiveTime)
             {
-                var mins = t.EstimatedMinutes.Value;
-                filteredTotalTimeMinutes += mins;
-                timeSum += mins;
+                filteredTotalTimeMinutes += effectiveMins;
+                timeSum += effectiveMins;
                 timeCount++;
-                if (mins < minTime) minTime = mins;
-                if (mins > maxTime) maxTime = mins;
+                if (effectiveMins < minTime) minTime = effectiveMins;
+                if (effectiveMins > maxTime) maxTime = effectiveMins;
             }
 
             if (t.Complexity.HasValue)

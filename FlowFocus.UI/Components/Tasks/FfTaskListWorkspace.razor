@@ -45,7 +45,12 @@
 
                     @if (showBudgetPills)
                     {
-                        <FfDailyBudgetPills VisibleTasks="dailyBudgetTasks" Settings="ShellState.Settings" />
+                        var budgetDay = ContextDay ?? (DefaultFilter?.Type == TaskListFilterType.Today
+                            ? TodoDay.Today
+                            : DefaultFilter?.Type == TaskListFilterType.Tomorrow
+                                ? TodoDay.Today.Tomorrow
+                                : (TodoDay?)null);
+                        <FfDailyBudgetPills VisibleTasks="dailyBudgetTasks" Settings="ShellState.Settings" BudgetDay="budgetDay" />
                     }
                 </div>
             }
@@ -160,6 +165,10 @@
                                    OnCascade="() => ResolveBlockerSnooze(cascade: true)"
                                    OnBlockerOnly="() => ResolveBlockerSnooze(cascade: false)"
                                    OnCancel="() => _pendingBlockerSnooze = null" />
+
+    <FfCompleteWithSubtasksDialog Task="_pendingCompleteWithSubtasks"
+                                  OnConfirm="ConfirmCompleteWithSubtasks"
+                                  OnCancel="() => _pendingCompleteWithSubtasks = null" />
 </div>
 
 @code {
@@ -182,6 +191,7 @@
                     OnMakeIrrelevant="HandleMakeIrrelevant"
                     OnRestore="HandleRestoreAsync"
                     OnToggleSubtaskComplete="HandleToggleSubtaskComplete"
+                    OnRestoreSubtask="HandleRestoreSubtask"
                     OnNavigateToRelatedTask="HandleNavigateToRelatedTask" />
     };
 }

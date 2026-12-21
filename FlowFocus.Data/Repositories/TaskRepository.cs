@@ -239,7 +239,13 @@ public class TaskRepository(
                 t.Status == TaskStatus.Blocked ||
                 (t.Status == TaskStatus.Completed &&
                  ((t.CompletedDate != null && t.CompletedDate >= start && t.CompletedDate < end) ||
-                  (t.CompletedDate == null && t.ScheduledDate != null && t.ScheduledDate >= start && t.ScheduledDate < end))))];
+                  (t.CompletedDate == null && t.ScheduledDate != null && t.ScheduledDate >= start && t.ScheduledDate < end))) ||
+                t.Subtasks.Any(s =>
+                    s.Status == TaskStatus.Completed &&
+                    s.EstimatedMinutes > 0 &&
+                    s.CompletedDate != null &&
+                    s.CompletedDate >= start &&
+                    s.CompletedDate < end))];
     }
 
     public TaskPageResult GetPagedTasks(TaskPageQuery query)
@@ -528,7 +534,8 @@ public class TaskRepository(
         }
     }
 
-    public void ReopenTask(int taskId) =>
+    public void ReopenTask(int taskId)
+    {
         UpdatePartial(taskId, t =>
         {
             t.Status = TaskStatus.Planned;
@@ -538,6 +545,9 @@ public class TaskRepository(
                 t.IsSnoozeActive = true;
             }
         });
+        TaskLifecycleHelper.RestoreAutoIrrelevantSubtasksForParent(Context, taskId);
+        NotifyChanged();
+    }
 
     public void ToggleSubtaskStatus(int subtaskId) =>
         TaskLifecycleHelper.ToggleSubtaskStatus(Context, subtaskId, NotifyChanged);
@@ -547,6 +557,12 @@ public class TaskRepository(
 
     public void ReopenSubtask(int subtaskId) =>
         TaskLifecycleHelper.ReopenSubtask(Context, subtaskId, NotifyChanged);
+
+    public void MarkSubtaskIrrelevant(int subtaskId) =>
+        TaskLifecycleHelper.MarkSubtaskIrrelevant(Context, subtaskId, NotifyChanged);
+
+    public void RestoreSubtaskFromIrrelevant(int subtaskId) =>
+        TaskLifecycleHelper.RestoreSubtaskFromIrrelevant(Context, subtaskId, NotifyChanged);
 
     public void ToggleSubtaskFavorite(int subtaskId) =>
         TaskLifecycleHelper.ToggleSubtaskFavorite(Context, subtaskId, NotifyChanged);

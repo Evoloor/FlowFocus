@@ -259,12 +259,87 @@ public sealed class TaskActionsUseCase(
         notificationService.NotifyTasksChanged();
     }
 
+    public bool ShouldWarnCompleteWithOpenSubtasks(TaskItem task)
+    {
+        if (settingsRepo?.GetUserSettings().SuppressCompleteWithOpenSubtasksWarning == true)
+        {
+            return false;
+        }
+
+        return task.Subtasks.Any(s => s.Status is not TaskStatus.Completed and not TaskStatus.Irrelevant);
+    }
+
+    public void SuppressCompleteWithOpenSubtasksWarning()
+    {
+        if (settingsRepo == null) return;
+        var settings = settingsRepo.GetUserSettings();
+        settings.SuppressCompleteWithOpenSubtasksWarning = true;
+        settingsRepo.UpdateSettings(settings);
+        notificationService.NotifySettingsChanged();
+    }
+
     public void ToggleSubtaskStatus(SubtaskItem subtask, bool completed)
     {
+        if (subtask.Status == TaskStatus.Irrelevant) return;
+
         taskRepo.ToggleSubtaskStatus(subtask.Id);
         subtask.Status = completed ? TaskStatus.Completed : TaskStatus.Planned;
-        subtask.CompletedDate = completed ? DateTime.UtcNow : null;
+        subtask.IsAutoIrrelevant = false;
+        var parent = taskRepo.GetById(subtask.ParentTaskId);
+        subtask.CompletedDate = completed
+            ? parent?.Subtasks.FirstOrDefault(s => s.Id == subtask.Id)?.CompletedDate ?? TodoDay.Today.ToDateTime()
+            : null;
+
+        TryRedistributeAfterSubtaskChange(parent);
         notificationService.NotifyTasksChanged();
+    }
+
+    public void MarkSubtaskIrrelevant(SubtaskItem subtask)
+    {
+        taskRepo.MarkSubtaskIrrelevant(subtask.Id);
+        subtask.Status = TaskStatus.Irrelevant;
+        subtask.IsAutoIrrelevant = false;
+        subtask.CompletedDate = null;
+
+        var parent = taskRepo.GetById(subtask.ParentTaskId);
+        TryRedistributeAfterSubtaskChange(parent);
+        notificationService.NotifyTasksChanged();
+    }
+
+    public void RestoreSubtaskFromIrrelevant(SubtaskItem subtask)
+    {
+        taskRepo.RestoreSubtaskFromIrrelevant(subtask.Id);
+        subtask.Status = TaskStatus.Planned;
+        subtask.IsAutoIrrelevant = false;
+        subtask.CompletedDate = null;
+
+        var parent = taskRepo.GetById(subtask.ParentTaskId);
+        TryRedistributeAfterSubtaskChange(parent);
+        notificationService.NotifyTasksChanged();
+    }
+
+    private void TryRedistributeAfterSubtaskChange(TaskItem? parent)
+    {
+        var settings = settingsRepo?.GetUserSettings();
+        if (settings?.AutoDistributeEnabled != true) return;
+
+        var today = TodoDay.Today;
+
+        // Не перераспределяем для задач, уже стоящих на сегодня (совокупный бюджет дня не меняется),
+        // а также для просроченных задач и задач, завершённых в прошлом (подзадача закрывается прошлой датой
+        // и не должна преждевременно снимать просроченную задачу с ручной датой из панели разбора просрочки).
+        var isParentScheduledToday = parent is { IsActive: true } && today.IsSameDay(parent.ScheduledDate);
+        var isParentOverdue = parent is { IsActive: true }
+            && !parent.IsCurrentlySnoozed(today)
+            && today.IsOverdue(parent.ScheduledDate);
+        var isParentCompletedInPast = parent is { Status: TaskStatus.Completed }
+            && ((parent.CompletedDate.HasValue && today.IsOverdue(parent.CompletedDate))
+                || (!parent.CompletedDate.HasValue && today.IsOverdue(parent.ScheduledDate)));
+
+        if (!isParentScheduledToday && !isParentOverdue && !isParentCompletedInPast)
+        {
+            plannerService.DistributeTasks(settings);
+        }
     }
 
     public void ToggleSubtaskFavorite(SubtaskItem subtask)
